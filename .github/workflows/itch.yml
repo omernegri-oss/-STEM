@@ -1,0 +1,68 @@
+# Publishes the game on itch.io (https://omernegri.itch.io/supermarket):
+#   - "html"    the browser version, played right on the itch.io page
+#   - "windows", "mac", "linux"  the desktop downloads from the newest GitHub release
+# Runs after every successful "Desktop builds" run, or by hand (Actions > "itch.io" > Run workflow).
+# Needs the repository secret BUTLER_API_KEY (itch.io > Settings > API keys). Without it, it does nothing.
+name: itch.io
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['Desktop builds']
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: itch
+  cancel-in-progress: false
+
+jobs:
+  push:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+      ITCH_GAME: ${{ vars.ITCH_GAME || 'omernegri/supermarket' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check the itch.io key
+        id: key
+        run: |
+          if [ -z "$BUTLER_API_KEY" ]; then echo "No BUTLER_API_KEY secret: nothing to publish."; echo "ok=false" >> "$GITHUB_OUTPUT"; else echo "ok=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.ok == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.ok == 'true'
+        with: { node-version: 22, cache: npm }
+      - name: Build the browser version
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          npm ci
+          node tools/build-static.mjs
+          test -f dist/index.html
+      - name: Get the newest desktop downloads
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          mkdir -p downloads
+          TAG=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir downloads --pattern 'Supermarket-windows.zip' --pattern 'Supermarket-mac.zip' --pattern 'Supermarket-linux.tar.gz'
+          mkdir -p linux && tar -xzf downloads/Supermarket-linux.tar.gz -C linux
+          ls -la downloads linux
+      - name: Install butler (itch.io upload tool)
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          curl -fsSL -o butler.zip https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
+          unzip -q butler.zip -d butler && chmod +x butler/butler
+          ./butler/butler -V
+      - name: Upload to itch.io
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          V="${TAG#build-}"
+          ./butler/butler push dist "$ITCH_GAME:html" --userversion "$V"
+          ./butler/butler push downloads/Supermarket-windows.zip "$ITCH_GAME:windows" --userversion "$V"
+          ./butler/butler push downloads/Supermarket-mac.zip "$ITCH_GAME:mac" --userversion "$V"
+          ./butler/butler push linux "$ITCH_GAME:linux" --userversion "$V"
+          ./butler/butler status "$ITCH_GAME"

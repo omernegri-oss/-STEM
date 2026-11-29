@@ -27,6 +27,7 @@ const ROLE_UNIFORM = {
   butcher: { shirt: 0xf2f2ef, apron: 0x2b2f33, chef: true, pants: 0x1a1a1a },
   deli:    { shirt: 0x1a1a1a, apron: 0x6b4a2a, hairnet: true, pants: 0x1a1a1a },
 };
+const FALL_Q = new THREE.Quaternion(), YAW_Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
 const lerpAngle = (a, b, t) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return a + d * t; };
 
 export class Actors {
@@ -115,7 +116,7 @@ export class Actors {
       seenP.add(id);
       let e = this.players.get(id);
       if (!e) { e = this.makePlayer(id); this.players.set(id, e); }
-      e.stun = !!stun;
+      e.fk = 'p:' + id; e.stun = !!stun;
       if (id === myId && localPlayer) { e.local = true; }
       else { e.tx = x; e.tz = z; e.trot = rot; e.moving = !!anim; e.floor = floor || 0; if (e.first) { e.x = x; e.z = z; e.rot = rot; e.first = false; } }
       e.carryDept = carry.some(c => c.startsWith('raw:') || c.startsWith('pack:'));
@@ -133,6 +134,7 @@ export class Actors {
       seenC.add(id);
       let e = this.customers.get(id);
       if (!e) { e = this.makeCustomer(seed); this.customers.set(id, e); }
+      e.fk = 'c:' + id;
       e.tx = x; e.tz = z; e.trot = rot; e.moving = !!moving; e.floor = floor || 0; e.stun = !!(flags & 16);
       if (e.first) { e.x = x; e.z = z; e.rot = rot; e.first = false; }
       e.flags = flags;
@@ -165,6 +167,7 @@ export class Actors {
       seenS.add(id);
       let e = this.staff.get(id);
       if (!e) { e = this.makeStaff(role, seed); this.staff.set(id, e); }
+      e.fk = 's:' + id;
       e.tx = x; e.tz = z; e.trot = rot; e.moving = !!moving; e.state = state; e.stage = state; e.role = role; e.floor = floor || 0; e.stun = !!stun;
       e.carryDept = carryPid && (carryPid.startsWith('raw:') || carryPid.startsWith('pack:'));
       if (e.first) { e.x = x; e.z = z; e.rot = rot; e.first = false; }
@@ -210,10 +213,30 @@ export class Actors {
     const y = heightAt(this.W || 12, this.floors || 1, e.floor || 0, e.x, e.z);
     e.obj.position.set(e.x, y, e.z); e.obj.rotation.y = e.rot;
     e.obj.visible = !(y > 1.9 && (this.viewFloor || 0) < 1) && !(e.local && this.hideLocal);
+    if (this.fallPose(e)) return;
     // a punched person staggers: the whole body sways for a moment
     if (e.stun) { const t = performance.now() / 160; e.obj.rotation.z = Math.sin(t) * 0.12; e.obj.rotation.x = Math.cos(t * 0.7) * 0.06; } else if (e.obj.rotation.z) { e.obj.rotation.z = 0; e.obj.rotation.x = 0; }
   }
   swing(id) { const e = this.players.get(id); if (e) e.swingT = 0.3; }
+  // knocked down: tip over backwards along the push, lie on the floor, then get back up
+  fall(who, id, dx, dz, ms = 2200) {
+    const n = Math.hypot(dx, dz) || 1;
+    (this.falls ||= new Map()).set(`${who}:${id}`, { t0: performance.now(), dur: Math.max(900, ms || 2200), axis: new THREE.Vector3(dz / n, 0, -dx / n) });
+  }
+  fallPose(e) {
+    const f = this.falls && e.fk && this.falls.get(e.fk); if (!f) return false;
+    const t = performance.now() - f.t0;
+    if (t > f.dur) { this.falls.delete(e.fk); return false; }
+    const down = 260, up = 650;
+    const k = t < down ? 1 - (1 - t / down) ** 3 : t > f.dur - up ? 1 - (t - (f.dur - up)) / up : 1;
+    // a little bounce when hitting the floor
+    const bounce = t > down && t < down + 220 ? Math.sin((t - down) / 220 * Math.PI) * 0.06 : 0;
+    FALL_Q.setFromAxisAngle(f.axis, k * Math.PI * 0.48 - bounce);
+    YAW_Q.setFromAxisAngle(UP, e.rot);
+    e.obj.quaternion.copy(FALL_Q).multiply(YAW_Q);
+    e.obj.position.y += k * 0.08;
+    return true;
+  }
   // the baton sits in the right hand, pointing forward
   setBaton(e, on) {
     if (on && !e.batonObj) { e.batonObj = makeBaton(); e.batonObj.position.set(0, -0.28, 0.03); e.obj.userData.parts.elbowR.add(e.batonObj); }

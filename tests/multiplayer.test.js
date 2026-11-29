@@ -108,5 +108,18 @@ const H = await new Client('Hal').connect(); H.send({ t: 'create', name: 'Hal' }
 await H.waitFor(c => c.state.lobby); H.send({ t: 'start' }); await H.waitFor(c => c.state.meta);
 H.act('nameDraft', { name: 'quad market' }); await sleep(100); H.act('nameVote');
 await H.waitFor(c => c.lastErr && /taken/.test(c.lastErr));
+// deleting a saved store: refused while it is open, refused for online friends, allowed for the player at this computer
+const { persistence } = await import('../server/index.js');
+persistence.save('ZZTOP', { name: 'Old Store', day: 3, level: 2, cash: 10 });
+const FR = new Client('Friend'); FR.ws = new WebSocket(`ws://localhost:${PORT}/?friend=1`);
+await new Promise(r => FR.ws.on('open', r)); FR.ws.on('message', d => { const m = JSON.parse(d); FR.msgs.push(m); if (m.t === 'err') FR.lastErr = m.text; });
+FR.send({ t: 'deleteSave', code: 'ZZTOP' }); await FR.waitFor(c => c.lastErr && /Only the player/.test(c.lastErr));
+assert.ok(persistence.exists('ZZTOP'), 'a friend cannot delete saves');
+const OW = await new Client('Owner').connect();
+OW.send({ t: 'deleteSave', code: code }); await OW.waitFor(c => c.lastErr && /open right now/.test(c.lastErr));
+assert.ok(persistence.exists(code), 'an open store is not deleted');
+OW.send({ t: 'deleteSave', code: 'ZZTOP' }); await OW.waitFor(c => c.msgs.some(m => m.t === 'rooms' && !m.saves.some(x => x.code === 'ZZTOP')));
+assert.equal(persistence.exists('ZZTOP'), false, 'the owner deletes a saved store');
+console.log('delete saved store ✓');
 console.log('✅ multiplayer test passed');
 srv.close(); process.exit(0);

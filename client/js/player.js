@@ -116,11 +116,15 @@ export class CameraRig {
       this.yaw -= dx * 0.0024 * this.sens; this.look = Math.max(-1.35, Math.min(1.3, this.look - dy * 0.0022 * this.sens));
       if (!input.typing()) { if (input.down('z')) this.yaw += dt * 1.8; if (input.down('c')) this.yaw -= dt * 1.8; }
       this.bob += focus.moving ? dt * 9 : 0;
-      const eye = (focus.y || 0) + 1.62 + (focus.moving ? Math.sin(this.bob) * 0.025 : 0);
+      // knocked down: the view drops to the floor and tilts, then comes back up
+      let down = 0;
+      if (this.fallT) { const t = performance.now() - this.fallT.t0, d = this.fallT.dur; if (t > d) this.fallT = null; else down = t < 260 ? 1 - (1 - t / 260) ** 3 : t > d - 650 ? 1 - (t - (d - 650)) / 650 : 1; }
+      const eye = (focus.y || 0) + 1.62 - down * 1.35 + (focus.moving ? Math.sin(this.bob) * 0.025 : 0);
       this.camera.fov = 72; this.camera.updateProjectionMatrix();
       this.camera.position.set(focus.x, eye, focus.z);
       const cp = Math.cos(this.look);
-      this.camera.lookAt(focus.x - Math.sin(this.yaw) * cp, eye + Math.sin(this.look), focus.z - Math.cos(this.yaw) * cp);
+      this.camera.lookAt(focus.x - Math.sin(this.yaw) * cp, eye + Math.sin(this.look) + down * 0.9, focus.z - Math.cos(this.yaw) * cp);
+      if (down) this.camera.rotateZ(down * 0.45);
       this.applyShake(dt);
       this.cur.set(focus.x, eye, focus.z);
       return;
@@ -141,6 +145,7 @@ export class CameraRig {
     this.camera.lookAt(this.cur);
     this.applyShake(dt);
   }
+  fall(ms) { this.fallT = { t0: performance.now(), dur: Math.max(900, ms) }; }
   // after a punch: the view jolts and sways for a moment
   applyShake(dt) {
     if (!(this.shake > 0)) return;

@@ -12,6 +12,7 @@ const persistence = {
   activeNames: () => [],
   exists: (code) => !!readSaves()[code],
   load: (code) => readSaves()[code]?.state || null,
+  remove: (code) => { const all = readSaves(); delete all[code]; writeSaves(all); },
   save: (code, state) => { const all = readSaves(); all[code] = { code, savedAt: Date.now(), state }; writeSaves(all); },
   list: () => Object.values(readSaves()).map(d => ({ code: d.code, name: d.state.name, day: d.state.day, level: d.state.level, cash: d.state.cash, savedAt: d.savedAt })).sort((a, b) => b.savedAt - a.savedAt),
   isNameTaken: (name, code) => Object.values(readSaves()).some(d => d.code !== code && d.state.name && d.state.name.trim().toLowerCase() === name.trim().toLowerCase()),
@@ -44,6 +45,7 @@ export class LocalNet {
   send(msg) {
     if (!this.room) {
       if (msg.t === 'list') { setTimeout(() => this.emit('rooms', { t: 'rooms', rooms: [], saves: persistence.list() }), 0); return; }
+      if (msg.t === 'deleteSave') { persistence.remove(String(msg.code || '')); setTimeout(() => this.emit('rooms', { t: 'rooms', rooms: [], saves: persistence.list() }), 0); return; }
       if (msg.t === 'create') {
         let code = this.newCode(), save = null;
         if (msg.load) { save = persistence.load(msg.load); if (!save) return this.emit('err', { text: 'Save not found.' }); code = msg.load; }

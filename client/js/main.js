@@ -284,7 +284,10 @@ $('m-join').onclick = async () => {
 let pendingJoin = '';
 $('m-code').addEventListener('keydown', e => { if (e.key === 'Enter') $('m-join').click(); });
 $('m-rooms').onclick = async (e) => { const b = e.target.closest('[data-join]'); if (!b) return; initAudio(); await ensureNet(); net.send({ t: 'join', code: b.dataset.join, name: prefs.name, color: prefs.color }); };
-$('m-saves').onclick = async (e) => { const b = e.target.closest('[data-load]'); if (!b) return; initAudio(); await ensureNet(); net.send({ t: 'create', load: b.dataset.load, name: prefs.name, color: prefs.color, isPublic: $('m-public').checked }); };
+$('m-saves').onclick = async (e) => {
+  const del = e.target.closest('[data-del]');
+  if (del) { if (confirm(`Delete the saved store "${del.dataset.name}"? This cannot be undone.`)) { await ensureNet(); net.send({ t: 'deleteSave', code: del.dataset.del }); } return; }
+  const b = e.target.closest('[data-load]'); if (!b) return; initAudio(); await ensureNet(); net.send({ t: 'create', load: b.dataset.load, name: prefs.name, color: prefs.color, isPublic: $('m-public').checked }); };
 setInterval(() => { if (!$('menu').classList.contains('hidden')) refreshLists(); }, 4000);
 refreshLists();
 
@@ -298,7 +301,7 @@ $('l-roles').onclick = (e) => { const b = e.target.closest('button'); if (!b) re
 // ----------------------------------------------------------------------------------- network
 net.on('rooms', (m) => {
   $('m-rooms').innerHTML = m.rooms.length ? m.rooms.map(r => `<div class="item"><span><b>${esc(r.name)}</b><small>${r.players}/${r.max} players · ${r.started ? 'Day ' + r.day : 'in lobby'}</small></span><button class="btn small primary" data-join="${r.code}">Join</button></div>`).join('') : '<i>No open stores — create one!</i>';
-  $('m-saves').innerHTML = m.saves.length ? m.saves.map(s => `<div class="item"><span><b>${esc(s.name)}</b><small>Day ${s.day} · Lv ${s.level} · ${fmtMoney(s.cash)}</small></span><button class="btn small" data-load="${s.code}">Continue</button></div>`).join('') : '<i>None yet</i>';
+  $('m-saves').innerHTML = m.saves.length ? m.saves.map(s => `<div class="item"><span><b>${esc(s.name)}</b><small>Day ${s.day} · Lv ${s.level} · ${fmtMoney(s.cash)}</small></span><span class="save-btns"><button class="btn small" data-load="${s.code}">Continue</button><button class="btn small bad" data-del="${s.code}" data-name="${esc(s.name)}" title="Delete this saved store">Delete</button></span></div>`).join('') : '<i>None yet</i>';
 });
 net.on('err', (m) => {
   // not a store on this game server: try a friend's store online
@@ -390,7 +393,8 @@ net.on('fx', (m) => {
     case 'thief': ui.error('A shoplifter is walking out without paying. Stop them before the door!'); play('alarm', m.x, m.z); break;
     case 'caught': ui.system(`${m.by} caught a shoplifter. ${fmtMoney(m.value)} of goods are back on the shelves.`); play('sparkle', m.x, m.z); break;
     case 'pow': play('punch', m.x, m.z); break;
-    case 'knock': if (m.id === G.me) { me.knock(m.dx, m.dz, m.baton ? 3200 : 2000); rig.shake = m.baton ? 0.9 : 0.6; ui.error(m.baton ? `${m.by} hit you with a baton.` : `${m.by} punched you.`); } break;
+    case 'fall': actors.fall(m.who, m.id, m.dx, m.dz, m.ms); if (m.who === 'p' && m.id === G.me) rig.fall(m.ms); break;
+    case 'knock': if (m.id === G.me) { me.knock(m.dx, m.dz, m.baton ? 3200 : 2200); rig.shake = m.baton ? 0.9 : 0.6; ui.error(m.baton ? `${m.by} hit you with a baton.` : `${m.by} punched you.`); } break;
   }
 });
 

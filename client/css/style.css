@@ -461,3 +461,4 @@ button.den.small { cursor: pointer; }
 .update-bar { display: flex; flex-direction: column; gap: 8px; background: rgba(58,165,109,.12); border: 1px solid rgba(58,165,109,.5); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 14px; }
 .update-bar.hidden { display: none; }
 .update-bar div { display: flex; gap: 8px; }
+.save-btns { display: inline-flex; gap: 6px; }

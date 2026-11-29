@@ -67,13 +67,20 @@ function lobbyList() {
 
 // One player connection (a WebSocket). Friends who join a desktop host online arrive here too: the host's page
 // opens one local WebSocket per friend and pipes the WebRTC data channel into it (see client/js/online.js).
-function attachSocket(ws) {
+function attachSocket(ws, owner = false) {
   let room = null, player = null;
   ws.on('message', (data) => {
     let msg; try { msg = JSON.parse(data); } catch { return; }
     if (!msg || typeof msg.t !== 'string') return;
     if (!room) {
       if (msg.t === 'list') { ws.send(JSON.stringify(lobbyList())); return; }
+      if (msg.t === 'deleteSave') {
+        const code = String(msg.code || '').toUpperCase();
+        if (!owner) { ws.send(JSON.stringify({ t: 'err', text: 'Only the player on this computer can delete saved stores.' })); return; }
+        if (rooms.has(code)) { ws.send(JSON.stringify({ t: 'err', text: 'That store is open right now. Close it first.' })); return; }
+        persistence.remove(code);
+        ws.send(JSON.stringify(lobbyList())); return;
+      }
       if (msg.t === 'create') {
         let code = newCode(), save = null;
         if (msg.load) {
@@ -117,7 +124,9 @@ function attachSocket(ws) {
 export function startServer(port = PORT, opts = {}) {
   const server = http.createServer(serveStatic);
   const wss = new WebSocketServer({ server });
-  wss.on('connection', (ws) => attachSocket(ws));
+  // only the player sitting at this computer may delete saved stores: not online friends (their link is
+  // marked friend=1, see client/js/online.js) and not anyone reaching a public server from another machine
+  wss.on('connection', (ws, req) => attachSocket(ws, ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) && !/[?&]friend=1/.test(req.url || '')));
 
   // Fixed-rate simulation loop
   const dt = 1 / TICK_RATE;

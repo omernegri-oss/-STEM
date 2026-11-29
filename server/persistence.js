@@ -16,6 +16,10 @@ export class Persistence {
     fs.writeFileSync(tmp, JSON.stringify(data));
     fs.renameSync(tmp, this.file(code));
   }
+  remove(code) {
+    if (!/^[A-Z0-9]{4,8}$/.test(code)) return false;
+    try { fs.unlinkSync(this.file(code)); return true; } catch { return false; }
+  }
   load(code) {
     try { return JSON.parse(fs.readFileSync(this.file(code), 'utf8')).state; } catch { return null; }
   }

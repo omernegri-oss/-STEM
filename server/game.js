@@ -677,29 +677,38 @@ export class Game {
     const t = cands[0];
     this.sound('punch', t.e.x, t.e.z);
     this.fx({ k: 'pow', x: t.e.x, z: t.e.z, floor: pf });
+    // the person hit flies backwards and falls to the floor (customers and staff are pushed here; players move themselves)
+    const fallMs = baton ? 3200 : 2200;
+    const shove = (e, dist) => {
+      const g = this.gridOf(e.floor || 0);
+      for (let i = 0; i < Math.round(dist / 0.1); i++) {
+        const nx = e.x + t.dx * 0.1, nz = e.z + t.dz * 0.1;
+        if (g.isBlocked(Math.floor(nx), Math.floor(nz)) || !g.isInterior(Math.floor(nx), Math.floor(nz))) break;
+        e.x = nx; e.z = nz;
+      }
+    };
+    if (t.kind !== 'player') { shove(t.e, baton ? 1.9 : 1.4); t.e.path = null; t.e.route = null; t.e.wp = null; }
+    this.fx({ k: 'fall', who: t.kind === 'player' ? 'p' : t.kind === 'customer' ? 'c' : 's', id: t.e.id, dx: t.dx, dz: t.dz, ms: fallMs });
     if (t.kind === 'player') {
       const v = t.e;
-      v.stunUntil = now + (baton ? 3200 : 2000);
+      v.stunUntil = now + fallMs;
       for (const b of v.carry) this.respawnBox(b, v.x, v.z, v.floor || 0);
       v.carry = []; v.station = null;
-      this.fx({ k: 'knock', id: v.id, dx: t.dx * (baton ? 4.5 : 3.2), dz: t.dz * (baton ? 4.5 : 3.2), by: player.name, baton });
+      this.fx({ k: 'knock', id: v.id, dx: t.dx * (baton ? 6 : 4.5), dz: t.dz * (baton ? 6 : 4.5), by: player.name, baton });
       this.dirtyWorld();
     } else if (t.kind === 'customer' && t.e.stealing) {
       catchThief(this, t.e, player.name); // no penalty: this one was stealing
     } else if (t.kind === 'customer') {
       const c = t.e;
-      const g = this.gridOf(c.floor);
-      const nx = c.x + t.dx * 0.6, nz = c.z + t.dz * 0.6;
-      if (!g.isBlocked(Math.floor(nx), Math.floor(nz))) { c.x = nx; c.z = nz; }
       this.s.stats.punched++;
       customerLeave(this, c, 'hit');
-      c.stunT = baton ? 2 : 1.2;
+      c.stunT = fallMs / 1000; // lies on the floor, then gets up and leaves
       // word gets around: a beating costs more reputation than a shove
       if (baton) { this.s.rep = clamp(this.s.rep - 2.5, 0, 100); this.msg('Someone hit a customer with a baton! They left without buying, and the store\'s reputation took a hit.', '🥊', `baton:${this.s.day}`); }
     } else {
       const st = t.e;
       const hurt = baton ? 25 : 15;
-      st.happiness = clamp(st.happiness - hurt, 0, 100); st.stunT = baton ? 2.5 : 1.5; st.thought = '💢'; st.thoughtT = 1.5;
+      st.happiness = clamp(st.happiness - hurt, 0, 100); st.stunT = fallMs / 1000; st.thought = '💢'; st.thoughtT = 1.5;
       this.msg(`${st.name} didn't appreciate being ${baton ? 'hit with a baton' : 'punched'} (happiness −${hurt}).`, '💢');
       this.dirtyMeta();
     }

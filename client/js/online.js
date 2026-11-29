@@ -60,7 +60,7 @@ class Joiner {
 
 // a socket into the store on this computer for one friend: { send(str), onmessage(str), onclose(), close() }
 export function localServerSocket() {
-  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/?friend=1`);
   const queue = [];
   const link = { onmessage: null, onclose: null, send: (s) => (ws.readyState === 1 ? ws.send(s) : queue.push(s)), close: () => ws.close() };
   ws.onopen = () => { for (const s of queue) ws.send(s); queue.length = 0; };

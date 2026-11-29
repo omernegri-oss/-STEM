@@ -177,7 +177,10 @@ $('set-close').onclick = () => toggleSettings(false);
 const cheatCode = () => { try { const c = localStorage.getItem('st_cheat') || ''; return sha256(c) === CHEAT_HASH ? c : ''; } catch { return ''; } };
 const syncCheat = () => $('h-cheat').classList.toggle('hidden', !cheatCode());
 $('set-cheat-ok').onclick = () => {
-  const c = $('set-cheat').value.trim(); $('set-cheat').value = '';
+  // typed with the Hebrew keyboard layout by mistake? read each letter by its key on an English keyboard
+  const HE = { 'ק': 'e', 'ר': 'r', 'א': 't', 'ט': 'y', 'ו': 'u', 'ן': 'i', 'ם': 'o', 'פ': 'p', 'ש': 'a', 'ד': 's', 'ג': 'd', 'כ': 'f', 'ע': 'g', 'י': 'h', 'ח': 'j', 'ל': 'k', 'ך': 'l', 'ף': ';', 'ז': 'z', 'ס': 'x', 'ב': 'c', 'ה': 'v', 'נ': 'b', 'מ': 'n', 'צ': 'm', 'ת': ',', 'ץ': '.', '/': 'q', "'": 'w' };
+  const raw = $('set-cheat').value.trim(); $('set-cheat').value = '';
+  const c = /[\u0590-\u05ff]/.test(raw) ? [...raw].map(ch => HE[ch] || ch).join('').toLowerCase() : raw.toLowerCase();
   if (!c) { try { localStorage.removeItem('st_cheat'); } catch {} syncCheat(); $('set-cheat-msg').textContent = 'Cheat mode is off.'; return; }
   if (sha256(c) !== CHEAT_HASH) { $('set-cheat-msg').textContent = 'That code is not right.'; return; }
   try { localStorage.setItem('st_cheat', c); } catch {}

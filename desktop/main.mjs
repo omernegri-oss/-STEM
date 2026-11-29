@@ -5,6 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import net from 'node:net';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 app.setName('Supermarket'); // fixes the save folder: %APPDATA%/Supermarket, ~/Library/Application Support/Supermarket, ~/.config/Supermarket
@@ -79,7 +80,11 @@ let server = null, port = 0;
 try {
   process.env.SAVES_DIR = path.join(app.getPath('userData'), 'saves');
   const { startServer } = await import('../server/index.js');
-  server = startServer(0, { host: '127.0.0.1', quiet: true });
+  // always the same port when it is free: the page's address stays the same, so its saved settings
+  // (name, colour, graphics, the cheat code) are still there next time; another free port otherwise
+  const free = (p) => new Promise((res) => { const t = net.createServer(); t.once('error', () => res(false)); t.listen(p, '127.0.0.1', () => t.close(() => res(true))); });
+  const FIXED_PORT = 47321;
+  server = startServer((await free(FIXED_PORT)) ? FIXED_PORT : 0, { host: '127.0.0.1', quiet: true });
   port = await Promise.race([server.ready, new Promise((_, rej) => setTimeout(() => rej(new Error('The game server did not start within 20 seconds.')), 20000))]);
   step(`game server on port ${port}`);
 } catch (e) { fatal('Starting the game server', e); }

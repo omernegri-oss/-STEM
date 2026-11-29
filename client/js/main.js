@@ -1,6 +1,7 @@
 // Supermarket – client entry point: menus, lobby, networking glue and the main loop.
 import * as THREE from 'three';
-import { PLAYER_COLORS, PLAYER_ROLES, PRODUCT_MAP, FURNITURE, LIGHTS, FLOOR_H, fmtMoney, shelfPrice } from '/shared/data.js';
+import { PLAYER_COLORS, PLAYER_ROLES, PRODUCT_MAP, PRODUCTS, FURNITURE, LIGHTS, FLOOR_H, fmtMoney, shelfPrice, CHEAT_HASH } from '/shared/data.js';
+import { sha256 } from '/shared/sha256.js';
 import { heightAt } from '/shared/grid.js';
 import { slotCap } from '/shared/data.js';
 import { Net } from './net.js';
@@ -171,6 +172,32 @@ $('set-sfx').oninput = (e) => { initAudio(); settings.sfxVol = e.target.value / 
 $('set-sfx').onchange = () => play('click');
 $('set-music').oninput = (e) => { initAudio(); settings.musicVol = e.target.value / 100; saveSettings(); applySettings(); syncSettings(); };
 $('set-close').onclick = () => toggleSettings(false);
+// cheat mode: the code is typed once in Settings and kept in this browser only. The CHEAT button then shows
+// on this computer alone; the game checks the code again for every cheat, so nobody else can use it.
+const cheatCode = () => { try { const c = localStorage.getItem('st_cheat') || ''; return sha256(c) === CHEAT_HASH ? c : ''; } catch { return ''; } };
+const syncCheat = () => $('h-cheat').classList.toggle('hidden', !cheatCode());
+$('set-cheat-ok').onclick = () => {
+  const c = $('set-cheat').value.trim(); $('set-cheat').value = '';
+  if (!c) { try { localStorage.removeItem('st_cheat'); } catch {} syncCheat(); $('set-cheat-msg').textContent = 'Cheat mode is off.'; return; }
+  if (sha256(c) !== CHEAT_HASH) { $('set-cheat-msg').textContent = 'That code is not right.'; return; }
+  try { localStorage.setItem('st_cheat', c); } catch {}
+  syncCheat(); $('set-cheat-msg').textContent = 'Cheat mode is on: use the CHEAT button at the top. Leave the box empty and press OK to turn it off.';
+};
+syncCheat();
+$('ch-furn').innerHTML = Object.entries(FURNITURE).map(([k, f]) => `<option value="${k}">${esc(f.name)}</option>`).join('');
+$('ch-stock').innerHTML = PRODUCTS.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+$('h-cheat').onclick = () => { if (!cheatCode()) return syncCheat(); $('cheat').classList.remove('hidden'); if (document.pointerLockElement) document.exitPointerLock(); };
+$('ch-close').onclick = () => $('cheat').classList.add('hidden');
+$('cheat').onclick = (e) => {
+  const b = e.target.closest('[data-cheat]'); if (!b) return;
+  const pass = cheatCode(); if (!pass) return;
+  const op = b.dataset.cheat;
+  if (op === 'money') net.act('cheat', { pass, op, amount: b.dataset.v ? +b.dataset.v : +$('ch-amount').value });
+  else if (op === 'furniture') net.act('cheat', { pass, op, type: $('ch-furn').value, n: +$('ch-furn-n').value || 1 });
+  else if (op === 'stock') net.act('cheat', { pass, op, pid: $('ch-stock').value, boxes: +$('ch-stock-n').value || 1 });
+  else net.act('cheat', { pass, op });
+  play('click');
+};
 $('h-settings').onclick = () => toggleSettings();
 $('m-settings').onclick = () => toggleSettings(true);
 const toggleHelp = (on) => $('help').classList.toggle('hidden', on === undefined ? undefined : !on);
@@ -301,7 +328,7 @@ $('l-roles').onclick = (e) => { const b = e.target.closest('button'); if (!b) re
 // ----------------------------------------------------------------------------------- network
 net.on('rooms', (m) => {
   $('m-rooms').innerHTML = m.rooms.length ? m.rooms.map(r => `<div class="item"><span><b>${esc(r.name)}</b><small>${r.players}/${r.max} players · ${r.started ? 'Day ' + r.day : 'in lobby'}</small></span><button class="btn small primary" data-join="${r.code}">Join</button></div>`).join('') : '<i>No open stores — create one!</i>';
-  $('m-saves').innerHTML = m.saves.length ? m.saves.map(s => `<div class="item"><span><b>${esc(s.name)}</b><small>Day ${s.day} · Lv ${s.level} · ${fmtMoney(s.cash)}</small></span><span class="save-btns"><button class="btn small" data-load="${s.code}">Continue</button><button class="btn small bad" data-del="${s.code}" data-name="${esc(s.name)}" title="Delete this saved store">Delete</button></span></div>`).join('') : '<i>None yet</i>';
+  $('m-saves').innerHTML = m.saves.length ? m.saves.map(s => `<div class="item"><span><b>${esc(s.name)}</b><small>${s.friend ? 'Shared by a friend · ' : ''}Day ${s.day} · Lv ${s.level} · ${fmtMoney(s.cash)}</small></span><span class="save-btns"><button class="btn small" data-load="${s.code}">Continue</button><button class="btn small bad" data-del="${s.code}" data-name="${esc(s.name)}" title="Delete this saved store">Delete</button></span></div>`).join('') : '<i>None yet</i>';
 });
 net.on('err', (m) => {
   // not a store on this game server: try a friend's store online
@@ -332,6 +359,14 @@ net.on('lobby', (m) => {
   onlineSync();
 });
 net.on('pl', (m) => { G.players = m.players; actors.setPlayersInfo(m.players); });
+// playing in a friend's store online: keep their latest save here too, so it can be continued later
+net.on('saveCopy', async (m) => {
+  if (!net.online || !m.state || !m.code) return;
+  try {
+    if (window.ST_STATIC) (await import('./localserver.js')).keepFriendCopy(m.code, m.state);
+    else { const ws = new WebSocket(`ws://${location.host}`); ws.onopen = () => { ws.send(JSON.stringify({ t: 'importSave', code: m.code, state: m.state })); setTimeout(() => ws.close(), 2000); }; }
+  } catch (e) { console.error('could not keep a copy of the store', e); }
+});
 net.on('w', (m) => {
   const w = m.world; G.world = w;
   const key = `${w.w}x${w.d}`;

@@ -462,3 +462,9 @@ button.den.small { cursor: pointer; }
 .update-bar.hidden { display: none; }
 .update-bar div { display: flex; gap: 8px; }
 .save-btns { display: inline-flex; gap: 6px; }
+.cheat-btn { font: 700 11px var(--font); letter-spacing: .06em; color: #fde047 !important; border: 1px solid rgba(253,224,71,.5) !important; border-radius: 5px; padding: 0 7px !important; width: auto !important; }
+.cheat-card { max-width: 620px; }
+.cheat-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.cheat-row label { width: 90px; font-weight: 600; }
+.cheat-row input[type=number] { width: 90px; } .cheat-row select { min-width: 200px; }
+.cheat-row input, .cheat-row select { background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: 500 14px var(--font); }

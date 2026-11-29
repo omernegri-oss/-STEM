@@ -62,7 +62,7 @@ async function hostStore(h, url) {
 async function joinStore(f, url, code) {
   await f.page.goto(url); await inMenu(f);
   await f.page.fill('#m-name', f.name);
-  await f.page.fill('#m-code', code); await f.page.click('#m-join');
+  await f.page.fill('#m-code', code); await f.page.evaluate(() => document.getElementById('m-join').click()); // script click: joining reloads the page, slow machines time out waiting for it
   await f.waitFor(() => window.__dbg && window.__dbg.net.online && window.__G.code);
   await f.waitFor(() => !document.getElementById('lobby').classList.contains('hidden'));
 }

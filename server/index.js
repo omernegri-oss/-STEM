@@ -74,6 +74,14 @@ function attachSocket(ws, owner = false) {
     if (!msg || typeof msg.t !== 'string') return;
     if (!room) {
       if (msg.t === 'list') { ws.send(JSON.stringify(lobbyList())); return; }
+      // a copy of a friend's store, sent by the page while it plays there online (see client/js/main.js)
+      if (msg.t === 'importSave') {
+        const code = String(msg.code || '').toUpperCase();
+        if (!owner || !/^[A-Z0-9]{4,8}$/.test(code) || !msg.state || typeof msg.state !== 'object' || !msg.state.name) return;
+        if (rooms.has(code)) return; // that store is open here: it saves itself
+        try { persistence.save(code, msg.state, { friend: true }); } catch (e) { console.error('import save failed', e); }
+        return;
+      }
       if (msg.t === 'deleteSave') {
         const code = String(msg.code || '').toUpperCase();
         if (!owner) { ws.send(JSON.stringify({ t: 'err', text: 'Only the player on this computer can delete saved stores.' })); return; }

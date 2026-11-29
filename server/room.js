@@ -64,7 +64,15 @@ export class Room {
 
   save() {
     if (!this.game.s.name) return;
-    try { this.persistence.save(this.code, this.game.serialize()); } catch (e) { console.error('save failed', e); }
+    let state;
+    try { state = this.game.serialize(); this.persistence.save(this.code, state); } catch (e) { console.error('save failed', e); return; }
+    // friends in the store keep a copy too, so they can carry on with it on their own computer later:
+    // at the end of every day, and otherwise at most once a minute
+    const now = Date.now();
+    if (this.players.size > 1 && (this.game.s.phase === 'report' || now - (this.copyAt || 0) > 60000)) {
+      this.copyAt = now;
+      this.broadcast({ t: 'saveCopy', code: this.code, state });
+    }
   }
 
   send(p, obj) {

@@ -13,10 +13,13 @@ const persistence = {
   exists: (code) => !!readSaves()[code],
   load: (code) => readSaves()[code]?.state || null,
   remove: (code) => { const all = readSaves(); delete all[code]; writeSaves(all); },
-  save: (code, state) => { const all = readSaves(); all[code] = { code, savedAt: Date.now(), state }; writeSaves(all); },
-  list: () => Object.values(readSaves()).map(d => ({ code: d.code, name: d.state.name, day: d.state.day, level: d.state.level, cash: d.state.cash, savedAt: d.savedAt })).sort((a, b) => b.savedAt - a.savedAt),
+  save: (code, state, extra = {}) => { const all = readSaves(); all[code] = { code, savedAt: Date.now(), state, ...extra }; writeSaves(all); },
+  list: () => Object.values(readSaves()).map(d => ({ code: d.code, name: d.state.name, day: d.state.day, level: d.state.level, cash: d.state.cash, savedAt: d.savedAt, friend: !!d.friend })).sort((a, b) => b.savedAt - a.savedAt),
   isNameTaken: (name, code) => Object.values(readSaves()).some(d => d.code !== code && d.state.name && d.state.name.trim().toLowerCase() === name.trim().toLowerCase()),
 };
+
+// a copy of a friend's store, kept in this browser while playing there online
+export function keepFriendCopy(code, state) { if (state && state.name && /^[A-Z0-9]{4,8}$/.test(code)) persistence.save(code, state, { friend: true }); }
 
 export class LocalNet {
   constructor() { this.handlers = {}; this.open = false; this.room = null; this.player = null; this.local = true; }

@@ -229,6 +229,9 @@ export const LIGHTS = [
   { id: 'disco',    name: 'Party Disco',       color: 'rainbow', cost: 2500, level: 7, appeal: 6, icon: '🪩' },
 ];
 
+// Cheat mode: only someone who knows the code can use it (only its SHA-256 is kept here; see shared/sha256.js)
+export const CHEAT_HASH = '6731ccf31b483b4619c516f6f66eac87f5ad81a764dc3ff09faf5b62b85bce01';
+
 // Store brand colour: the storefront sign and the staff aprons. The first one is how the store looks at the start.
 export const BRANDS = [
   { id: 'berry',  name: 'Berry Pink',     sign: '#e0457b', tag: '#ff6fa3', apron: 0x1f7a4d, cost: 0,   level: 1 },

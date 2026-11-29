@@ -4,8 +4,9 @@ import {
   TEAM_UPGRADES, TEAM_UPGRADE_MAP, ROLES, SHIFTS, MAX_LEVEL, levelForXp, ACHIEVEMENTS,
   FIRST_NAMES, LAST_NAMES, EVENT_TYPES, STARTING_CASH, REAL_SECONDS_PER_MINUTE, OPEN_HOUR, CLOSE_HOUR,
   LAST_ENTRY_HOUR, fmtMoney, CATEGORIES, fitsFixture, fixtureCats, cartBay, CART_BOXES, PROMO_OFF, PROMO_MAX, BAKE_SECONDS, DOUGH_DAYS, MAX_CUSTOMERS, STARTER_PRODUCTS, FURNITURE_SUPPLIER,
-  licenseCost, priceLimits, stairInfo, slotCap, HIRE_FEE_DAYS, BRANDS, LIGHTS,
+  licenseCost, priceLimits, stairInfo, slotCap, HIRE_FEE_DAYS, BRANDS, LIGHTS, CHEAT_HASH, LEVEL_XP,
 } from '../shared/data.js';
+import { sha256 } from '../shared/sha256.js';
 import { Grid, footprint, serviceTiles, FACING, center, route, deptSpots, dims } from '../shared/grid.js';
 import { updateCustomers, spawnCustomer, returnBasket, customerLeave, catchThief } from './customers.js';
 import { updateStaff } from './staff.js';
@@ -332,6 +333,27 @@ export class Game {
           s.promos.push(p.id);
         }
         this.dirtyWorld(); this.dirtyMeta(); return true;
+      }
+      // cheat mode: free money, furniture and stock for whoever knows the code (works anywhere, no computer needed)
+      case 'cheat': {
+        if (typeof m.pass !== 'string' || sha256(m.pass) !== (this.cheatHash || CHEAT_HASH)) return fail('Wrong cheat code.');
+        if (m.op === 'money') {
+          const v = Math.round(Math.max(-1e7, Math.min(1e7, +m.amount || 0)) * 100) / 100; if (!v) return false;
+          s.cash = round2(s.cash + v); if (s.cash >= 0) s.negativeDays = 0;
+        } else if (m.op === 'furniture') {
+          const def = FURNITURE[m.type]; if (!def) return false;
+          for (let i = 0; i < clamp(m.n | 0 || 1, 1, 20); i++) this.spawnFBox(m.type, null, null);
+          this.fx({ k: 'delivery', x: this.padCenter()[0], z: this.padCenter()[1], supplier: 'fixtures', name: 'Cheat mode' });
+        } else if (m.op === 'stock') {
+          const p = PRODUCT_MAP[m.pid]; if (!p) return false;
+          if (!this.licensed(p.id)) s.licenses.push(p.id);
+          this.deliver({ supplier: 'fixtures', items: [{ pid: p.id, boxes: clamp(m.boxes | 0 || 1, 1, 50) }], furniture: [] });
+        } else if (m.op === 'level') {
+          if (s.level >= MAX_LEVEL) return fail('Already at the top level.');
+          this.addXp(Math.max(1, LEVEL_XP[s.level] - s.xp)); // straight to the next store level
+        } else return false;
+        this.sound('upgrade'); this.dirtyWorld(); this.dirtyMeta();
+        return true;
       }
       // store look: the brand colour (sign + aprons) and the lighting mood. Bought once, then free to switch back.
       case 'style': {
@@ -1226,11 +1248,17 @@ export class Game {
     }
     for (const st of quits) { s.staff = s.staff.filter(x => x !== st); this.msg(`${st.name} quit because they were unhappy.`, '🚪'); }
     this.spend(salaries, 'salaries');
-    // rent, electricity & maintenance arrive as a bill to pay on the computer
+    // rent, electricity & maintenance add up day by day and arrive as one bill every second day
     const fc = this.fixedCosts();
-    const bill = { id: this.id(), day: s.day, due: s.day + 2, items: { rent: fc.rent, power: fc.power, maint: fc.maint, late: 0 }, total: fc.rent + fc.power + fc.maint, paid: false };
-    s.bills.push(bill); s.bills = s.bills.filter(b => !b.paid || b.day > s.day - 5);
-    this.msg(`New bill for day ${s.day}: ${fmtMoney(bill.total)} (rent, electricity, maintenance). Pay it on the computer by the end of day ${bill.due}.`, '🧾');
+    const u = (s.unbilled ||= { rent: 0, power: 0, maint: 0, days: 0 });
+    u.rent += fc.rent; u.power += fc.power; u.maint += fc.maint; u.days++;
+    let bill = null;
+    if (s.lastBillDay == null || s.day - s.lastBillDay >= 2) {
+      bill = { id: this.id(), day: s.day, due: s.day + 2, days: u.days, items: { rent: u.rent, power: u.power, maint: u.maint, late: 0 }, total: u.rent + u.power + u.maint, paid: false };
+      s.bills.push(bill); s.bills = s.bills.filter(b => !b.paid || b.day > s.day - 6);
+      s.lastBillDay = s.day; s.unbilled = { rent: 0, power: 0, maint: 0, days: 0 };
+      this.msg(`New bill: ${fmtMoney(bill.total)} for ${bill.days > 1 ? `the last ${bill.days} days` : `day ${s.day}`} (rent, electricity, maintenance). Pay it on the computer by the end of day ${bill.due}.`, '🧾');
+    }
     if (fc.income) this.earn(fc.income, 'bonus');
     this.checkGoals();
     const expenses = round2(L.cogs + L.salaries + L.rent + L.power + L.maint + L.other);
@@ -1243,7 +1271,7 @@ export class Game {
       power: L.power, maint: L.maint, other: L.other, expenses, profit, customers: L.customers, served: L.served,
       angry: L.angry, lost: L.lost, avgSat, waste: L.waste, top, rep: s.rep, quits: quits.map(q => q.name),
       demand: Object.entries(s.demand).sort((a, b) => b[1] - a[1]).slice(0, 5), cash: s.cash, vending: fc.income,
-      challenge: s.challenge ? { ...s.challenge } : null, bill: bill.total,
+      challenge: s.challenge ? { ...s.challenge } : null, bill: bill ? bill.total : 0, billDays: bill ? bill.days : 0, unbilled: bill ? 0 : round2(u.rent + u.power + u.maint),
     };
     // everything still owed: shown in the night report so nobody forgets a bill
     report.goals = (s.goals || []).map(g => ({ ...g }));

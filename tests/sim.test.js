@@ -319,6 +319,39 @@ assert.ok(reachedUp, 'customer climbed the stairs'); assert.equal(climber.basket
   console.log('two registers ✓');
 }
 
+// --- bills come every second day: day 1, then day 3 for days 2 and 3, then day 5...
+{
+  const gb = new Game('BILLS', null, { fx: () => {}, isNameTaken: () => false, save: () => {} });
+  const q = { id: 2, name: 'Q', x: 5, z: 5, rot: 0, carry: [], station: null, floor: 0 };
+  gb.players.set(2, q); gb.act(q, { a: 'nameDraft', name: 'Bill Mart' }); gb.act(q, { a: 'nameVote' });
+  const daily = (() => { const f = gb.fixedCosts(); return f.rent + f.power + f.maint; })();
+  const billsOn = [];
+  for (let d = 1; d <= 5; d++) { gb.s.cash = 1e5; const n = gb.s.bills.length; gb.endDay(); if (gb.s.bills.length > n) billsOn.push([gb.s.day, gb.s.bills.at(-1).total]); gb.beginNewDay(); }
+  assert.deepEqual(billsOn.map(b => b[0]), [1, 3, 5], 'a bill every second day');
+  assert.equal(billsOn[1][1], daily * 2, 'covering both days');
+  console.log('bills every 2 days ✓');
+}
+
+// --- cheat mode: only with the right code; money, free furniture and stock, a level up
+// (the real code is not in the repository: the test swaps in a hash of a made-up one)
+{
+  const { sha256 } = await import('../shared/sha256.js');
+  const g9 = new Game('CHEAT', null, { fx: () => {}, isNameTaken: () => false, save: () => {} });
+  const q = { id: 3, name: 'Q', x: 5, z: 5, rot: 0, carry: [], station: null, floor: 0 };
+  g9.players.set(3, q); g9.act(q, { a: 'nameDraft', name: 'Cheat Mart' }); g9.act(q, { a: 'nameVote' });
+  const PASS = 'test-only-code'; g9.cheatHash = sha256(PASS);
+  const cash0 = g9.s.cash;
+  assert.equal(g9.act(q, { a: 'cheat', pass: 'guess', op: 'money', amount: 1000 }), false, 'a wrong code does nothing');
+  assert.equal(g9.s.cash, cash0);
+  assert.ok(g9.act(q, { a: 'cheat', pass: PASS, op: 'money', amount: 1000 })); assert.equal(g9.s.cash, cash0 + 1000, 'money added');
+  assert.ok(g9.act(q, { a: 'cheat', pass: PASS, op: 'furniture', type: 'fridge', n: 2 })); assert.equal(g9.s.boxes.filter(b => b.ftype === 'fridge').length, 2, 'free furniture boxes');
+  const pid = Object.keys(PRODUCT_MAP).find(k => !g9.s.licenses.includes(k));
+  assert.ok(g9.act(q, { a: 'cheat', pass: PASS, op: 'stock', pid, boxes: 3 })); assert.equal(g9.s.boxes.filter(b => b.pid === pid).length, 3, 'free stock');
+  assert.ok(g9.s.licenses.includes(pid), 'and the product is unlocked'); assert.equal(g9.s.cash, cash0 + 1000, 'nothing was charged');
+  const lv = g9.s.level; assert.ok(g9.act(q, { a: 'cheat', pass: PASS, op: 'level' })); assert.equal(g9.s.level, lv + 1, 'one level up');
+  console.log('cheat mode ✓');
+}
+
 // --- store style: brand colour and lighting are bought once, then free to switch
 {
   const g7 = new Game('STYLE', null, { fx: () => {}, isNameTaken: () => false, save: () => {} });

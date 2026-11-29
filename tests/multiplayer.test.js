@@ -87,6 +87,18 @@ await A.waitFor(c => c.state.world.boxes.filter(b => b.pid).length === 2);
 // chat
 others[0].send({ t: 'chat', text: 'hello team' });
 await A.waitFor(c => c.msgs.some(m => m.t === 'chat' && m.text === 'hello team' && m.from === 'Ben'));
+// friends get a copy of the save, and the computer they play on can keep it (importSave)
+rooms.get(code).copyAt = 0; rooms.get(code).save();
+await others[0].waitFor(c => c.msgs.some(m => m.t === 'saveCopy' && m.code === code && m.state && m.state.name === 'Quad Market'));
+const copy = others[0].msgs.find(m => m.t === 'saveCopy');
+console.log('save copy size', JSON.stringify(copy.state).length, 'bytes');
+const { persistence: P } = await import('../server/index.js');
+const Imp = await new Client('Imp').connect();
+Imp.send({ t: 'importSave', code: 'QQCOPY', state: copy.state }); await sleep(200);
+assert.ok(P.exists('QQCOPY') && P.list().find(x => x.code === 'QQCOPY').friend, 'a friend copy is kept and marked');
+Imp.send({ t: 'importSave', code, state: copy.state }); await sleep(200); // the open store is not overwritten
+P.remove('QQCOPY'); Imp.ws.close();
+console.log('save copy for friends ✓');
 // late joiner gets full state immediately
 const F = await new Client('Fay').connect(); F.send({ t: 'join', code, name: 'Fay' });
 await F.waitFor(c => c.state.world && c.state.world.name === 'Quad Market' && c.state.meta);

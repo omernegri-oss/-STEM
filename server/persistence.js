@@ -10,8 +10,8 @@ export class Persistence {
   }
   file(code) { return path.join(this.dir, code.replace(/[^A-Z0-9]/g, '') + '.json'); }
   exists(code) { return /^[A-Z0-9]{4,8}$/.test(code) && fs.existsSync(this.file(code)); }
-  save(code, state) {
-    const data = { code, savedAt: Date.now(), state };
+  save(code, state, extra = {}) {
+    const data = { code, savedAt: Date.now(), state, ...extra };
     const tmp = this.file(code) + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(data));
     fs.renameSync(tmp, this.file(code));
@@ -29,7 +29,7 @@ export class Persistence {
       if (!f.endsWith('.json')) continue;
       try {
         const d = JSON.parse(fs.readFileSync(path.join(this.dir, f), 'utf8'));
-        out.push({ code: d.code, name: d.state.name, day: d.state.day, level: d.state.level, cash: d.state.cash, savedAt: d.savedAt });
+        out.push({ code: d.code, name: d.state.name, day: d.state.day, level: d.state.level, cash: d.state.cash, savedAt: d.savedAt, friend: !!d.friend });
       } catch { /* ignore corrupt */ }
     }
     return out.sort((a, b) => b.savedAt - a.savedAt).slice(0, 20);

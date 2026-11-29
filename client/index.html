@@ -89,7 +89,7 @@
         </div>
         <button id="h-open" class="btn primary glow">Open Store</button>
         <button id="h-msgs" class="msgs" title="Messages and bills are on the store computer">0</button>
-        <div class="tb-audio"><button id="h-sfx" title="Sound effects"></button><button id="h-music" title="Music"></button><button id="h-settings" title="Settings"></button><button id="h-help" title="How to play (?)"></button><button id="h-exit" title="Leave store (progress is saved)"></button></div>
+        <div class="tb-audio"><button id="h-sfx" title="Sound effects"></button><button id="h-music" title="Music"></button><button id="h-cheat" class="cheat-btn hidden" title="Cheat mode (only you see this)">CHEAT</button><button id="h-settings" title="Settings"></button><button id="h-help" title="How to play (?)"></button><button id="h-exit" title="Leave store (progress is saved)"></button></div>
       </header>
 
 
@@ -176,7 +176,20 @@
       <div class="set-row"><label for="set-sfx">Sound effects</label><input type="range" id="set-sfx" min="0" max="100" step="5" /><b id="set-sfx-v"></b></div>
       <div class="set-row"><label for="set-music">Music</label><input type="range" id="set-music" min="0" max="100" step="5" /><b id="set-music-v"></b></div>
       <div class="set-row"><label>Music style</label><div id="set-mstyle" class="seg"><button data-ms="lounge">Lounge</button><button data-ms="upbeat">Upbeat</button><button data-ms="calm">Calm</button></div></div>
+      <div class="set-row"><label for="set-cheat">Code</label><input type="password" id="set-cheat" maxlength="40" autocomplete="off" placeholder="Optional" /><button class="btn small" id="set-cheat-ok">OK</button></div>
+      <p class="note" id="set-cheat-msg"></p>
       <div style="text-align:center;margin-top:14px"><button class="btn primary" id="set-close">Done</button></div>
+    </div></div>
+    <div id="cheat" class="overlay hidden"><div class="ov-card cheat-card">
+      <h2>Cheat mode</h2>
+      <p class="note">Only you can see this. Everything here is free.</p>
+      <div class="cheat-row"><label>Money</label><input id="ch-amount" type="number" value="10000" step="100" /><button class="btn small primary" data-cheat="money">Add</button>
+        <button class="btn small" data-cheat="money" data-v="1000">+1,000</button><button class="btn small" data-cheat="money" data-v="100000">+100,000</button></div>
+      <div class="cheat-row"><label>Furniture</label><select id="ch-furn"></select><input id="ch-furn-n" type="number" value="1" min="1" max="20" /><button class="btn small primary" data-cheat="furniture">Get free</button></div>
+      <div class="cheat-row"><label>Stock</label><select id="ch-stock"></select><input id="ch-stock-n" type="number" value="5" min="1" max="50" /><button class="btn small primary" data-cheat="stock">Get free</button></div>
+      <div class="cheat-row"><label>Store level</label><button class="btn small primary" data-cheat="level">Next level</button></div>
+      <p class="note">Furniture and stock boxes arrive at the loading zone outside.</p>
+      <div style="text-align:center;margin-top:14px"><button class="btn primary" id="ch-close">Close</button></div>
     </div></div>
     <div id="fps" hidden></div>
 

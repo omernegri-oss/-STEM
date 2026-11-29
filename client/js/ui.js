@@ -344,13 +344,13 @@ export class UI {
         <div><small>Reputation</small><div class="big-num stars" style="font-size:22px">${stars(r.rep)}</div></div></div>
       <div class="report-grid"><div><div class="section-title">Income</div>${row('Sales', fmtMoney(r.revenue), 'pos')}${row('Tips', fmtMoney(r.tips), 'pos')}${row('Bonuses', fmtMoney(r.bonus), 'pos')}
         <div class="section-title">Spent today</div>${row('Stock orders', fmtMoney(r.cogs), 'neg')}${row('Salaries (paid automatically)', fmtMoney(r.salaries), 'neg')}${row('Bills paid', fmtMoney(r.rent + r.power + r.maint), 'neg')}${row('Furniture, licenses & other', fmtMoney(r.other), 'neg')}
-        ${row('<b>New bill to pay (rent, power, upkeep)</b>', fmtMoney(r.bill || 0), 'neg')}${row('<b>Cash now</b>', fmtMoney(r.cash), r.cash >= 0 ? 'pos' : 'neg')}
+        ${r.bill ? row(`<b>New bill to pay (rent, power, upkeep${r.billDays > 1 ? `, ${r.billDays} days` : ''})</b>`, fmtMoney(r.bill), 'neg') : row('<b>No bill today</b><br><small>today\'s rent and power go on tomorrow\'s bill</small>', fmtMoney(r.unbilled || 0))}${row('<b>Cash now</b>', fmtMoney(r.cash), r.cash >= 0 ? 'pos' : 'neg')}
         ${this.debtsHtml(r, row)}</div>
         <div>${r.rating ? `<div class="section-title">Day rating <span class="rate-stars">${'★'.repeat(r.rating.stars)}${'☆'.repeat(5 - r.rating.stars)}</span> <small>${r.rating.score}/100${r.streak > 1 ? ` · ${r.streak} good days in a row` : ''}</small></div>${r.rating.parts.map(p => row(p[0], `${p[1]}/${p[2]}`, p[1] >= p[2] * 0.7 ? 'pos' : p[1] < p[2] * 0.35 ? 'neg' : '')).join('')}` : ''}
         ${r.challenge ? `<div class="section-title">Goals</div>${row(esc(challengeText(r.challenge)), r.challenge.done ? '+' + fmtMoney(r.challenge.reward) : 'missed', r.challenge.done ? 'pos' : 'neg')}${(r.goals || []).map(g => row(esc(goalText(g)), g.done ? '+' + fmtMoney(g.reward) : 'missed', g.done ? 'pos' : 'neg')).join('')}` : ''}
         <div class="section-title">Customers</div>${row('Visitors', r.customers)}${row('Checked out', r.served)}${row('Left empty-handed', r.lost)}${row('Left angry', r.angry, r.angry ? 'neg' : '')}${row('Products wasted', r.waste, r.waste ? 'neg' : '')}
         <div class="section-title">Best sellers</div><div class="note" style="font-size:13px">${top}</div><div class="section-title">Customers asked for</div><div class="note" style="font-size:13px">${dem}</div></div></div>
-      <div style="text-align:center;margin-top:16px"><button class="btn big primary" id="r-next">Start Day ${r.day + 1}</button><p class="note">Pay the new bill on the computer within 2 days.</p></div>`;
+      <div style="text-align:center;margin-top:16px"><button class="btn big primary" id="r-next">Start Day ${r.day + 1}</button><p class="note">${r.bill ? 'Pay the new bill on the computer within 2 days.' : 'Bills come every second day.'}</p></div>`;
     $('r-next').onclick = () => this.net.act('continue');
   }
 

@@ -93,7 +93,7 @@ await page.click(`[data-act="hire"][data-id="${g.s.candidates.at(-1).id}"]`);
 await waitFor(() => window.__G.meta.staff.length === 1);
 console.log('hire ✓');
 g.triggerEvent('sale');
-await page.click('[data-goto="messages"]'); await sleep(500);
+await page.evaluate(() => document.querySelector('[data-goto="messages"]').click()); await sleep(500); // script click: the panel refreshes while the game runs
 await page.screenshot({ path: `${OUT}/73-messages-sale.png` });
 await page.evaluate(() => document.querySelector('[data-act="sale"][data-v="1"]').click()); // the panel refreshes while the game runs
 await waitFor(() => window.__G.meta.saleActive === true);

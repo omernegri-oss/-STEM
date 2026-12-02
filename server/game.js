@@ -39,6 +39,7 @@ export class Game {
     this.hooks = hooks; // { fx(msg), isNameTaken(name), save() }
     this.customers = [];
     this.pigeons = [];
+    this.walkers = []; // people walking past on the sidewalks (not shoppers; they come and go all day)
     this.rt = new Map();          // fixture runtime: queues, timers
     this.worldDirty = true;
     this.metaDirty = true;
@@ -693,6 +694,7 @@ export class Game {
     for (const p of this.players.values()) if (p !== player) consider('player', p);
     for (const c of this.customers) if ((c.state !== 'leaving' && c.state !== 'arrive') || (c.stealing && !c.caught && !c.escaped)) consider('customer', c);
     for (const st of this.s.staff) if (st.present) consider('staff', st);
+    if (pf === 0) for (const w of this.walkers) if (w.stunT <= 0) consider('walker', w);
     this.fx({ k: 'swing', id: player.id, baton });
     if (!cands.length) { this.sound('whoosh', player.x, player.z); return true; }
     cands.sort((a, b) => a.d - b.d);
@@ -709,8 +711,9 @@ export class Game {
         e.x = nx; e.z = nz;
       }
     };
-    if (t.kind !== 'player') { shove(t.e, baton ? 1.9 : 1.4); t.e.path = null; t.e.route = null; t.e.wp = null; }
-    this.fx({ k: 'fall', who: t.kind === 'player' ? 'p' : t.kind === 'customer' ? 'c' : 's', id: t.e.id, dx: t.dx, dz: t.dz, ms: fallMs });
+    if (t.kind === 'walker') { t.e.x += t.dx * (baton ? 1.9 : 1.4); t.e.z += t.dz * (baton ? 1.2 : 0.9); } // out on the street: nothing in the way
+    else if (t.kind !== 'player') { shove(t.e, baton ? 1.9 : 1.4); t.e.path = null; t.e.route = null; t.e.wp = null; }
+    this.fx({ k: 'fall', who: { player: 'p', customer: 'c', staff: 's', walker: 'w' }[t.kind], id: t.e.id, dx: t.dx, dz: t.dz, ms: fallMs });
     if (t.kind === 'player') {
       const v = t.e;
       v.stunUntil = now + fallMs;
@@ -718,6 +721,9 @@ export class Game {
       v.carry = []; v.station = null;
       this.fx({ k: 'knock', id: v.id, dx: t.dx * (baton ? 6 : 4.5), dz: t.dz * (baton ? 6 : 4.5), by: player.name, baton });
       this.dirtyWorld();
+    } else if (t.kind === 'walker') {
+      const w = t.e; w.stunT = fallMs / 1000 + 0.4; // lies on the pavement, gets up and walks off the other way
+      w.dir = t.dx >= 0 ? 1 : -1; this.s.stats.punched = (this.s.stats.punched || 0) + 1;
     } else if (t.kind === 'customer' && t.e.stealing) {
       catchThief(this, t.e, player.name); // no penalty: this one was stealing
     } else if (t.kind === 'customer') {
@@ -1357,8 +1363,26 @@ export class Game {
     }
     updateCustomers(this, simDt, dMin);
     updateStaff(this, simDt, dMin);
+    this.updateWalkers(dt);
     this.lastAchCheck += dt;
     if (this.lastAchCheck > 1) { this.lastAchCheck = 0; this.checkAchievements(); if (s.phase === 'open' || s.phase === 'closing') this.checkChallenge(); }
+  }
+
+  // passers-by on both sidewalks: walk from one end of the street to the other, then a new one comes along
+  updateWalkers(dt) {
+    const s = this.s;
+    const lanes = [s.d + 4.3, s.d + 3.7, s.d + 13.3, s.d + 13.9], end = s.w + 36;
+    const fresh = (w0) => {
+      const dir = Math.random() < 0.5 ? 1 : -1;
+      return Object.assign(w0 || { id: this.id() }, { x: w0 ? (dir > 0 ? -36 : end) : -36 + Math.random() * (end + 36), z: lanes[Math.floor(Math.random() * lanes.length)],
+        dir, speed: 1.0 + Math.random() * 0.6, seed: Math.floor(Math.random() * 1e6), stunT: 0, rot: dir > 0 ? Math.PI / 2 : -Math.PI / 2, moving: true });
+    };
+    while (this.walkers.length < 8) this.walkers.push(fresh());
+    for (const w of this.walkers) {
+      if (w.stunT > 0) { w.stunT -= dt; w.moving = false; continue; }
+      w.x += w.dir * w.speed * dt; w.rot = w.dir > 0 ? Math.PI / 2 : -Math.PI / 2; w.moving = true;
+      if (w.x < -38 || w.x > end + 2) fresh(w);
+    }
   }
 
   // a long line at the registers: once a day, tell the team that more registers can be bought

@@ -11,6 +11,7 @@ import { prewarmTextures } from './textures.js';
 import { initTelemetry, reportBug, telemetryAllowed, setTelemetry } from './telemetry.js';
 import { checkForUpdate } from './updates.js';
 import { initTouch } from './touch.js';
+import { Traffic } from './traffic.js';
 checkForUpdate(); // desktop app: offer a newer version if one is out (runs before the 3D scene loads)
 import { World } from './world.js';
 import { Actors, carryModel } from './actors.js';
@@ -53,6 +54,7 @@ const S = createScene(canvas, { quality: gfx });
 prewarmTextures();
 const world = new World(S.scene);
 const actors = new Actors(S.scene);
+const traffic = new Traffic(S.scene); // cars on the road and birds over the street
 const fx = new FX(S.scene);
 const input = new Input(canvas);
 if (window.ST_TOUCH) initTouch({ canvas, input });
@@ -627,6 +629,7 @@ function frame(now) {
   const lighting = S.updateLighting(G.snap ? G.snap.time : 11 * 60, G.snap ? G.snap.phase : 'open', ls.id, ls.color);
   void lighting;
   actors.update(dt, inGame ? me : null);
+  if (G.world) traffic.update(dt, G.world.w, G.world.d, inGame ? [me, ...actors.positions()] : actors.positions());
   const chars = actors.positions(); if (inGame) chars.push(me);
   world.update(dt, chars, S.camera, inGame ? me : null);
   fx.update(dt);

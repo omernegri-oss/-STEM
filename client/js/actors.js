@@ -34,7 +34,7 @@ export class Actors {
   constructor(scene) {
     this.scene = scene;
     this.root = new THREE.Group(); scene.add(this.root);
-    this.players = new Map(); this.customers = new Map(); this.staff = new Map(); this.pigeons = new Map();
+    this.players = new Map(); this.customers = new Map(); this.staff = new Map(); this.pigeons = new Map(); this.walkers = new Map();
     this.info = new Map();
     this.myId = null;
   }
@@ -187,6 +187,18 @@ export class Actors {
       e.tx = x; e.tz = z;
     }
     for (const [id, e] of this.pigeons) if (!seenG.has(id)) { this.root.remove(e.obj); this.pigeons.delete(id); }
+    // people walking past on the sidewalks
+    const seenW = new Set();
+    for (const [id, x, z, rot, moving, seed, stun] of s.WK || []) {
+      seenW.add(id);
+      let e = this.walkers.get(id);
+      if (!e || e.seed !== seed) { // a new person (the same slot gets a new passer-by at the end of the street)
+        if (e) { this.root.remove(e.obj); disposeOwned(e.obj); }
+        e = this.makeCustomer(seed); e.basket.visible = false; e.seed = seed; e.kind = 'walker'; e.x = x; e.z = z; e.rot = rot; this.walkers.set(id, e);
+      }
+      e.fk = 'w:' + id; e.tx = x; e.tz = z; e.trot = rot; e.moving = !!moving; e.stun = !!stun; e.floor = 0;
+    }
+    for (const [id, e] of this.walkers) if (!seenW.has(id)) { this.root.remove(e.obj); disposeOwned(e.obj); this.walkers.delete(id); }
   }
 
   setPlayerCarry(e, carry, cart = false) {
@@ -257,6 +269,12 @@ export class Actors {
       if (e.stun) { const P = e.obj.userData.parts; P.head.rotation.z = Math.sin(performance.now() / 150) * 0.15; }
       e.tag.visible = !e.local;
     }
+    for (const e of this.walkers.values()) {
+      if (Math.abs(e.tx - e.x) > 4) { e.x = e.tx; e.z = e.tz; } // came back at the other end of the street
+      e.x += (e.tx - e.x) * k; e.z += (e.tz - e.z) * k; e.rot = lerpAngle(e.rot, e.trot, k);
+      this.place(e);
+      animateCharacter(e.obj, dt, e.moving, 'walk', 0.9);
+    }
     for (const e of this.customers.values()) {
       e.x += (e.tx - e.x) * k; e.z += (e.tz - e.z) * k; e.rot = lerpAngle(e.rot, e.trot, k);
       this.place(e);
@@ -283,7 +301,7 @@ export class Actors {
 
   positions() {
     const out = [];
-    for (const m of [this.players, this.customers, this.staff]) for (const e of m.values()) out.push(e);
+    for (const m of [this.players, this.customers, this.staff, this.walkers]) for (const e of m.values()) out.push(e);
     return out;
   }
 }

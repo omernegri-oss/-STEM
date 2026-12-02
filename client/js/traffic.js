@@ -1,0 +1,69 @@
+// Life around the store: cars driving both ways on the road (they slow down and stop for anyone standing in
+// their lane) and a few birds circling over the street. Only for looks, so each computer runs its own.
+import * as THREE from 'three';
+import { makeCar } from './street.js';
+
+const COLORS = [0xc7cacd, 0x1c1f22, 0xf2f2f0, 0x3d4b5c, 0x7a1e1e, 0x5d6166, 0x2f4f3a, 0x8a7458];
+const KINDS = ['sedan', 'hatch', 'suv'];
+
+function makeBird() {
+  const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0x2b2d31, roughness: 0.8, side: THREE.DoubleSide });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), m); body.scale.set(0.7, 0.6, 1.6); g.add(body);
+  const wingGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0.08), new THREE.Vector3(0.42, 0, -0.02), new THREE.Vector3(0, 0, -0.1)]);
+  wingGeo.computeVertexNormals();
+  const wl = new THREE.Mesh(wingGeo, m), wr = new THREE.Mesh(wingGeo, m); wr.scale.x = -1;
+  g.add(wl, wr); g.userData.wings = [wl, wr];
+  return g;
+}
+
+export class Traffic {
+  constructor(scene) { this.root = new THREE.Group(); scene.add(this.root); this.cars = []; this.birds = []; this.key = ''; }
+
+  build(W, D) {
+    this.root.clear(); this.cars = []; this.birds = [];
+    this.W = W; this.D = D; this.x0 = -70; this.x1 = W + 70;
+    let s = 99; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    // two lanes: towards +x on the store side, towards -x on the far side
+    for (const [lane, dir, n] of [[D + 6.85, 1, 3], [D + 10.35, -1, 3]]) {
+      for (let i = 0; i < n; i++) {
+        const obj = makeCar(COLORS[Math.floor(r() * COLORS.length)], KINDS[Math.floor(r() * KINDS.length)]);
+        obj.rotation.y = dir > 0 ? Math.PI : 0; // the car's front is its -x end
+        this.root.add(obj);
+        const cruise = 7 + r() * 4;
+        this.cars.push({ obj, lane, dir, x: this.x0 + (i + r() * 0.5) * (this.x1 - this.x0) / n, v: cruise, cruise });
+      }
+    }
+    for (let i = 0; i < 7; i++) {
+      const obj = makeBird(); this.root.add(obj);
+      this.birds.push({ obj, a: r() * Math.PI * 2, rad: 18 + r() * 22, h: 13 + r() * 9, w: (0.12 + r() * 0.1) * (r() < 0.5 ? 1 : -1), flap: r() * 6, glide: 0, cx: W / 2 + (r() - 0.5) * 30, cz: D + 6 + (r() - 0.5) * 24 });
+    }
+  }
+
+  // people: [{x, z}] of everyone who could be standing on the road
+  update(dt, W, D, people) {
+    const key = W + 'x' + D;
+    if (key !== this.key) { this.key = key; this.build(W, D); }
+    for (const c of this.cars) {
+      // the nearest person (or car) ahead in this lane: slow down, stop about two metres before them
+      let gap = Infinity;
+      for (const p of people) if (Math.abs(p.z - c.lane) < 1.4) { const d = (p.x - c.x) * c.dir; if (d > 0 && d < gap) gap = d; }
+      for (const o of this.cars) if (o !== c && o.lane === c.lane) { const d = (o.x - c.x) * c.dir; if (d > 0 && d - 5 < gap) gap = d - 5; }
+      const want = gap < 3.2 ? 0 : gap < 14 ? c.cruise * (gap - 3.2) / 10.8 : c.cruise;
+      c.v += Math.max(-9 * dt, Math.min(3 * dt, want - c.v));
+      c.x += c.dir * c.v * dt;
+      if (c.dir > 0 && c.x > this.x1) c.x = this.x0;
+      if (c.dir < 0 && c.x < this.x0) c.x = this.x1;
+      c.obj.position.set(c.x, 0, c.lane);
+    }
+    for (const b of this.birds) {
+      b.a += b.w * dt;
+      b.flap += dt * (b.glide > 0 ? 0 : 14); b.glide -= dt;
+      if (b.glide < -2 - Math.random() * 3) b.glide = 1 + Math.random() * 2; // flap a while, glide a while
+      const x = b.cx + Math.cos(b.a) * b.rad, z = b.cz + Math.sin(b.a) * b.rad, y = b.h + Math.sin(b.a * 3) * 0.8;
+      b.obj.position.set(x, y, z);
+      const sg = Math.sign(b.w); b.obj.rotation.y = Math.atan2(-Math.sin(b.a) * sg, Math.cos(b.a) * sg); // face along the circle
+      const wing = b.glide > 0 ? 0.08 : Math.sin(b.flap) * 0.7;
+      b.obj.userData.wings[0].rotation.z = wing; b.obj.userData.wings[1].rotation.z = -wing;
+    }
+  }
+}

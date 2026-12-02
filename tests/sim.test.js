@@ -339,6 +339,27 @@ assert.ok(reachedUp, 'customer climbed the stairs'); assert.equal(climber.basket
   console.log('moving fixtures ✓');
 }
 
+// --- people walking past outside: always some on the sidewalks, they can be hit and knocked down, then walk on
+{
+  const fxs = [];
+  const gw = new Game('WALK', null, { fx: m => fxs.push(m), isNameTaken: () => false, save: () => {} });
+  const q = { id: 6, name: 'Q', x: 5, z: 5, rot: 0, carry: [], station: null, floor: 0 };
+  gw.players.set(6, q); gw.act(q, { a: 'nameDraft', name: 'Walk Mart' }); gw.act(q, { a: 'nameVote' });
+  gw.tick(0.05);
+  assert.equal(gw.walkers.length, 8, 'eight people walk past');
+  assert.ok(gw.walkers.every(w => w.z > gw.s.d + 3), 'on the sidewalks, outside the store');
+  const w = gw.walkers[0], x0 = w.x; gw.updateWalkers(1); assert.ok(Math.abs(w.x - x0) > 0.9, 'they walk');
+  // stand next to one, facing them, and punch
+  q.x = w.x - w.dir * 0.9; q.z = w.z; q.rot = w.dir > 0 ? Math.PI / 2 : -Math.PI / 2; q.punchAt = 0;
+  assert.ok(gw.punch(q, {}));
+  assert.ok(w.stunT > 0, 'the passer-by is knocked down'); assert.ok(fxs.some(f => f.k === 'fall' && f.who === 'w' && f.id === w.id), 'and falls for everyone to see');
+  const xs = w.x; gw.updateWalkers(1); assert.equal(w.x, xs, 'lies still on the pavement');
+  gw.updateWalkers(3); gw.updateWalkers(1); assert.notEqual(w.x, xs, 'then gets up and walks on');
+  const snap = new (await import('../server/room.js')).Room('WALK2', { persistence: { save() {}, load() {}, exists() { return false; }, activeNames: () => [] } });
+  snap.game.updateWalkers(0.05); assert.equal(snap.snapshot().WK.length, 8, 'the passers-by are in every snapshot');
+  console.log('passers-by ✓');
+}
+
 // --- bills come every second day: day 1, then day 3 for days 2 and 3, then day 5...
 {
   const gb = new Game('BILLS', null, { fx: () => {}, isNameTaken: () => false, save: () => {} });

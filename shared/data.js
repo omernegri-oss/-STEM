@@ -348,7 +348,7 @@ export const GOALS = [
   { id: 'rep4',        text: 'Reach a 4★ reputation', reward: 1200 },
   { id: 'day3k',       text: 'Earn $3,000 in a single day', reward: 1500 },
   { id: 'level8',      text: 'Reach store level 8', reward: 2500 },
-  { id: 'rev100k',     text: 'Reach $100,000 total revenue — top of the market!', reward: 5000 },
+  { id: 'rev100k',     text: 'Reach $100,000 total revenue', reward: 5000 },
 ];
 
 export const FIRST_NAMES = ['Ava', 'Ben', 'Chloe', 'Dan', 'Ella', 'Finn', 'Gina', 'Hugo', 'Ivy', 'Jack', 'Kira', 'Leo', 'Maya', 'Noah', 'Olive', 'Pablo', 'Quinn', 'Rosa', 'Sam', 'Tara', 'Umar', 'Vera', 'Wes', 'Xena', 'Yusuf', 'Zoe', 'Amir', 'Bella', 'Carlos', 'Dina', 'Eli', 'Farah', 'Gus', 'Hana', 'Igor', 'Jade', 'Kofi', 'Lena', 'Milo', 'Nina', 'Omar', 'Priya', 'Rami', 'Sofia', 'Theo', 'Uma', 'Viktor', 'Yara'];

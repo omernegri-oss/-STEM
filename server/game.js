@@ -1102,7 +1102,7 @@ export class Game {
     if (this.s.achievements[id]) return;
     const a = ACHIEVEMENTS.find(a => a.id === id); if (!a) return;
     this.s.achievements[id] = this.s.day;
-    this.msg(`Achievement unlocked: ${a.name} — ${a.desc}`, a.icon);
+    this.msg(`Achievement unlocked: ${a.name}. ${a.desc}`, a.icon);
     this.addXp(50);
     this.dirtyMeta();
   }

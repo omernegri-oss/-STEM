@@ -405,7 +405,7 @@ export class UI {
     if (this.isComputerTab(this.panel)) {
       this.tab.computer = this.panel;
       const unread = this.unread(), unpaid = (this.G.meta.bills || []).filter(b => !b.paid).length;
-      title = `StoreOS — ${title}`;
+      title = `StoreOS / ${title}`;
       html = `<div class="tabs comp-tabs">${Object.entries(COMPUTER_TABS).map(([k, v]) => `<button data-goto="${k}" class="${k === this.panel ? 'sel' : ''}">${v}${k === 'messages' && unread ? ` <span class="chip bad">${unread}</span>` : ''}${k === 'bills' && unpaid ? ` <span class="chip bad">${unpaid}</span>` : ''}</button>`).join('')}</div>` + html;
       if (this.panel === 'messages') this.markSeen();
     }
@@ -533,7 +533,7 @@ export class UI {
     for (const c of M.candidates) {
       const r = ROLES[c.role], lock = M.level < r.level, fee = Math.round(c.salary * HIRE_FEE_DAYS);
       h += `<div class="card ${lock ? 'locked' : ''}"><div class="row"><span class="ci">${svg(ROLE_ICON[c.role] || 'users', 26)}</span><span class="price">${fmtMoney(c.salary)}<span class="note">/day</span></span></div>
-        <h4>${esc(c.name)}</h4><p>${r.name} — ${esc(r.desc)}<br><span class="stars">${skillStars(c.skill)}</span> · Speed ${c.speed.toFixed(2)}</p>
+        <h4>${esc(c.name)}</h4><p>${r.name}. ${esc(r.desc)}<br><span class="stars">${skillStars(c.skill)}</span> · Speed ${c.speed.toFixed(2)}</p>
         <button class="btn small primary" data-act="hire" data-id="${c.id}" ${lock || M.staff.length >= max || M.cash < fee ? 'disabled' : ''}>${lock ? `Unlocks at level ${r.level}` : `Hire · ${fmtMoney(fee)} fee`}</button></div>`;
     }
     return ['Staff', h + '</div>'];
@@ -623,7 +623,7 @@ export class UI {
     const inc = L.revenue + L.tips + L.bonus, spent = L.cogs + L.other + L.salaries + L.rent + L.power + L.maint;
     const unpaid = (M.bills || []).filter(b => !b.paid).reduce((a, b) => a + b.total, 0);
     let h = `<div class="grid2"><div><div class="section-title">Cash</div><div class="big-num" style="color:${M.cash >= 0 ? '#46b97a' : '#e0574d'}">${fmtMoney(M.cash)}</div>
-      ${unpaid ? `<p class="chip bad">Unpaid bills: ${fmtMoney(unpaid)} — pay on the computer</p>` : ''}
+      ${unpaid ? `<p class="chip bad">Unpaid bills: ${fmtMoney(unpaid)}. Pay them on the computer.</p>` : ''}
       <div class="section-title">Today so far</div>${row('Sales', fmtMoney(L.revenue), 'pos')}${row('Tips', fmtMoney(L.tips), 'pos')}${row('Bonuses', fmtMoney(L.bonus), 'pos')}
       ${row('Stock purchases', fmtMoney(L.cogs), 'neg')}${row('Furniture, licenses & other', fmtMoney(L.other), 'neg')}${row('Bills paid', fmtMoney(L.rent + L.power + L.maint), 'neg')}${row('<b>Net</b>', fmtMoney(inc - spent), inc - spent >= 0 ? 'pos' : 'neg')}
       <div class="section-title">Tonight</div>${row('Salaries (automatic)', fmtMoney(salaries), 'neg')}${row('New bill: rent', fmtMoney(fc.rent), 'neg')}${row('New bill: electricity', fmtMoney(fc.power), 'neg')}${row('New bill: maintenance', fmtMoney(fc.maint), 'neg')}</div>
@@ -712,13 +712,13 @@ export class UI {
     el.classList.remove('hidden');
     const s = inter.station;
     if (s.kind === 'checkout') {
-      $('sb-title').textContent = s.idle ? `Register open — ${s.queue || 0} in line` : s.pay ? (s.payBy === 'cash' ? `Cash: $${s.tendered.toFixed(2)} for $${s.due.toFixed(2)} · press E to give change` : `Card · total $${s.due.toFixed(2)} · press E for the card terminal`) : `Scanning ${s.scanned}/${s.total}`;
+      $('sb-title').textContent = s.idle ? `Register open, ${s.queue || 0} in line` : s.pay ? (s.payBy === 'cash' ? `Cash: $${s.tendered.toFixed(2)} for $${s.due.toFixed(2)} · press E to give change` : `Card · total $${s.due.toFixed(2)} · press E for the card terminal`) : `Scanning ${s.scanned}/${s.total}`;
       $('sb-items').innerHTML = s.idle ? '' : s.pids.map((pid, i) => `<span class="sbi ${i < s.scanned ? 'done' : ''}" title="${esc(PRODUCT_MAP[pid].name)}">${productImg(pid, 30)}</span>`).join('');
       $('sb-fill').style.width = s.idle ? '0%' : (s.scanned / Math.max(1, s.total) * 100) + '%';
       $('sb-hint').textContent = s.idle ? 'Customers will line up here. Walk away to leave.' : s.pay ? (s.payBy === 'cash' ? 'Count the change from the drawer and hand it over' : 'Type the total on the card terminal and press OK') : 'Click each product on the belt to pass it over the scanner (or press E)';
     } else {
       const p = s.req ? PRODUCT_MAP[s.req.pid] : null;
-      $('sb-title').textContent = p ? `Order: ${s.req.qty}× ${p.name} (${p.unit})` : `${s.meat ? 'Butcher' : 'Deli'} — no orders waiting`;
+      $('sb-title').textContent = p ? `Order: ${s.req.qty}× ${p.name} (${p.unit})` : `${s.meat ? 'Butcher' : 'Deli'}: no orders waiting`;
       const steps = [['1. Take from fridge', s.dept === null && s.where === 'fridge'], ['2. Cut & wrap', s.dept === 'raw'], ['3. Hand over', s.dept === 'pack']];
       $('sb-items').innerHTML = steps.map(([t, on]) => `<span class="${on ? '' : 'done'}" style="font-size:14px">${t}</span>`).join('  ');
       $('sb-fill').style.width = s.dept === 'raw' ? Math.min(100, s.progress / s.presses * 100) + '%' : s.dept === 'pack' ? '100%' : '0%';

@@ -237,8 +237,8 @@ for (const id of ['m-create', 'm-join', 'm-rooms', 'm-saves']) $(id).addEventLis
 let fsAsked = false; canvas.addEventListener('click', () => { if (!fsAsked && onlineJoin) { fsAsked = true; goFullscreen(); } });
 // ----------------------------------------------------------------------------------- online play by store code
 const ONLINE_TEXT = {
-  connecting: () => 'Opening your store to friends online…',
-  online: () => host.friends ? `Online: ${host.friends} friend${host.friends > 1 ? 's' : ''} connected through the internet.` : 'Online: friends join from anywhere by typing this code and pressing Join with code. Keep this game open while they play.',
+  connecting: () => 'Going online…',
+  online: () => host.friends ? `Online: ${host.friends} friend${host.friends > 1 ? 's' : ''} connected.` : 'Online: friends can join with this code. Keep the game open while they play.',
   error: (d) => `Online play is off: ${d || 'could not reach the online service.'} Friends can't join right now.`,
 };
 host.onStatus = (st, detail) => {
@@ -332,7 +332,7 @@ $('l-roles').onclick = (e) => { const b = e.target.closest('button'); if (!b) re
 
 // ----------------------------------------------------------------------------------- network
 net.on('rooms', (m) => {
-  $('m-rooms').innerHTML = m.rooms.length ? m.rooms.map(r => `<div class="item"><span><b>${esc(r.name)}</b><small>${r.players}/${r.max} players · ${r.started ? 'Day ' + r.day : 'in lobby'}</small></span><button class="btn small primary" data-join="${r.code}">Join</button></div>`).join('') : '<i>No open stores — create one!</i>';
+  $('m-rooms').innerHTML = m.rooms.length ? m.rooms.map(r => `<div class="item"><span><b>${esc(r.name)}</b><small>${r.players}/${r.max} players · ${r.started ? 'Day ' + r.day : 'in lobby'}</small></span><button class="btn small primary" data-join="${r.code}">Join</button></div>`).join('') : '<i>No open stores right now</i>';
   $('m-saves').innerHTML = m.saves.length ? m.saves.map(s => `<div class="item"><span><b>${esc(s.name)}</b><small>${s.friend ? 'Shared by a friend · ' : ''}Day ${s.day} · Lv ${s.level} · ${fmtMoney(s.cash)}</small></span><span class="save-btns"><button class="btn small" data-load="${s.code}">Continue</button><button class="btn small bad" data-del="${s.code}" data-name="${esc(s.name)}" title="Delete this saved store">Delete</button></span></div>`).join('') : '<i>None yet</i>';
 });
 net.on('err', (m) => {
@@ -351,7 +351,7 @@ net.on('lobby', (m) => {
   G.code = m.code;
   const mine = m.players.find(p => p.id === G.me); G.host = !!(mine && mine.host);
   $('l-code').textContent = m.code;
-  $('l-sub').textContent = m.loaded ? `Continuing "${m.storeName}" — Day ${m.day}` : 'A brand-new, completely empty supermarket awaits.';
+  $('l-sub').textContent = m.loaded ? `${m.storeName}, day ${m.day}` : 'An empty shop and $1,000 to start.';
   $('l-players').innerHTML = [0, 1, 2, 3].map(i => {
     const p = m.players[i];
     return p ? `<div class="lp"><span class="dot" style="background:${esc(p.color)}">${svg(ROLE_ICON[p.role] || 'users', 15)}</span><span>${esc(p.name)}${p.host ? ' ' : ''}${p.id === G.me ? ' (you)' : ''}<small>${esc(PLAYER_ROLES[p.role]?.name || '')}</small></span></div>` : '<div class="lp empty"><span class="dot" style="background:#cbd5e1">+</span><span>Waiting for player…<small>Share the code!</small></span></div>';

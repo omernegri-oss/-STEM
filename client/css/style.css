@@ -502,3 +502,17 @@ body.touch .tb-clock b, body.touch .tb-cash b { font-size: 15px; min-width: 0; }
 body.touch #h-open { padding: 5px 10px; font-size: 13px; }
 body.touch #dock { top: 52px; }
 body.touch #chat { top: 56px; }
+
+/* ---------------------------------------------------------------- main menu: the store behind, the title and buttons on the left */
+#menu { place-items: center start; padding-left: clamp(20px, 7vw, 110px); }
+.menu-bg { background: linear-gradient(90deg, rgba(9,11,13,.94) 0%, rgba(9,11,13,.82) 30%, rgba(9,11,13,.25) 62%, rgba(9,11,13,0) 82%); backdrop-filter: none; }
+.menu-card { width: min(430px, 100%); background: none; border: 0; box-shadow: none; backdrop-filter: none; padding: 8px 0; }
+.menu-card .logo-mark { display: none; }
+.menu-card .logo h1 { font-size: clamp(44px, 6vw, 64px); letter-spacing: 6px; text-shadow: 0 2px 18px rgba(0,0,0,.5); }
+.menu-card .tagline { font-size: 15px; margin: 4px 0 22px; color: #b9bec4; }
+.menu-card .field label { color: #8d949b; }
+.menu-card #m-create { font-size: 18px; padding: 14px 18px; text-align: left; letter-spacing: .5px; }
+.menu-card .menu-lists > div, .menu-card .download-box { background: rgba(20,23,27,.72); }
+.menu-card .help { color: #7d848b; }
+.menu-card .list { background: rgba(20,23,27,.6); }
+@media (max-width: 700px) { #menu { place-items: start center; padding: 18px 14px; } .menu-bg { background: rgba(9,11,13,.86); } }

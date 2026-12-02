@@ -15,7 +15,7 @@ export function spawnCustomer(game, opts = {}) {
     state: 'arrive', floor: 0, wp: [[s.doorX + 1, lane, 0], [s.doorX + 1, s.d + 1.2, 0], [s.doorX + 1 + rnd(-0.4, 0.4), s.d - 0.5, 0]],
     path: null, goal: null, pathVer: 0, speed: rnd(1.6, 2.2),
     list: [], basket: [], counterReq: null, counterDone: false,
-    patience: rnd(100, 160) * (s.upgrades.music ? 1.2 : 1), mood: 70, timer: 0, thought: '', thoughtT: 0,
+    patience: rnd(140, 220) * (s.upgrades.music ? 1.2 : 1), // shoppers wait a while before giving up mood: 70, timer: 0, thought: '', thoughtT: 0,
     sens: rnd(0.6, 1.4), vip: opts.vip || null, vipHappy: false, scanned: 0, paid: false, waited: 0,
     payBy: Math.random() < 0.5 ? 'cash' : 'card', due: null, tendered: 0, // how they pay at a staffed register
     exitSide: Math.random() < 0.5 ? -13 : s.w + 13, wanted: 0, missed: 0,

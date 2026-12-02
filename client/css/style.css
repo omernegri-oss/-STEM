@@ -339,13 +339,6 @@ canvas.chart { width: 100%; height: 190px; display: block; }
 #crosshair.hot { width: 14px; height: 14px; margin: -7px 0 0 -7px; background: transparent; border: 1.5px solid rgba(255,255,255,.9); }
 #lookhint { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); background: rgba(14,16,19,.8); border: 1px solid var(--line); color: var(--ink); padding: 8px 14px; border-radius: 8px; font-weight: 500; font-size: 14px; pointer-events: none; }
 
-/* phone / tablet notice */
-#phone-note { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px max(16px, env(safe-area-inset-left, 0px)); background: var(--bg); color: var(--ink); text-align: center; }
-#phone-note .phone-card { max-width: 340px; display: grid; gap: 10px; justify-items: center; }
-#phone-note .phone-cart { width: 64px; height: 64px; border-radius: 14px; }
-#phone-note h1 { margin: 0; font-family: var(--display); font-size: 34px; letter-spacing: 3px; font-weight: 700; }
-#phone-note p { margin: 0; font-size: 17px; line-height: 1.45; font-weight: 600; }
-#phone-note .phone-sub { font-weight: 500; color: var(--muted); font-size: 15px; }
 
 /* in-page confirmation */
 .ask-wrap { position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; background: rgba(8,10,12,.6); padding: 16px; }
@@ -468,3 +461,44 @@ button.den.small { cursor: pointer; }
 .cheat-row label { width: 90px; font-weight: 600; }
 .cheat-row input[type=number] { width: 90px; } .cheat-row select { min-width: 200px; }
 .cheat-row input, .cheat-row select { background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: 500 14px var(--font); }
+
+/* ---------------------------------------------------------------- phones and tablets (body.touch) */
+#touch[hidden], #rotate-note { display: none; }
+#touch { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
+.tc-stick { position: absolute; left: max(18px, env(safe-area-inset-left, 0px)); bottom: 22px; width: 132px; height: 132px; border-radius: 50%;
+  background: rgba(14,16,19,.35); border: 2px solid rgba(255,255,255,.25); pointer-events: auto; touch-action: none; display: grid; place-items: center; }
+.tc-stick i { width: 58px; height: 58px; border-radius: 50%; background: rgba(255,255,255,.35); border: 2px solid rgba(255,255,255,.6); transition: transform .05s linear; }
+.tc-btns { position: absolute; right: max(14px, env(safe-area-inset-right, 0px)); bottom: 18px; display: grid; grid-template-columns: repeat(4, 58px); gap: 8px; pointer-events: auto; }
+.tc-btns button { height: 46px; border-radius: 12px; border: 1px solid rgba(255,255,255,.3); background: rgba(14,16,19,.55); color: #fff; font: 700 11px var(--font); letter-spacing: .04em; touch-action: none; -webkit-user-select: none; user-select: none; }
+.tc-btns button.on { background: var(--brand); }
+.tc-btns .tc-main { background: rgba(46,139,87,.8); }
+body.touch #emote-hint, body.touch #lookhint, body.touch #dock kbd, body.touch #playerlist { display: none !important; }
+body.touch #chat { bottom: auto; top: 64px; width: 230px; }
+body.touch #chat-log { max-height: 90px; }
+body.touch #dock { bottom: auto; top: 58px; left: auto; right: 10px; transform: none; padding: 3px; }
+body.touch #dock button { padding: 4px 8px; }
+body.touch #prompt { bottom: 150px; white-space: normal; max-width: 60vw; text-align: center; font-size: 13px; }
+body.touch #station-bar { bottom: 150px; }
+body.touch .ov-card { max-height: 92vh; overflow: auto; }
+body.touch #panel { max-height: calc(100vh - 70px); }
+body.touch canvas#game { touch-action: none; }
+@media (orientation: portrait) {
+  body.touch #rotate-note { display: grid; position: fixed; inset: 0; z-index: 100; place-items: center; padding: 24px; background: var(--bg); color: var(--ink); text-align: center; }
+}
+#rotate-note .phone-card { max-width: 320px; display: grid; gap: 10px; justify-items: center; }
+#rotate-note .phone-cart { width: 64px; height: 64px; border-radius: 14px; }
+#rotate-note h1 { margin: 0; font-family: var(--display); font-size: 32px; letter-spacing: 3px; }
+#rotate-note p { margin: 0; font-size: 17px; font-weight: 600; }
+@media (max-height: 480px) {
+  body.touch .tc-stick { width: 112px; height: 112px; bottom: 14px; }
+  body.touch .tc-btns { grid-template-columns: repeat(4, 52px); gap: 6px; bottom: 12px; }
+  body.touch .tc-btns button { height: 40px; }
+}
+/* phone top bar: full width, only what matters while playing (no zoom: it pushed the bar off the screen) */
+body.touch #topbar { left: 6px; right: 6px; transform: none; top: 6px; justify-content: space-between; gap: 2px; padding: 3px 4px; overflow: hidden; }
+body.touch #topbar > div { padding: 2px 4px; gap: 3px; }
+body.touch .tb-store, body.touch .tb-level, body.touch .tb-rep, body.touch #h-sfx, body.touch #h-music, body.touch #h-help, body.touch .debt, body.touch #h-cashdelta { display: none !important; }
+body.touch .tb-clock b, body.touch .tb-cash b { font-size: 15px; min-width: 0; }
+body.touch #h-open { padding: 5px 10px; font-size: 13px; }
+body.touch #dock { top: 52px; }
+body.touch #chat { top: 56px; }

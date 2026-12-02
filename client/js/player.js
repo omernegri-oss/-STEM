@@ -16,7 +16,7 @@ export function keyName(e) {
 
 export class Input {
   constructor(canvas) {
-    this.keys = new Set(); this.pressed = new Set();
+    this.keys = new Set(); this.pressed = new Set(); this.virtual = new Set(); // virtual: the phone joystick
     this.mouse = { x: 0, y: 0, nx: 0, ny: 0, down: false, button: -1, dragging: false, dx: 0, dy: 0, lx: 0, ly: 0, wheel: 0, clicked: null, locked: false };
     document.addEventListener('pointerlockchange', () => { this.mouse.locked = document.pointerLockElement === canvas; });
     this.canvas = canvas;
@@ -55,7 +55,7 @@ export class Input {
     canvas.addEventListener('wheel', (e) => { this.mouse.wheel += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   }
-  down(k) { return this.keys.has(k); }
+  down(k) { return this.keys.has(k) || this.virtual.has(k); }
   hit(k) { return this.pressed.has(k); }
   endFrame() { this.pressed.clear(); this.mouse.dx = 0; this.mouse.dy = 0; this.mouse.lx = 0; this.mouse.ly = 0; this.mouse.wheel = 0; this.mouse.clicked = null; }
 }

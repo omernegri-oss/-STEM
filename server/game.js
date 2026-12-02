@@ -1280,7 +1280,7 @@ export class Game {
     this.addXp(report.rating.stars * 8);
     if (report.rating.stars === 5) this.unlockAch('five_star_day');
     if (s.streak >= 5) this.unlockAch('streak5');
-    report.debts = s.bills.filter(b => !b.paid).map(b => ({ day: b.day, total: b.total, due: b.due, late: b.items.late || 0, evictIn: b.due + 3 - (s.day + 1) }));
+    report.debts = s.bills.filter(b => !b.paid).map(b => ({ day: b.day, total: b.total, due: b.due, late: b.items.late || 0, evictIn: b.due + 5 - (s.day + 1) }));
     report.debtTotal = round2(report.debts.reduce((a, b) => a + b.total, 0));
     s.report = report;
     s.history.push({ day: s.day, revenue: L.revenue, expenses, profit, customers: L.served, rep: Math.round(s.rep) });
@@ -1288,7 +1288,7 @@ export class Game {
     if (profit > 0) this.unlockAch('day_profit');
     if (L.served >= 20 && L.angry === 0) this.unlockAch('perfect_day');
     if (s.cash < 0) s.negativeDays++; else s.negativeDays = 0;
-    if (s.negativeDays >= 3) { s.phase = 'bankrupt'; s.bankruptReason = 'debt'; this.fx({ k: 'bankrupt' }); }
+    if (s.negativeDays >= 5) { s.phase = 'bankrupt'; s.bankruptReason = 'debt'; this.fx({ k: 'bankrupt' }); }
     this.fx({ k: 'report', report });
     this.sound('dayend');
     this.dirtyMeta(); this.dirtyWorld();
@@ -1303,9 +1303,9 @@ export class Game {
     // overdue bills: late fee, then eviction
     for (const b of s.bills) {
       if (b.paid || s.day <= b.due) continue;
-      const late = Math.round(b.items.rent * 0.1);
+      const late = Math.round(b.items.rent * 0.05);
       b.items.late += late; b.total += late;
-      if (s.day - b.due >= 3) { s.phase = 'bankrupt'; s.bankruptReason = 'evicted'; this.fx({ k: 'bankrupt' }); }
+      if (s.day - b.due >= 5) { s.phase = 'bankrupt'; s.bankruptReason = 'evicted'; this.fx({ k: 'bankrupt' }); }
       else this.msg(`Bill from day ${b.day} is overdue! A ${fmtMoney(late)} late fee was added. Pay soon or you'll be evicted.`, '⚠️');
     }
     let expiredSlots = 0;

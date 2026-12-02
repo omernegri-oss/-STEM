@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path';
 import WebSocket from 'ws';
+import { STARTING_CASH } from '../shared/data.js';
 process.env.SAVES_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'st-mp-'));
 const { startServer, rooms } = await import('../server/index.js');
 
@@ -64,7 +65,7 @@ assert.equal(others[1].state.world.name, 'Quad Market');
 const comp = A.state.world.furniture.find(f => f.type === 'computer');
 others[0].send({ t: 'p', x: comp.x + 1.5, z: comp.z + 1, rot: 0, anim: 0 }); await sleep(100);
 others[0].act('buyFurniture', { type: 'shelf' });
-await others[2].waitFor(c => c.state.meta.cash === 400 - 250 - 25);
+await others[2].waitFor(c => c.state.meta.cash === STARTING_CASH - 250 - 25);
 others[1].send({ t: 'p', x: comp.x + 1.5, z: comp.z + 1, rot: 0, anim: 0 }); await sleep(100);
 others[1].act('order', { supplier: 'pantry', items: [{ pid: 'flour', boxes: 2 }] });
 A.act('speed', { v: 3 });

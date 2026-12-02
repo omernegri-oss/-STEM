@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Game } from '../server/game.js';
 import { spawnCustomer } from '../server/customers.js';
-import { FURNITURE, PRODUCT_MAP, MAX_CUSTOMERS, licenseCost, priceLimits, EXPANSIONS, ROLES } from '../shared/data.js';
+import { FURNITURE, PRODUCT_MAP, MAX_CUSTOMERS, licenseCost, priceLimits, EXPANSIONS, ROLES, STARTING_CASH } from '../shared/data.js';
 
 const FURNITURE_TEMP = (f) => FURNITURE[f.type].temp;
 const fx = [];
@@ -17,7 +17,7 @@ const computer = () => g.s.furniture.find(f => f.type === 'computer');
 const atComputer = () => { const c = computer(); at(c.x + 1.5, c.z + 1); };
 
 // --- start: empty store with a computer + checkout, $400, flour/oil/sugar licensed
-assert.equal(g.s.cash, 400);
+assert.equal(g.s.cash, STARTING_CASH);
 assert.deepEqual(g.s.furniture.map(f => f.type).sort(), ['checkout', 'computer']);
 assert.ok(g.s.licenses.includes('flour') && g.s.licenses.includes('sugar') && g.s.licenses.includes('oil'));
 act({ a: 'nameDraft', name: 'Test Mart' }); act({ a: 'nameVote' });
@@ -32,7 +32,7 @@ assert.ok(act({ a: 'order', supplier: 'pantry', items: [{ pid: 'flour', boxes: 1
 assert.equal(act({ a: 'order', supplier: 'dairy', items: [{ pid: 'milk', boxes: 1 }] }), false, 'milk needs a license');
 assert.match(lastErr(), /Unlock/);
 console.log('cash after shelf + flour + sugar:', g.s.cash);
-assert.ok(g.s.cash >= 0 && g.s.cash < 150, 'starting money is roughly a shelf and a few boxes');
+assert.ok(g.s.cash >= 500 && g.s.cash < STARTING_CASH, 'after a shelf and a few boxes there is money left for a register or a fridge');
 assert.equal(act({ a: 'license', pid: 'coffee' }), false, 'coffee is level 2'); assert.ok(licenseCost(PRODUCT_MAP.milk) >= 50 && licenseCost(PRODUCT_MAP.wine) <= 200);
 
 // --- price limits
@@ -319,6 +319,26 @@ assert.ok(reachedUp, 'customer climbed the stairs'); assert.equal(climber.basket
   console.log('two registers ✓');
 }
 
+// --- a stocked shelf can be moved later, products and all
+{
+  const gm = new Game('MOVE', null, { fx: () => {}, isNameTaken: () => false, save: () => {} });
+  const q = { id: 5, name: 'Q', x: 5, z: 5, rot: 0, carry: [], station: null, floor: 0 };
+  gm.players.set(5, q); gm.act(q, { a: 'nameDraft', name: 'Move Mart' }); gm.act(q, { a: 'nameVote' });
+  const sh = gm.newFixture('shelf', 2, 2, 0); gm.s.furniture.push(sh); gm.rebuildGrid();
+  sh.slots[0] = { pid: 'flour', qty: 7, exp: 99, expired: false };
+  let spot = null; for (let x = 0; x < gm.s.w - 2 && !spot; x++) for (let z = 4; z < gm.s.d - 2 && !spot; z++) if (gm.gridOf(0).canPlace(gm.s.furniture, 'shelf', x, z, 1, sh.id).ok) spot = [x, z];
+  assert.ok(gm.act(q, { a: 'move', id: sh.id, x: spot[0], z: spot[1], rot: 1 }), 'the shelf moves');
+  assert.deepEqual([sh.x, sh.z, sh.rot], [spot[0], spot[1], 1]); assert.equal(sh.slots[0].qty, 7, 'with its products');
+  for (const type of ['fridge', 'rack', 'freezer', 'produce']) {
+    const f = gm.newFixture(type, 0, 0, 0); let at = null;
+    for (let x = 0; x < gm.s.w - 3 && !at; x++) for (let z = 0; z < gm.s.d - 2 && !at; z++) if (gm.gridOf(0).canPlace(gm.s.furniture, type, x, z, 0).ok) at = [x, z];
+    f.x = at[0]; f.z = at[1]; gm.s.furniture.push(f); gm.rebuildGrid();
+    let to = null; for (let x = gm.s.w - 3; x >= 0 && !to; x--) for (let z = gm.s.d - 3; z >= 0 && !to; z--) if ((x !== f.x || z !== f.z) && gm.gridOf(0).canPlace(gm.s.furniture, type, x, z, 0, f.id).ok) to = [x, z];
+    assert.ok(gm.act(q, { a: 'move', id: f.id, x: to[0], z: to[1], rot: 0 }), type + ' moves');
+  }
+  console.log('moving fixtures ✓');
+}
+
 // --- bills come every second day: day 1, then day 3 for days 2 and 3, then day 5...
 {
   const gb = new Game('BILLS', null, { fx: () => {}, isNameTaken: () => false, save: () => {} });
@@ -399,6 +419,8 @@ assert.ok(reachedUp, 'customer climbed the stairs'); assert.equal(climber.basket
 // --- unpaid bills lead to eviction
 g.s.bills = [{ id: 999, day: g.s.day - 3, due: g.s.day - 1, items: { rent: 100, power: 10, maint: 5, late: 0 }, total: 115, paid: false }];
 g.customers = []; g.endDay(); g.beginNewDay(); g.beginNewDay();
+assert.notEqual(g.s.phase, 'bankrupt', 'three days late is not yet eviction (the game is gentler now)');
+g.beginNewDay(); g.beginNewDay();
 assert.equal(g.s.phase, 'bankrupt'); assert.equal(g.s.bankruptReason, 'evicted');
 
 // --- serialization round-trip

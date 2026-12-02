@@ -77,7 +77,7 @@ export class BuildMode {
       this.focus.x = Math.min(W.w + 4, Math.max(-4, this.focus.x + (mx * c + mz * s) * sp));
       this.focus.z = Math.min(W.d + 6, Math.max(-2, this.focus.z + (-mx * s + mz * c) * sp));
       if (input.hit('r')) this.rotate();
-      if (input.hit('escape')) { if (this.moving) { this.moving = null; this.render(); } else if (this.selected && !this.placing) { this.selected = null; this.render(); } else this.exit(); return; }
+      if (input.hit('escape')) { if (this.moving && this.quickMove) { this.quickMove = false; this.moving = null; this.selected = null; this.exit(); return; } if (this.moving) { this.moving = null; this.render(); } else if (this.selected && !this.placing) { this.selected = null; this.render(); } else this.exit(); return; }
       if (this.selected && !this.moving && !this.placing) {
         if (input.hit('m')) this.startMove();
         if (input.hit('x') || input.hit('delete')) this.sell();
@@ -106,7 +106,7 @@ export class BuildMode {
       const click = input.mouse.clicked;
       if (click && click.button === 0) {
         if (!res.ok) this.ui.error(res.reason);
-        else if (this.moving) { this.net.act('move', { id: this.moving, x, z, rot: this.rot }); this.moving = null; this.clearGhost(); this.render(); }
+        else if (this.moving) { this.net.act('move', { id: this.moving, x, z, rot: this.rot }); this.moving = null; this.clearGhost(); this.render(); if (this.quickMove) { this.quickMove = false; this.selected = null; this.exit(); } }
         else this.net.act('place', { x, z, rot: this.rot });
       }
       if (click && click.button === 2) { if (this.moving) { this.moving = null; this.render(); } else this.exit(); }

@@ -111,7 +111,7 @@ export class UI {
   }
   renderBankrupt() {
     const M = this.G.meta;
-    const why = M.bankruptReason === 'evicted' ? 'You never paid the rent, so the landlord changed the locks.' : 'Three days in the red… the bank took the keys.';
+    const why = M.bankruptReason === 'evicted' ? 'You never paid the rent, so the landlord changed the locks.' : 'Five days in the red… the bank took the keys.';
     $('bk-body').innerHTML = `<h2>${M.bankruptReason === 'evicted' ? 'Evicted!' : 'Bankrupt!'}</h2><p>${why}</p>
       <div class="report-hero"><div><small>Days</small><div class="big-num">${M.day}</div></div><div><small>Customers</small><div class="big-num">${M.stats.customers}</div></div><div><small>Revenue</small><div class="big-num">${fmtMoney(M.stats.revenue)}</div></div></div>
       <button class="btn big primary" id="bk-restart">Start over with the same name</button>`;
@@ -365,7 +365,7 @@ export class UI {
     const lines = list.map(d => {
       const state = d.evictIn <= 0 ? '<span class="neg">evicted when the next day starts!</span>'
         : d.due < r.day ? `<span class="neg">overdue, ${d.evictIn} day${d.evictIn > 1 ? 's' : ''} until eviction</span>`
-        : d.due === r.day ? '<span class="neg">overdue from tomorrow (+10% rent fee)</span>' : `due by the end of day ${d.due}`;
+        : d.due === r.day ? '<span class="neg">overdue from tomorrow (+5% rent fee)</span>' : `due by the end of day ${d.due}`;
       return row(`Day ${d.day} bill<br><small>${state}${d.late ? ` · includes ${fmtMoney(d.late)} late fee` : ''}</small>`, fmtMoney(d.total), 'neg');
     }).join('');
     return `<div class="section-title">Debts (unpaid bills)</div>${lines}${row('<b>Total owed</b>', fmtMoney(r.debtTotal), 'neg')}${r.cash < r.debtTotal ? `<div class="note neg">Cash is lower than what you owe. Sell more before the due date.</div>` : ''}`;
@@ -572,7 +572,7 @@ export class UI {
   pBills() {
     const M = this.G.meta;
     const bills = [...(M.bills || [])].sort((a, b) => (a.paid - b.paid) || b.day - a.day);
-    let h = `<p class="note">Rent, electricity and maintenance are billed every evening. Pay within 2 days — late bills get a fee, and 3 days late means eviction. Salaries are paid automatically.</p>`;
+    let h = `<p class="note">Rent, electricity and maintenance are billed every second evening. Pay within 2 days: late bills get a small fee, and 5 days late means eviction. Salaries are paid automatically.</p>`;
     if (!bills.length) h += '<p class="note">No bills yet.</p>';
     for (const b of bills) {
       const late = !b.paid && M.day > b.due;

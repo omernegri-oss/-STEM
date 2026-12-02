@@ -108,7 +108,15 @@
       <div id="toasts"></div>
       <div id="chat"><div id="chat-log"></div><input id="chat-input" maxlength="140" placeholder="Press Enter to chat…" /></div>
       <div id="playerlist"></div>
-      <div id="emote-hint">1 baton (click to swing) · F punch · 2–7 gestures · G mark a spot · Enter chat</div>
+      <div id="touch" hidden>
+        <div class="tc-stick"><i></i></div>
+        <div class="tc-btns">
+          <button data-key="e" class="tc-main">USE</button><button data-key="q">DROP</button><button data-key="f">PUNCH</button>
+          <button data-key="1">BATON</button><button data-key="t">MOVE</button><button data-key="r">TURN</button>
+          <button data-key="v">VIEW</button><button data-key="escape">BACK</button>
+        </div>
+      </div>
+      <div id="emote-hint">1 baton (click to swing) · F punch · T move / R turn the shelf in front of you · 2–7 gestures · G mark a spot · Enter chat</div>
 
       <!-- panels -->
       <div id="panel" class="hidden"><div class="panel-head"><h2 id="p-title"></h2><button class="x" id="p-close">✕</button></div><div id="p-body"></div></div>
@@ -196,19 +204,12 @@
     <div id="loading" class="hidden"><div class="spinner"></div><p>Connecting…</p></div>
     <div id="toast-err"></div>
   </div>
-  <!-- phones and tablets (touch only): the game needs a keyboard and mouse, so explain instead of loading the 3D scene -->
-  <section id="phone-note" hidden>
-    <div class="phone-card">
-      <img class="phone-cart" src="img/logo.svg" alt="" width="64" height="64" />
-      <h1>Supermarket</h1>
-      <p>This is a computer game. It needs a keyboard and a mouse.</p>
-      <p class="phone-sub">Open this page on a computer to play.</p>
-    </div>
-  </section>
+  <!-- phones and tablets: hold the phone sideways -->
+  <section id="rotate-note"><div class="phone-card"><img class="phone-cart" src="img/logo.svg" alt="" width="64" height="64" /><h1>Supermarket</h1><p>Turn your phone sideways to play.</p></div></section>
   <script>
     (function () {
-      var touchOnly = !window.desktopApp && !matchMedia('(any-pointer: fine)').matches && !/[?&]touch/.test(location.search);
-      if (touchOnly) { document.getElementById('app').hidden = true; document.getElementById('phone-note').hidden = false; return; }
+      // phones and tablets (touch only, or ?touch for testing): on-screen controls instead of keyboard and mouse
+      window.ST_TOUCH = !window.desktopApp && (!matchMedia('(any-pointer: fine)').matches || /[?&]touch/.test(location.search));
       var s = document.createElement('script'); s.type = 'module'; s.src = 'js/main.js'; document.body.appendChild(s);
     })();
   </script>

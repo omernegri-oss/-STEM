@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { PLAYER_COLORS, PLAYER_ROLES, PRODUCT_MAP, PRODUCTS, FURNITURE, LIGHTS, FLOOR_H, fmtMoney, shelfPrice, CHEAT_HASH } from '/shared/data.js';
 import { sha256 } from '/shared/sha256.js';
-import { heightAt } from '/shared/grid.js';
+import { heightAt, center } from '/shared/grid.js';
 import { slotCap } from '/shared/data.js';
 import { Net } from './net.js';
 import { OnlineHost, OnlineNet, localServerSocket, onlineAvailable } from './online.js';
@@ -10,6 +10,7 @@ import { createScene } from './scene.js';
 import { prewarmTextures } from './textures.js';
 import { initTelemetry, reportBug, telemetryAllowed, setTelemetry } from './telemetry.js';
 import { checkForUpdate } from './updates.js';
+import { initTouch } from './touch.js';
 checkForUpdate(); // desktop app: offer a newer version if one is out (runs before the 3D scene loads)
 import { World } from './world.js';
 import { Actors, carryModel } from './actors.js';
@@ -54,6 +55,7 @@ const world = new World(S.scene);
 const actors = new Actors(S.scene);
 const fx = new FX(S.scene);
 const input = new Input(canvas);
+if (window.ST_TOUCH) initTouch({ canvas, input });
 const me = new LocalPlayer();
 const rig = new CameraRig(S.camera);
 try { rig.fps = localStorage.getItem('st_cam') !== 'tps'; } catch {}
@@ -478,6 +480,8 @@ addEventListener('keydown', (e) => {
   if (build.active && ['u', 'x', 'm', 'r', 'p'].includes(k)) return; // build-mode shortcuts
   if (k === 'f' && !build.active && G.meta?.phase !== 'naming') { net.act('punch'); actors.swing(G.me); punchT = 0.3; play('whoosh'); return; }
   if (k === 'v' && !build.active) { setCamMode(!rig.fps); return; }
+  if (k === 't' && !build.active && G.started && G.meta?.phase !== 'naming') { moveAimedFixture(); return; }
+  if (k === 'r' && !build.active && G.started && G.meta?.phase !== 'naming') { const f = aimedFixture(); if (f) net.act('move', { id: f.id, x: f.x, z: f.z, rot: (f.rot + 1) % 4 }); else ui.error('Stand in front of a shelf or fridge and press R to turn it.'); return; }
   if (PANEL_KEYS[k] && G.meta?.phase !== 'naming') { togglePanel(PANEL_KEYS[k]); e.preventDefault(); return; }
   if (k === '1' && !build.active && G.meta?.phase !== 'naming') { toggleBaton(); return; }
   if (EMOTES[k]) { net.send({ t: 'emote', e: EMOTES[k] }); return; }
@@ -487,6 +491,28 @@ addEventListener('keydown', (e) => {
   }
 });
 addEventListener('mousedown', () => initAudio());
+// T: pick up the shelf, fridge or rack in front of you and move it (opens Arrange mode with it lifted)
+function aimedFixture() {
+  const W = G.world; if (!W) return null;
+  const fx = Math.sin(me.rot), fz = Math.cos(me.rot);
+  let best = null, bd = Infinity;
+  for (const f of W.furniture) {
+    if ((f.floor || 0) !== (me.floor || 0) || f.type === 'computer') continue;
+    const [cx, cz] = center(f.type, f.x, f.z, f.rot);
+    const dx = cx - me.x, dz = cz - me.z, d = Math.hypot(dx, dz);
+    const reach = 1.6 + Math.max(FURNITURE[f.type].w || 1, FURNITURE[f.type].d || 1) / 2;
+    if (d > reach || (d > 0.4 && (dx * fx + dz * fz) / d < 0.35)) continue;
+    if (d < bd) { bd = d; best = f; }
+  }
+  return best;
+}
+function moveAimedFixture() {
+  const f = aimedFixture();
+  if (!f) { ui.error('Stand in front of a shelf, fridge or rack and press T to move it.'); return; }
+  if (G.carry && G.carry.length) { ui.error('Put down what you are carrying first (Q).'); return; }
+  build.enter(me); build.floor = f.floor || 0; build.selected = f.id; build.startMove(); build.quickMove = true; syncDock();
+  ui.system(`Moving the ${FURNITURE[f.type].name}: click where it should go, R to turn it, Esc to cancel. Its products move with it.`);
+}
 
 applySettings(); syncSettings();
 // ----------------------------------------------------------------------------------- main loop

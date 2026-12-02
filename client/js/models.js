@@ -9,7 +9,7 @@ import { surfaceMaps, pbrShared } from './textures.js';
 const clothCache = new Map();
 function cloth(color, kind = 'fabric', rough = 0.9) {
   const k = color + kind;
-  if (!clothCache.has(k)) { const m = new THREE.MeshStandardMaterial({ color, ...surfaceMaps(kind, 0.12, 0.12), roughness: rough }); m.normalScale.set(0.6, 0.6); clothCache.set(k, m); }
+  if (!clothCache.has(k)) { const m = new THREE.MeshStandardMaterial({ color, ...surfaceMaps(kind, 0.32, 0.32), roughness: rough }); m.normalScale.set(0.28, 0.28); clothCache.set(k, m); }
   return clothCache.get(k);
 }
 
@@ -624,7 +624,7 @@ export function lookFromSeed(seed) {
   const kid = r() < 0.08, elder = !kid && r() < 0.16, female = r() < 0.5;
   return {
     female, kid, skin: p(SKINS), hair: elder ? 0xd4d4d4 : p(HAIRS),
-    hairStyle: female ? p([1, 1, 3, 4, 0]) : p([0, 0, 0, 2, 5]),
+    hairStyle: female ? p([1, 1, 3, 4, 0]) : p([0, 0, 0, 5, 5, 0, 2]),
     shirt: p(TOPS), pants: p(BOTTOMS), shoes: p(SHOES), skirt: female && r() < 0.3, longSleeves: r() < 0.45,
     jacket: r() < 0.4 ? p([0x262a30, 0x4a3a2a, 0x2f3b2f, 0x1f2a3a, 0x5a4a3a, 0x8a8d90, 0x6b1f1f, 0x3d4a5c]) : null,
     bag: !kid && r() < 0.35 ? p([0x1a1a1a, 0x4a2f1c, 0x6b4a2a, 0x2a2f45]) : null,
@@ -643,7 +643,7 @@ const capsuleCache = new Map();
 function capsule(r, len) { const k = r + ':' + len; if (!capsuleCache.has(k)) capsuleCache.set(k, new THREE.CapsuleGeometry(r, len, 4, 10)); return capsuleCache.get(k); }
 let torsoGeo = null;
 function torsoGeometry() {
-  if (!torsoGeo) torsoGeo = new THREE.LatheGeometry([[0.001, 0], [0.15, 0.0], [0.168, 0.07], [0.175, 0.17], [0.178, 0.28], [0.18, 0.37], [0.172, 0.44], [0.12, 0.5], [0.055, 0.53], [0.001, 0.535]].map(([x, y]) => new THREE.Vector2(x, y)), 20).scale(1, 1, 0.72);
+  if (!torsoGeo) torsoGeo = new THREE.LatheGeometry([[0.001, 0], [0.15, 0.0], [0.166, 0.07], [0.172, 0.17], [0.176, 0.28], [0.186, 0.38], [0.196, 0.45], [0.19, 0.5], [0.155, 0.535], [0.085, 0.555], [0.001, 0.56]].map(([x, y]) => new THREE.Vector2(x, y)), 24).scale(1, 1, 0.7);
   return torsoGeo;
 }
 function part(parent, geo, material, x, y, z) { const m = new THREE.Mesh(geo, material); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; }
@@ -688,8 +688,11 @@ export function makeCharacter(look) {
     const hip = new THREE.Group(); hip.position.set(side * 0.09 * W, 0, 0); hips.add(hip);
     part(hip, capsule(0.072 * Math.min(1.3, W), 0.3), look.skirt ? skin : pants, 0, -0.21, 0);
     const knee = new THREE.Group(); knee.position.y = -0.44; hip.add(knee);
+    part(knee, sphGeo(0.062 * Math.min(1.25, W), 12, 10), look.skirt ? skin : pants, 0, 0, 0); // the knee itself: no gap when the leg bends
     part(knee, capsule(0.055 * Math.min(1.25, W), 0.3), look.skirt ? skin : pants, 0, -0.2, 0);
-    part(knee, boxGeo(0.1, 0.07, 0.26), shoe, 0, -0.44, 0.045);
+    // a shoe: rounded toe and heel, flat sole
+    const sh = part(knee, capsule(0.05, 0.17), shoe, 0, -0.455, 0.05); sh.rotation.x = Math.PI / 2; sh.scale.set(1.05, 1, 0.68);
+    part(knee, boxGeo(0.1, 0.018, 0.27), mat(0x2a2522, { rough: 0.8 }), 0, -0.482, 0.05);
     P[side < 0 ? 'legL' : 'legR'] = hip; P[side < 0 ? 'kneeL' : 'kneeR'] = knee;
   }
   const torso = new THREE.Group(); hips.add(torso); P.torso = torso;
@@ -713,19 +716,20 @@ export function makeCharacter(look) {
     B(torso, 0.07, 0.17, 0.2, 0, -0.2 * W - 0.03, 0.02, 0.0, { material: bm, shadow: false });
   }
   if (look.badge) B(torso, 0.06, 0.03, 0.006, look.badge, 0.08, 0.44, 0.135, { rough: 0.4, shadow: false });
-  part(torso, cylGeo(0.048, 0.056, 0.09, 10), skin, 0, 0.62, 0);
+  part(torso, cylGeo(0.054, 0.064, 0.1, 12), skin, 0, 0.62, 0);
   // arms
   for (const side of [-1, 1]) {
-    const sh = new THREE.Group(); sh.position.set(side * 0.2 * W, 0.51, 0); torso.add(sh);
-    part(sh, sphGeo(0.065, 10, 8), sleeve, 0, 0, 0);
+    const sh = new THREE.Group(); sh.position.set(side * 0.185 * W, 0.5, 0); torso.add(sh);
+    part(sh, sphGeo(0.058, 12, 10), sleeve, 0, 0, 0);
     part(sh, capsule(0.052, 0.21), sleeve, 0, -0.14, 0);
     const el = new THREE.Group(); el.position.y = -0.29; sh.add(el);
+    part(el, sphGeo(0.049, 10, 8), look.longSleeves || look.jacket ? sleeve : skin, 0, 0, 0); // elbow
     part(el, capsule(0.044, 0.19), look.longSleeves || look.jacket ? sleeve : skin, 0, -0.12, 0);
     part(el, sphGeo(0.048, 10, 8), skin, 0, -0.27, 0.005).scale.set(0.85, 1.25, 0.6);
     P[side < 0 ? 'armL' : 'armR'] = sh; P[side < 0 ? 'elbowL' : 'elbowR'] = el;
   }
   // head
-  const head = new THREE.Group(); head.position.y = 0.8; torso.add(head); P.head = head;
+  const head = new THREE.Group(); head.position.y = 0.78; torso.add(head); P.head = head;
   // the face is the same shape for everyone: a few merged, shared meshes (skin, eye whites, pupils, brows)
   const F = faceGeos();
   part(head, F.skin, skin, 0, 0, 0);
@@ -737,10 +741,12 @@ export function makeCharacter(look) {
   if (look.beard) { const bd = part(head, sphGeo(0.5, 12, 8, 0), mat(look.hair, { rough: 0.95 }), 0, -0.075, 0.045); bd.scale.set(0.15, 0.1, 0.13); }
   const hm = mat(look.hair, { rough: 0.9 });
   if (look.hairStyle !== 2) {
-    const hk = look.hairStyle === 5 ? 0.38 : 0.55;
+    const hk = look.hairStyle === 5 ? 0.5 : 0.55;
     const hair = new THREE.Mesh(cachedGeo('hair' + hk, () => new THREE.SphereGeometry(0.5, 16, 10, 0, Math.PI * 2, 0, Math.PI * hk)), hm);
     hair.scale.set(0.205, 0.25, 0.225); hair.rotation.x = -0.35; hair.position.set(0, 0.025, -0.01); hair.castShadow = true; head.add(hair);
     if (look.hairStyle === 1) { const lh = part(head, sphGeo(0.5, 12, 10), hm, 0, -0.1, -0.06); lh.scale.set(0.23, 0.36, 0.14); for (const sd of [-1, 1]) { const sdh = part(head, sphGeo(0.5, 8, 8), hm, sd * 0.085, -0.09, -0.01); sdh.scale.set(0.07, 0.3, 0.13); } }
+    // the back of the head down to the neck (short hair grows there too)
+    const nape = part(head, sphGeo(0.5, 14, 10), hm, 0, -0.02, -0.045); nape.scale.set(0.196, 0.2, 0.18);
     if (look.hairStyle === 3) part(head, sphGeo(0.05, 10, 8), hm, 0, 0.11, -0.09);
     if (look.hairStyle === 4) { part(head, sphGeo(0.035, 8, 6), hm, 0, 0.02, -0.12); part(head, capsule(0.03, 0.14), hm, 0, -0.08, -0.13); }
   }

@@ -79,17 +79,20 @@ console.log('pack into box ✓');
 
 // --- computer tabs (keep the clock at midday so the end-of-day report doesn't cover the screen)
 g.s.minute = Math.min(g.s.minute, 12 * 60);
+// click a panel button from the page once it is there (the panel re-renders while the game runs, so
+// Playwright's own click can keep waiting for it to hold still on a slow machine)
+const tap = async (sel) => { const t0 = Date.now(); while (!(await page.evaluate((q) => !!document.querySelector(q), sel))) { if (Date.now() - t0 > 30000) throw new Error('no ' + sel); await sleep(150); } await page.evaluate((q) => document.querySelector(q).click(), sel); };
 const comp = g.s.furniture.find(f => f.type === 'computer');
 await tp(comp.x + 1.5, comp.z + 1, -Math.PI / 2);
 await waitFor(() => window.__dbg.lastInter?.action?.a === '_computer');
 await page.keyboard.press('e'); await sleep(300);
-await page.click('[data-goto="prices"]'); await sleep(300);
+await tap('[data-goto="prices"]'); await sleep(300);
 await page.fill('input[data-price="flour"]', '99'); await page.keyboard.press('Tab');
 await waitFor(() => window.__G.world.prices.flour === 4.58);
 console.log('price max limit ✓');
 g.s.candidates.push({ id: g.id(), name: 'Testy McTest', role: 'butcher', skill: 5, speed: 1.2, salary: 99, seed: 3 }); g.dirtyMeta();
-await page.click('[data-goto="staff"]'); await sleep(500);
-await page.click(`[data-act="hire"][data-id="${g.s.candidates.at(-1).id}"]`);
+await tap('[data-goto="staff"]'); await sleep(500);
+await tap(`[data-act="hire"][data-id="${g.s.candidates.at(-1).id}"]`);
 await waitFor(() => window.__G.meta.staff.length === 1);
 console.log('hire ✓');
 g.triggerEvent('sale');
@@ -113,9 +116,9 @@ await waitFor(() => window.__G.meta.day === 2);
 await page.keyboard.press('Escape'); await sleep(200);
 await waitFor(() => window.__dbg.lastInter?.action?.a === '_computer');
 await page.keyboard.press('e'); await sleep(300);
-await page.click('[data-goto="bills"]'); await sleep(400);
+await tap('[data-goto="bills"]'); await sleep(400);
 await page.screenshot({ path: `${OUT}/74-bills.png` });
-await page.click('[data-act="paybill"]');
+await tap('[data-act="paybill"]');
 await waitFor(() => window.__G.meta.bills.every(b => b.paid));
 console.log('bill paid ✓');
 console.log('errors:', errors.length ? errors.join('\n') : 'none');

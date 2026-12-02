@@ -1,6 +1,7 @@
 // Renderer, camera, lighting with a day/night cycle, and the street environment around the store.
 import * as THREE from 'three';
-import { B, C, S, mat, makeTree, makeStreetLamp, rng, textTexture, mergeStatic } from './models.js';
+import { B, C, S, mat, makeStreetLamp, rng, textTexture, mergeStatic } from './models.js';
+import { treeField, makeCar } from './street.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -30,6 +31,29 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
   scene.fog = new THREE.Fog(0xb4c4d2, 40, 120);
 
   const camera = new THREE.PerspectiveCamera(48, 1, 0.05, 300);
+  // the sky: a dome around the camera, deeper blue overhead, the haze colour at the horizon, slow drifting clouds
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(250, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { horizon: { value: new THREE.Color(0xb4c4d2) }, top: { value: new THREE.Color(0x5d8fc4) }, clouds: { value: 1 }, time: { value: 0 } },
+    vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform vec3 horizon; uniform vec3 top; uniform float clouds; uniform float time; varying vec3 vDir;
+      float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h(i), h(i + vec2(1, 0)), u.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), u.x), u.y); }
+      float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * n(p); p *= 2.03; a *= 0.5; } return v; }
+      void main() {
+        float y = max(vDir.y, 0.0);
+        vec3 col = mix(horizon, top, pow(y, 0.55));
+        vec2 uv = vDir.xz / (vDir.y + 0.12) * 1.6 + vec2(time * 0.004, time * 0.0015);
+        float c = smoothstep(0.52, 0.78, fbm(uv)) * smoothstep(0.02, 0.25, y) * clouds;
+        col = mix(col, mix(vec3(1.0), horizon, 0.25) * (0.85 + 0.15 * fbm(uv * 3.0)), c * 0.85);
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  sky.renderOrder = -1; sky.frustumCulled = false; scene.add(sky);
+  sky.onBeforeRender = () => { sky.position.copy(camera.position); sky.material.uniforms.time.value = performance.now() / 1000; };
   scene.add(camera); // so first-person view models attached to the camera render
   // image-based lighting for realistic reflections on glass, steel and packaging
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -78,6 +102,8 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     state.W = W; state.D = D;
     env.clear(); state.streetLamps = []; state.windows = [];
     const r = rng(1234);
+    const trees = []; // collected here and built together at the end (three draw calls for all of them)
+    const makeTree = () => ({ position: { set: (x, y, z) => trees.push({ x, z, s: 1 }) }, scale: { setScalar: (v) => { trees[trees.length - 1].s = v; } } });
     // ground
     const grass = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), pbr('grass', 260, 260));
     grass.rotation.x = -Math.PI / 2; grass.position.set(W / 2, -0.02, D / 2); grass.receiveShadow = true; env.add(grass);
@@ -97,7 +123,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     B(env, W + 140, 0.1, 3, 0, W / 2, 0.03, D + 13.6, { shadow: false, material: swM });
     B(env, W + 140, 0.1, 3, 0, W / 2, 0.03, D + 26.5, { shadow: false, material: swM });
     // a little park between the street and the far buildings
-    for (let i = 0; i < 14; i++) { const t = makeTree(r); t.position.set(-20 + r() * (W + 40), 0, D + 16.5 + r() * 7); t.scale.setScalar(0.7 + r() * 0.5); env.add(t); }
+    for (let i = 0; i < 14; i++) { const t = makeTree(r); t.position.set(-20 + r() * (W + 40), 0, D + 16.5 + r() * 7); t.scale.setScalar(0.7 + r() * 0.5); }
     for (let x = -24; x < W + 26; x += 9) { B(env, 1.6, 0.08, 0.5, 0x92400e, x, 0.45, D + 15.6); B(env, 0.1, 0.45, 0.4, 0x334155, x - 0.7, 0.22, D + 15.6); B(env, 0.1, 0.45, 0.4, 0x334155, x + 0.7, 0.22, D + 15.6); }
     const colors = [0xb9a68d, 0xd2cbbd, 0x8f9a9e, 0xc8b8a2, 0xa89f94, 0xd9d3c7, 0x9c8f80]; // plaster tones (brick facades alternate)
     const awnCols = [0x2d4a3a, 0x5a2a2a, 0x24324a, 0x3b3b3b];
@@ -122,13 +148,13 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     // trees along both sidewalks, avoiding the door and delivery pad
     for (let x = -18; x < W + 20; x += 5.5) {
       if (x > -7 && x < W + 1) continue;
-      const t = makeTree(r); t.position.set(x, 0, D + 4.2); env.add(t);
+      const t = makeTree(r); t.position.set(x, 0, D + 4.2);
     }
-    for (let x = -30; x < W + 34; x += 7) { const t = makeTree(r); t.position.set(x + r() * 2, 0, D + 13.5); t.scale.setScalar(0.8); env.add(t); }
+    for (let x = -30; x < W + 34; x += 7) { const t = makeTree(r); t.position.set(x + r() * 2, 0, D + 13.5); t.scale.setScalar(0.8); }
     for (let x = -36; x < W + 40; x += 12) { const l = makeStreetLamp(); l.position.set(x, 0, D + 12.6); l.rotation.y = -Math.PI / 2; env.add(l); state.streetLamps.push(l); }
     // trees and fence behind/beside the store
-    for (let i = 0; i < 18; i++) { const t = makeTree(r); t.position.set(-6 - r() * 20 + (i % 2 ? W + 32 * r() + 6 : 0), 0, -4 - r() * 14); t.scale.setScalar(0.8 + r() * 0.6); env.add(t); }
-    for (let i = 0; i < 10; i++) { const t = makeTree(r); t.position.set(W / 2 + (r() - 0.5) * (W + 20), 0, -5 - r() * 10); t.scale.setScalar(0.9 + r() * 0.5); env.add(t); }
+    for (let i = 0; i < 18; i++) { const t = makeTree(r); t.position.set(-6 - r() * 20 + (i % 2 ? W + 32 * r() + 6 : 0), 0, -4 - r() * 14); t.scale.setScalar(0.8 + r() * 0.6); }
+    for (let i = 0; i < 10; i++) { const t = makeTree(r); t.position.set(W / 2 + (r() - 0.5) * (W + 20), 0, -5 - r() * 10); t.scale.setScalar(0.9 + r() * 0.5); }
     // street lamps
     for (let x = -10; x < W + 12; x += 8) {
       if (x > -2 && x < W + 1) continue;
@@ -139,7 +165,9 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     lot.rotation.x = -Math.PI / 2; lot.position.set(W + 6.5, 0.004, (D + 1) / 2 - 0.3); lot.receiveShadow = true; env.add(lot);
     for (let z = 0.5; z < D; z += 2.4) B(env, 4, 0.01, 0.08, 0xffffff, W + 6.5, 0.008, z, { shadow: false });
     const carCols = [0xc7cacd, 0x1c1f22, 0xf2f2f0, 0x3d4b5c, 0x7a1e1e, 0x5d6166];
-    for (let i = 0, z = 1.7; z < D - 1; z += 2.4, i++) { if (r() < 0.35) continue; env.add(makeCar(carCols[i % carCols.length], W + 6.5, z)); }
+    const kinds = ['sedan', 'hatch', 'suv'];
+    for (let i = 0, z = 1.2; z < D - 1; z += 2.4, i++) { if (r() < 0.35) continue; const car = makeCar(carCols[i % carCols.length], kinds[Math.floor(r() * 3)]); car.position.set(W + 6.5, 0, z); car.rotation.y = r() < 0.5 ? 0 : Math.PI; env.add(car); }
+    env.add(treeField(trees, r));
     // delivery pad markings
     const padTex = textTexture('LOADING ZONE', { size: 60, bg: null, color: '#e9d27a', font: 'Barlow Condensed', weight: 700 });
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(4, 2), new THREE.MeshBasicMaterial({ color: 0xe9d27a, transparent: true, opacity: 0.06 }));
@@ -176,6 +204,9 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     else { night = 1; }
     tmp.copy(SKY.day).lerp(h < 12 ? SKY.dawn : SKY.dusk, dusk * 0.8).lerp(SKY.night, night * 0.9);
     scene.background.copy(tmp); scene.fog.color.copy(tmp);
+    sky.material.uniforms.horizon.value.copy(tmp);
+    sky.material.uniforms.top.value.setHex(0x4f86c2).lerp(SKY.night, night * 0.95).lerp(SKY.dusk, dusk * 0.25);
+    sky.material.uniforms.clouds.value = 1 - night * 0.7;
     dark += (darkTarget - dark) * 0.04; // power outage: the store lights fade out and back in
     hemi.intensity = (1.15 - night * 0.55) * (1 - dark * 0.55);
     sun.intensity = 2.3 * (1 - night * 0.85) * (1 - dusk * 0.25) * (1 - dark * 0.35);
@@ -212,16 +243,6 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     resize();
   }
   return { renderer, scene, camera, sun, hemi, resize, buildEnvironment, updateLighting, setBlackout, setQuality, render, get composer() { return composer; }, get quality() { return level; } };
-}
-
-function makeCar(color, x, z) {
-  const g = new THREE.Group();
-  B(g, 1.7, 0.5, 3.4, color, 0, 0.45, 0);
-  B(g, 1.5, 0.45, 1.8, color, 0, 0.92, -0.2);
-  B(g, 1.52, 0.38, 1.6, 0x93c5fd, 0, 0.92, -0.2, { opacity: 0.7, rough: 0.1 });
-  for (const sx of [-0.85, 0.85]) for (const sz of [-1.1, 1.1]) { const w = C(g, 0.3, 0.3, 0.2, 0x111827, sx, 0.3, sz, { seg: 12 }); w.rotation.z = Math.PI / 2; }
-  g.position.set(x, 0, z); g.rotation.y = Math.PI / 2;
-  return g;
 }
 
 export function tileTexture(a, b, px = 64, n = 2, opts = {}) {

@@ -32,7 +32,7 @@ assert.ok(act({ a: 'order', supplier: 'pantry', items: [{ pid: 'flour', boxes: 1
 assert.equal(act({ a: 'order', supplier: 'dairy', items: [{ pid: 'milk', boxes: 1 }] }), false, 'milk needs a license');
 assert.match(lastErr(), /Unlock/);
 console.log('cash after shelf + flour + sugar:', g.s.cash);
-assert.ok(g.s.cash >= 500 && g.s.cash < STARTING_CASH, 'after a shelf and a few boxes there is money left for a register or a fridge');
+assert.ok(g.s.cash >= 0 && g.s.cash < STARTING_CASH, 'the starting money covers a shelf and a few boxes');
 assert.equal(act({ a: 'license', pid: 'coffee' }), false, 'coffee is level 2'); assert.ok(licenseCost(PRODUCT_MAP.milk) >= 50 && licenseCost(PRODUCT_MAP.wine) <= 200);
 
 // --- price limits
@@ -154,12 +154,16 @@ assert.equal(g.s.stats.butcher, 1); assert.ok(bc.basket.filter(b => b.pid === 'r
 p.x = 1; p.z = 8;
 // staff unlock with store levels and cost a one-time recruitment fee (one day's wage)
 atComputer();
-const lvlBefore = g.s.level;
+const lvlBefore = g.s.level, dayKeep = g.s.day;
+g.s.day = Math.max(dayKeep, 6); // staff can be hired from day 6
 g.s.level = 2; g.refreshCandidates();
 assert.ok(g.s.candidates.length > 0 && g.s.candidates.every(c => ROLES[c.role].level === 3), 'level 1-2: applicants preview the level-3 roles');
 assert.equal(act({ a: 'hire', id: g.s.candidates[0].id }), false, 'no hiring before level 3'); assert.match(lastErr(), /not unlocked/);
 g.s.level = 3; g.refreshCandidates();
 const cand = g.s.candidates[0], cashKeep = g.s.cash;
+g.s.cash = 5000; g.s.day = 5;
+assert.equal(act({ a: 'hire', id: cand.id }), false, 'no hiring in the first five days'); assert.match(lastErr(), /from day 6/);
+g.s.day = Math.max(dayKeep, 6);
 g.s.cash = cand.salary - 1;
 assert.equal(act({ a: 'hire', id: cand.id }), false, 'fee needs cash'); assert.match(lastErr(), /recruitment fee/);
 g.s.cash = 5000;

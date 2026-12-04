@@ -90,6 +90,7 @@ await tap('[data-goto="prices"]'); await sleep(300);
 await page.fill('input[data-price="flour"]', '99'); await page.keyboard.press('Tab');
 await waitFor(() => window.__G.world.prices.flour === 4.58);
 console.log('price max limit ✓');
+g.s.day = Math.max(g.s.day, 6); // staff can be hired from day 6
 g.s.candidates.push({ id: g.id(), name: 'Testy McTest', role: 'butcher', skill: 5, speed: 1.2, salary: 99, seed: 3 }); g.dirtyMeta();
 await tap('[data-goto="staff"]'); await sleep(500);
 await tap(`[data-act="hire"][data-id="${g.s.candidates.at(-1).id}"]`);
@@ -111,8 +112,9 @@ console.log('level-up chat ✓');
 g.customers = []; g.s.minute = 22 * 60 + 1; g.s.phase = 'closing';
 await waitFor(() => window.__G.meta.phase === 'report');
 await waitFor(() => !document.getElementById('report').classList.contains('hidden'));
+const dayNow = g.s.day;
 await page.click('#r-next');
-await waitFor(() => window.__G.meta.day === 2);
+await waitFor(new Function(`return window.__G.meta.day === ${dayNow + 1}`));
 await page.keyboard.press('Escape'); await sleep(200);
 await waitFor(() => window.__dbg.lastInter?.action?.a === '_computer');
 await page.keyboard.press('e'); await sleep(300);

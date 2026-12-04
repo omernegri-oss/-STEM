@@ -353,7 +353,7 @@ net.on('lobby', (m) => {
   G.code = m.code;
   const mine = m.players.find(p => p.id === G.me); G.host = !!(mine && mine.host);
   $('l-code').textContent = m.code;
-  $('l-sub').textContent = m.loaded ? `${m.storeName}, day ${m.day}` : 'An empty shop and $1,000 to start.';
+  $('l-sub').textContent = m.loaded ? `${m.storeName}, day ${m.day}` : 'An empty shop and $500 to start.';
   $('l-players').innerHTML = [0, 1, 2, 3].map(i => {
     const p = m.players[i];
     return p ? `<div class="lp"><span class="dot" style="background:${esc(p.color)}">${svg(ROLE_ICON[p.role] || 'users', 15)}</span><span>${esc(p.name)}${p.host ? ' ' : ''}${p.id === G.me ? ' (you)' : ''}<small>${esc(PLAYER_ROLES[p.role]?.name || '')}</small></span></div>` : '<div class="lp empty"><span class="dot" style="background:#cbd5e1">+</span><span>Waiting for player…<small>Share the code!</small></span></div>';

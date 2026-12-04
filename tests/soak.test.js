@@ -23,6 +23,7 @@ place('checkout', 14, 10); place('checkout', 17, 10); place('selfcheckout', 20, 
 place('shelf_large', 2, 1, 0, 1); place('shelf', 6, 1, 0, 1); place('shelf', 9, 1, 0, 1); place('checkout', 16, 8, 0, 1);
 const restock = () => { for (const f of g.s.furniture) { const def = FURNITURE[f.type]; if (f.slots) { const prods = PRODUCTS.filter(pr => pr.cat === def.cat); f.slots.forEach((sl, i) => { if (!sl.pid || sl.qty < 3) { sl.pid = prods[(i + f.id) % prods.length].id; sl.qty = def.cap; sl.exp = g.s.day + 30; } }); } } g.dirtyWorld(); };
 restock();
+g.s.day = Math.max(g.s.day, 6); // staff can be hired from day 6
 for (const role of ['cashier', 'cashier', 'cashier', 'stocker', 'cleaner', 'butcher', 'deli']) { g.s.candidates.push({ id: g.id(), name: 'Soak ' + role, role, skill: 4, speed: 1.1, salary: 80, seed: 1 }); g.act(p, { a: 'hire', id: g.s.candidates.at(-1).id }); }
 let served = 0, maxC = 0, days = 0, lastDay = g.s.day, errors = 0;
 const t0 = Date.now();

@@ -50,6 +50,7 @@ for (const f of g.s.furniture) {
   if (f.boxes) f.boxes = ['cereal', 'milk', 'pizza', 'apples', 'soda', 'chips'].map(pid => ({ pid, qty: 12, exp: 99 }));
 }
 g.dirtyWorld();
+g.s.day = Math.max(g.s.day, 6); // staff can be hired from day 6
 for (const role of ['cashier', 'cashier', 'stocker', 'cleaner', 'butcher', 'deli']) { g.s.candidates.push({ id: g.id(), name: 'Test ' + role, role, skill: 4, speed: 1.1, salary: 80, seed: Math.floor(Math.random() * 1e6) }); g.act(p, { a: 'hire', id: g.s.candidates.at(-1).id }); }
 for (let i = 0; i < 4; i++) g.spawnBox(['cereal', 'milk', 'pizza', 'ribeye'][i], 12, 99, null, null);
 g.spawnFBox('plant', null, null);

@@ -4,7 +4,7 @@ import {
   TEAM_UPGRADES, TEAM_UPGRADE_MAP, ROLES, SHIFTS, MAX_LEVEL, levelForXp, ACHIEVEMENTS,
   FIRST_NAMES, LAST_NAMES, EVENT_TYPES, STARTING_CASH, REAL_SECONDS_PER_MINUTE, OPEN_HOUR, CLOSE_HOUR,
   LAST_ENTRY_HOUR, fmtMoney, CATEGORIES, fitsFixture, fixtureCats, cartBay, CART_BOXES, PROMO_OFF, PROMO_MAX, BAKE_SECONDS, DOUGH_DAYS, MAX_CUSTOMERS, STARTER_PRODUCTS, FURNITURE_SUPPLIER,
-  licenseCost, priceLimits, stairInfo, slotCap, HIRE_FEE_DAYS, BRANDS, LIGHTS, CHEAT_HASH, LEVEL_XP,
+  licenseCost, priceLimits, stairInfo, slotCap, HIRE_FEE_DAYS, BRANDS, LIGHTS, CHEAT_HASH, LEVEL_XP, HIRE_FROM_DAY,
 } from '../shared/data.js';
 import { sha256 } from '../shared/sha256.js';
 import { Grid, footprint, serviceTiles, FACING, center, route, deptSpots, dims } from '../shared/grid.js';
@@ -378,6 +378,7 @@ export class Game {
       }
       case 'hire': {
         const c = s.candidates.find(c => c.id === m.id); if (!c) return false;
+        if (s.day < HIRE_FROM_DAY) return fail(`You can hire staff from day ${HIRE_FROM_DAY}. Until then the team runs the store.`);
         if (!this.unlocked(ROLES[c.role].level)) return fail('Role not unlocked yet.');
         if (s.staff.length >= 4 + s.expansion * 3) return fail('Expand the store to hire more staff.');
         const fee = Math.round(c.salary * HIRE_FEE_DAYS);

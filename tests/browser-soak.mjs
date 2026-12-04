@@ -67,7 +67,8 @@ await waitFor(() => !!window.__soakData);
 await E(() => {
   const g = window.__dbg.net.room.game, p = [...window.__dbg.net.room.players.values()][0];
   window.__soakRestock();
-  for (const role of ['cashier', 'cashier', 'stocker', 'cleaner', 'butcher', 'deli']) { g.s.candidates.push({ id: g.id(), name: 'Soak ' + role, role, skill: 4, speed: 1.1, salary: 80, seed: Math.floor(Math.random() * 1e6) }); g.act(p, { a: 'hire', id: g.s.candidates.at(-1).id }); }
+  g.s.day = Math.max(g.s.day, 6); // staff can be hired from day 6
+for (const role of ['cashier', 'cashier', 'stocker', 'cleaner', 'butcher', 'deli']) { g.s.candidates.push({ id: g.id(), name: 'Soak ' + role, role, skill: 4, speed: 1.1, salary: 80, seed: Math.floor(Math.random() * 1e6) }); g.act(p, { a: 'hire', id: g.s.candidates.at(-1).id }); }
   g.act(p, { a: 'open' }); g.s.speed = 3; g.act(p, { a: 'speed', v: 3 });
   // keep the store running across days like an active player would
   setInterval(() => { if (g.s.phase !== 'open') { window.__soakRestock(); g.s.cash = Math.max(g.s.cash, 100000); for (const b of g.s.bills || []) if (!b.paid) g.act(p, { a: 'payBill', id: b.id }); if (g.s.phase === 'report') g.act(p, { a: 'continue' }); else g.act(p, { a: 'open' }); g.act(p, { a: 'speed', v: 3 }); } }, 1000);

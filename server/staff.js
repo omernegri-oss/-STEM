@@ -1,5 +1,5 @@
 // Employee AI: cashiers, shelf stockers, cleaners, butchers and deli clerks visibly doing their jobs.
-import { FURNITURE, SHIFTS, PRODUCT_MAP, slotCap, fitsFixture } from '../shared/data.js';
+import { FURNITURE, SHIFTS, PRODUCT_MAP, slotCap, fitsFixture, rackCap } from '../shared/data.js';
 import { route } from '../shared/grid.js';
 import { clamp, DOOR_TYPES } from './game.js';
 import { catchThief } from './customers.js';
@@ -228,7 +228,7 @@ function stockTarget(game, pid, onlyLow) {
   }
   return best;
 }
-function rackWithSpace(game) { return game.s.furniture.find(f => f.boxes && f.boxes.length < FURNITURE.rack.boxes + (f.upg ? 4 : 0)); }
+function rackWithSpace(game) { return game.s.furniture.find(f => f.boxes && f.boxes.length < rackCap(f, game.s.upgrades)); }
 function topOf(s, b) {
   let top = 0;
   for (const o of s.boxes) if ((o.floor || 0) === (b.floor || 0) && Math.abs(o.x - b.x) < 0.35 && Math.abs(o.z - b.z) < 0.35) top = Math.max(top, o.y);
@@ -333,7 +333,7 @@ function stocker(game, st, dt) {
     case 'toRack': {
       if (!step(game, st, dt)) return;
       const r = game.fixture(st.task.rack);
-      if (r && r.boxes && r.boxes.length < FURNITURE.rack.boxes + (r.upg ? 4 : 0)) { r.boxes.push(st.carry); game.sound('drop', r.x, r.z); }
+      if (r && r.boxes && r.boxes.length < rackCap(r, game.s.upgrades)) { r.boxes.push(st.carry); game.sound('drop', r.x, r.z); }
       else game.spawnBox(st.carry.pid, st.carry.qty, st.carry.exp, st.x, st.z, st.carry.expired, st.floor || 0);
       st.carry = null; st.state = 'idle'; st.timer = 0.3; game.dirtyWorld();
       return;

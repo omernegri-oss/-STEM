@@ -1,7 +1,7 @@
 // HUD, the store computer, info panels and overlays.
 import {
   PRODUCTS, PRODUCT_MAP, SUPPLIERS, SUPPLIER_MAP, FURNITURE, CATEGORIES, ROLES, SHIFTS, TEAM_UPGRADES, ACHIEVEMENTS,
-  LEVEL_XP, MAX_LEVEL, EVENT_TYPES, PLAYER_ROLES, EXPANSIONS, FURNITURE_SUPPLIER, fmtMoney, fmtTime, licenseCost, priceLimits, slotCap, HIRE_FEE_DAYS, PROMO_OFF, PROMO_MAX, BRANDS, LIGHTS, HIRE_FROM_DAY,
+  LEVEL_XP, MAX_LEVEL, EVENT_TYPES, PLAYER_ROLES, EXPANSIONS, FURNITURE_SUPPLIER, fmtMoney, fmtTime, licenseCost, priceLimits, slotCap, HIRE_FEE_DAYS, PROMO_OFF, PROMO_MAX, BRANDS, LIGHTS, HIRE_FROM_DAY, rackCap,
 } from '/shared/data.js';
 import { play, audio, setSfx, setMusic } from './audio.js';
 
@@ -344,13 +344,13 @@ export class UI {
         <div><small>Reputation</small><div class="big-num stars" style="font-size:22px">${stars(r.rep)}</div></div></div>
       <div class="report-grid"><div><div class="section-title">Income</div>${row('Sales', fmtMoney(r.revenue), 'pos')}${row('Tips', fmtMoney(r.tips), 'pos')}${row('Bonuses', fmtMoney(r.bonus), 'pos')}
         <div class="section-title">Spent today</div>${row('Stock orders', fmtMoney(r.cogs), 'neg')}${row('Salaries (paid automatically)', fmtMoney(r.salaries), 'neg')}${row('Bills paid', fmtMoney(r.rent + r.power + r.maint), 'neg')}${row('Furniture, licenses & other', fmtMoney(r.other), 'neg')}
-        ${r.bill ? row(`<b>New bill to pay (rent, power, upkeep${r.billDays > 1 ? `, ${r.billDays} days` : ''})</b>`, fmtMoney(r.bill), 'neg') : row('<b>No bill today</b><br><small>today\'s rent and power go on tomorrow\'s bill</small>', fmtMoney(r.unbilled || 0))}${row('<b>Cash now</b>', fmtMoney(r.cash), r.cash >= 0 ? 'pos' : 'neg')}
+        ${r.bill ? row(`<b>New bill to pay (rent, power, upkeep${r.billDays > 1 ? `, ${r.billDays} days` : ''})</b>`, fmtMoney(r.bill), 'neg') : row(`<b>No bill today</b><br><small>so far this week (the bill comes in ${r.nextBillIn || 1} day${(r.nextBillIn || 1) > 1 ? 's' : ''})</small>`, fmtMoney(r.unbilled || 0))}${row('<b>Cash now</b>', fmtMoney(r.cash), r.cash >= 0 ? 'pos' : 'neg')}
         ${this.debtsHtml(r, row)}</div>
         <div>${r.rating ? `<div class="section-title">Day rating <span class="rate-stars">${'★'.repeat(r.rating.stars)}${'☆'.repeat(5 - r.rating.stars)}</span> <small>${r.rating.score}/100${r.streak > 1 ? ` · ${r.streak} good days in a row` : ''}</small></div>${r.rating.parts.map(p => row(p[0], `${p[1]}/${p[2]}`, p[1] >= p[2] * 0.7 ? 'pos' : p[1] < p[2] * 0.35 ? 'neg' : '')).join('')}` : ''}
         ${r.challenge ? `<div class="section-title">Goals</div>${row(esc(challengeText(r.challenge)), r.challenge.done ? '+' + fmtMoney(r.challenge.reward) : 'missed', r.challenge.done ? 'pos' : 'neg')}${(r.goals || []).map(g => row(esc(goalText(g)), g.done ? '+' + fmtMoney(g.reward) : 'missed', g.done ? 'pos' : 'neg')).join('')}` : ''}
         <div class="section-title">Customers</div>${row('Visitors', r.customers)}${row('Checked out', r.served)}${row('Left empty-handed', r.lost)}${row('Left angry', r.angry, r.angry ? 'neg' : '')}${row('Products wasted', r.waste, r.waste ? 'neg' : '')}
         <div class="section-title">Best sellers</div><div class="note" style="font-size:13px">${top}</div><div class="section-title">Customers asked for</div><div class="note" style="font-size:13px">${dem}</div></div></div>
-      <div style="text-align:center;margin-top:16px"><button class="btn big primary" id="r-next">Start Day ${r.day + 1}</button><p class="note">${r.bill ? 'Pay the new bill on the computer within 2 days.' : 'Bills come every second day.'}</p></div>`;
+      <div style="text-align:center;margin-top:16px"><button class="btn big primary" id="r-next">Start Day ${r.day + 1}</button><p class="note">${r.bill ? 'Pay the bill on the computer within 3 days.' : 'Rent, power and upkeep are billed once a week.'}</p></div>`;
     $('r-next').onclick = () => this.net.act('continue');
   }
 
@@ -549,9 +549,9 @@ export class UI {
     } else h += '<br>Maximum size reached!';
     h += '</div><div class="section-title">Team upgrades</div><div class="cards">';
     for (const u of TEAM_UPGRADES) {
-      const owned = M.upgrades[u.id], lock = M.level < u.level, needs = u.requires && !M.upgrades[u.requires];
+      const owned = M.upgrades[u.id], noFloor = u.floors && (M.floors || 1) < u.floors, lock = M.level < u.level, needs = u.requires && !M.upgrades[u.requires];
       h += `<div class="card ${owned ? 'owned' : ''} ${lock ? 'locked' : ''}"><span class="ci">${svg('wrench', 26)}</span><h4>${esc(u.name)}</h4><p>${esc(u.desc)}</p>
-        <div class="row"><span class="price">${owned ? 'Owned' : fmtMoney(u.cost)}</span>${owned ? '' : `<button class="btn small primary" data-act="upgrade" data-id="${u.id}" ${lock || needs || M.cash < u.cost ? 'disabled' : ''}>${lock ? `Lv${u.level}` : needs ? 'Needs ' + TEAM_UPGRADES.find(x => x.id === u.requires).name : 'Buy'}</button>`}</div></div>`;
+        <div class="row"><span class="price">${owned ? 'Owned' : fmtMoney(u.cost)}</span>${owned ? '' : `<button class="btn small primary" data-act="upgrade" data-id="${u.id}" ${lock || noFloor || needs || M.cash < u.cost ? 'disabled' : ''}>${lock ? `Lv${u.level}` : noFloor ? 'Needs 2nd floor' : needs ? 'Needs ' + TEAM_UPGRADES.find(x => x.id === u.requires).name : 'Buy'}</button>`}</div></div>`;
     }
     return ['Upgrades & expansion', h + '</div>'];
   }
@@ -572,7 +572,7 @@ export class UI {
   pBills() {
     const M = this.G.meta;
     const bills = [...(M.bills || [])].sort((a, b) => (a.paid - b.paid) || b.day - a.day);
-    let h = `<p class="note">Rent, electricity and maintenance are billed every second evening. Pay within 2 days: late bills get a small fee, and 5 days late means eviction. Salaries are paid automatically.</p>`;
+    let h = `<p class="note">Rent, electricity and maintenance are billed once a week. Pay within 3 days: late bills get a small fee, and 5 days late means eviction. Salaries are paid automatically.</p>`;
     if (!bills.length) h += '<p class="note">No bills yet.</p>';
     for (const b of bills) {
       const late = !b.paid && M.day > b.due;
@@ -609,7 +609,7 @@ export class UI {
       const def = FURNITURE[f.type];
       let fill = 0, cont = '';
       if (f.slots) { fill = f.slots.reduce((a, s) => a + (s.pid ? s.qty / slotCap(f.type, s.pid) : 0), 0) / def.slots; cont = f.slots.map(s => s.pid ? `${esc(PRODUCT_MAP[s.pid].name)} ${s.qty}${s.expired ? '' : ''}` : '—').join(', '); }
-      else { fill = f.boxes.length / (def.boxes + (f.upg ? 4 : 0)); cont = `${f.boxes.length} boxes`; }
+      else { fill = f.boxes.length / rackCap(f, M.upgrades); cont = `${f.boxes.length} boxes`; }
       const st = f.broken ? `<span class="chip bad">BROKEN ${f.temp}°C</span>` : f.temp !== undefined ? `<span class="chip blue">${f.temp}°C</span>${f.open ? ' <span class="chip warn">door open</span>' : ''}` : '';
       h += `<tr><td><b>${esc(def.name)}</b>${f.upg ? ' ' : ''}</td><td>${(f.floor || 0) + 1}</td><td style="font-size:12px">${cont}</td><td style="width:110px"><div class="bar"><div style="width:${Math.round(fill * 100)}%;background:${fill < 0.25 ? '#e0574d' : fill < 0.5 ? '#e3a33b' : '#46b97a'}"></div></div></td><td>${st}</td></tr>`;
     }

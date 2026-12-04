@@ -109,6 +109,7 @@ await waitFor(() => /store level \d+/i.test(document.getElementById('chat-log').
 console.log('level-up chat ✓');
 
 // --- report, then pay the bill on the computer
+g.s.lastBillDay = g.s.day - 7; // the weekly bill comes tonight
 g.customers = []; g.s.minute = 22 * 60 + 1; g.s.phase = 'closing';
 await waitFor(() => window.__G.meta.phase === 'report');
 await waitFor(() => !document.getElementById('report').classList.contains('hidden'));

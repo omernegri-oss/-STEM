@@ -92,12 +92,14 @@ export class LocalPlayer {
     const st = world && world.state && (world.state.floors || 1) > 1 ? stairInfo(world.state.w) : null;
     const inLane = (x) => st && x >= st.x && x < st.x + 2;
     const clampLane = (x) => Math.max(st.x + 0.3, Math.min(st.x + 1.7, x));
-    if (st && this.floor === 0 && inLane(this.x) && ((this.z >= st.z0 && this.z < st.z1) || (this.z >= st.z1 && nz < st.z1 && inLane(nx)))) {
+    // the stair tiles count as walls in the floor grid, so the body (0.28 m) stops just short of them:
+    // stepping within half a metre of the bottom step (or the top edge) already puts you on the stairs
+    if (st && this.floor === 0 && inLane(this.x) && ((this.z >= st.z0 && this.z < st.z1) || (this.z >= st.z1 && nz < st.z1 + 0.45 && nz < this.z && inLane(nx)))) {
       // on the stairs (or stepping onto them from the bottom)
       nx = clampLane(nx);
       if (nz < st.z0) { this.floor = 1; nz = Math.max(nz, st.z0 - 0.95); }
-    } else if (st && this.floor === 1 && inLane(this.x) && this.z < st.z0 && nz >= st.z0 && inLane(nx)) {
-      this.floor = 0; nx = clampLane(nx); // stepping down into the stairwell
+    } else if (st && this.floor === 1 && inLane(this.x) && this.z < st.z0 && nz >= st.z0 - 0.45 && nz > this.z && inLane(nx)) {
+      this.floor = 0; nx = clampLane(nx); nz = Math.max(nz, st.z0 + 0.02); // stepping down into the stairwell, onto the top step
     } else if (world) {
       [nx, nz] = resolveCollision(world.gridFor(this.floor), nx, nz, 0.28);
     }

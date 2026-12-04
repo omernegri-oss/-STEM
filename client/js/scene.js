@@ -214,7 +214,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     const ang = (Math.max(7, Math.min(21, h)) - 7) / 14 * Math.PI; // east->west
     sun.position.set(state.W / 2 - Math.cos(ang) * 30, 12 + Math.sin(ang) * 28, state.D / 2 + 22);
     const storeOpen = phase === 'open' || phase === 'closing' || phase === 'prep';
-    const base = style === 'gallery' ? 6 : 3.5;
+    const base = style === 'gallery' ? 7 : 4.6; // supermarkets are brightly lit
     interior.forEach((l, i) => {
       if (style === 'disco') lightCol.setHSL(((performance.now() / 4000) + i * 0.25) % 1, 0.9, 0.6); else lightCol.set(styleColor);
       l.color.copy(lightCol);

@@ -7,6 +7,7 @@ export const OPEN_HOUR = 8;
 export const CLOSE_HOUR = 22;
 export const LAST_ENTRY_HOUR = 21.5;
 export const STARTING_CASH = 500;
+export const BILL_EVERY_DAYS = 7; // rent, electricity and upkeep add up and arrive as one bill a week
 export const HIRE_FROM_DAY = 6; // the first five days you run the store yourselves; staff can be hired after that
 export const MAX_CUSTOMERS = 15;       // never more than this many shoppers at once (no queue outside)
 export const FLOOR_H = 3.6;            // height of one storey
@@ -255,7 +256,12 @@ export const TEAM_UPGRADES = [
   { id: 'loyalty',     name: 'Loyalty Cards',      icon: '💳', cost: 3000, level: 6, desc: '+15% more customers every day.' },
   { id: 'breakroom',   name: 'Staff Break Room',   icon: '☕', cost: 2000, level: 5, desc: 'Employee happiness recovers much faster.' },
   { id: 'adcampaign',  name: 'Billboard Ads',      icon: '📣', cost: 5000, level: 8, desc: '+25% more customers every day.' },
+  // these two need the second floor
+  { id: 'cafe',        name: 'Upstairs Café',      icon: '☕', cost: 4000, level: 9, floors: 2, desc: 'A coffee corner on the 2nd floor: +8 store appeal and $120 extra income every day.' },
+  { id: 'loft',        name: 'Storage Loft',       icon: '📦', cost: 3000, level: 9, floors: 2, desc: 'Back-stock moves upstairs: every storage rack holds 6 more boxes.' },
 ];
+// boxes a storage rack holds: base, +4 with its Extra Tier, +6 with the Storage Loft
+export function rackCap(f, upgrades) { return 8 + (f && f.upg ? 4 : 0) + (upgrades && upgrades.loft ? 6 : 0); }
 export const TEAM_UPGRADE_MAP = Object.fromEntries(TEAM_UPGRADES.map(u => [u.id, u]));
 
 export const HIRE_FEE_DAYS = 1; // recruitment fee, in days of the new employee's wage

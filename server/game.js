@@ -4,7 +4,7 @@ import {
   TEAM_UPGRADES, TEAM_UPGRADE_MAP, ROLES, SHIFTS, MAX_LEVEL, levelForXp, ACHIEVEMENTS,
   FIRST_NAMES, LAST_NAMES, EVENT_TYPES, STARTING_CASH, REAL_SECONDS_PER_MINUTE, OPEN_HOUR, CLOSE_HOUR,
   LAST_ENTRY_HOUR, fmtMoney, CATEGORIES, fitsFixture, fixtureCats, cartBay, CART_BOXES, PROMO_OFF, PROMO_MAX, BAKE_SECONDS, DOUGH_DAYS, MAX_CUSTOMERS, STARTER_PRODUCTS, FURNITURE_SUPPLIER,
-  licenseCost, priceLimits, stairInfo, slotCap, HIRE_FEE_DAYS, BRANDS, LIGHTS, CHEAT_HASH, LEVEL_XP, HIRE_FROM_DAY,
+  licenseCost, priceLimits, stairInfo, slotCap, HIRE_FEE_DAYS, BRANDS, LIGHTS, CHEAT_HASH, LEVEL_XP, HIRE_FROM_DAY, BILL_EVERY_DAYS, rackCap,
 } from '../shared/data.js';
 import { sha256 } from '../shared/sha256.js';
 import { Grid, footprint, serviceTiles, FACING, center, route, deptSpots, dims } from '../shared/grid.js';
@@ -176,6 +176,7 @@ export class Game {
     for (const f of this.s.furniture) a += FURNITURE[f.type].appeal || 0;
     if (this.s.upgrades.led) a += 5;
     if (this.s.floors > 1) a += 6;
+    if (this.s.floors > 1 && this.s.upgrades.cafe) a += 8;
     a += (LIGHTS.find(l => l.id === this.s.lighting) || {}).appeal || 0;
     a -= this.s.dirt.length;
     return Math.round(a);
@@ -306,10 +307,11 @@ export class Game {
         const u = TEAM_UPGRADE_MAP[m.id]; if (!u) return false;
         if (s.upgrades[u.id]) return fail('Already owned.');
         if (u.requires && !s.upgrades[u.requires]) return fail(`Requires ${TEAM_UPGRADE_MAP[u.requires].name} first.`);
+        if (u.floors && (s.floors || 1) < u.floors) return fail('Build the second floor first.');
         if (!this.unlocked(u.level)) return fail(`Unlocks at level ${u.level}.`);
         if (s.cash < u.cost) return fail('Not enough cash!');
         this.spend(u.cost, 'other'); s.upgrades[u.id] = true;
-        this.sound('upgrade'); this.dirtyMeta(); return true;
+        this.sound('upgrade'); this.dirtyMeta(); if (u.id === 'cafe') this.dirtyWorld(); return true;
       }
       case 'payBill': {
         const b = s.bills.find(b => b.id === m.id && !b.paid); if (!b) return false;
@@ -486,7 +488,7 @@ export class Game {
       }
       case 'rackPut': {
         const f = this.fixture(m.id); if (!f || !f.boxes) return false;
-        const cap = FURNITURE.rack.boxes + (f.upg ? 4 : 0);
+        const cap = rackCap(f, s.upgrades);
         let n = 0;
         while (player.carry.length && player.carry[player.carry.length - 1].pid && f.boxes.length < cap) { f.boxes.push(player.carry.pop()); n++; }
         if (!n) return fail('Rack is full.');
@@ -1218,6 +1220,7 @@ export class Game {
       income += def.income || 0;
     }
     if (s.upgrades.led) power *= 0.7;
+    if (s.upgrades.cafe && s.floors > 1) income += 120;
     return { rent: EXPANSIONS[s.expansion].rent, power: Math.round(power), maint: Math.round(maint), income };
   }
 
@@ -1255,16 +1258,16 @@ export class Game {
     }
     for (const st of quits) { s.staff = s.staff.filter(x => x !== st); this.msg(`${st.name} quit because they were unhappy.`, '🚪'); }
     this.spend(salaries, 'salaries');
-    // rent, electricity & maintenance add up day by day and arrive as one bill every second day
+    // rent, electricity & maintenance add up day by day and arrive as one bill a week (day 7, 14, 21...)
     const fc = this.fixedCosts();
     const u = (s.unbilled ||= { rent: 0, power: 0, maint: 0, days: 0 });
     u.rent += fc.rent; u.power += fc.power; u.maint += fc.maint; u.days++;
     let bill = null;
-    if (s.lastBillDay == null || s.day - s.lastBillDay >= 2) {
-      bill = { id: this.id(), day: s.day, due: s.day + 2, days: u.days, items: { rent: u.rent, power: u.power, maint: u.maint, late: 0 }, total: u.rent + u.power + u.maint, paid: false };
+    if (s.day - (s.lastBillDay ?? 0) >= BILL_EVERY_DAYS) {
+      bill = { id: this.id(), day: s.day, due: s.day + 3, days: u.days, items: { rent: u.rent, power: u.power, maint: u.maint, late: 0 }, total: u.rent + u.power + u.maint, paid: false };
       s.bills.push(bill); s.bills = s.bills.filter(b => !b.paid || b.day > s.day - 6);
       s.lastBillDay = s.day; s.unbilled = { rent: 0, power: 0, maint: 0, days: 0 };
-      this.msg(`New bill: ${fmtMoney(bill.total)} for ${bill.days > 1 ? `the last ${bill.days} days` : `day ${s.day}`} (rent, electricity, maintenance). Pay it on the computer by the end of day ${bill.due}.`, '🧾');
+      this.msg(`The weekly bill is here: ${fmtMoney(bill.total)} for ${bill.days > 1 ? `the last ${bill.days} days` : `day ${s.day}`} (rent, electricity, maintenance). Pay it on the computer by the end of day ${bill.due}.`, '🧾');
     }
     if (fc.income) this.earn(fc.income, 'bonus');
     this.checkGoals();
@@ -1279,6 +1282,7 @@ export class Game {
       angry: L.angry, lost: L.lost, avgSat, waste: L.waste, top, rep: s.rep, quits: quits.map(q => q.name),
       demand: Object.entries(s.demand).sort((a, b) => b[1] - a[1]).slice(0, 5), cash: s.cash, vending: fc.income,
       challenge: s.challenge ? { ...s.challenge } : null, bill: bill ? bill.total : 0, billDays: bill ? bill.days : 0, unbilled: bill ? 0 : round2(u.rent + u.power + u.maint),
+      nextBillIn: bill ? BILL_EVERY_DAYS : BILL_EVERY_DAYS - (s.day - (s.lastBillDay ?? 0)),
     };
     // everything still owed: shown in the night report so nobody forgets a bill
     report.goals = (s.goals || []).map(g => ({ ...g }));
@@ -1487,7 +1491,7 @@ export class Game {
   worldView() {
     const s = this.s;
     return {
-      name: s.name, w: s.w, d: s.d, doorX: s.doorX, floors: s.floors, floor: s.floor, wall: s.wall, brand: s.brand, lighting: s.lighting, expansion: s.expansion,
+      name: s.name, w: s.w, d: s.d, doorX: s.doorX, floors: s.floors, cafe: !!(s.upgrades.cafe && s.floors > 1), floor: s.floor, wall: s.wall, brand: s.brand, lighting: s.lighting, expansion: s.expansion,
       furniture: s.furniture.map(f => ({ id: f.id, type: f.type, x: f.x, z: f.z, rot: f.rot, floor: f.floor || 0, upg: f.upg, broken: f.broken, repair: f.repair || 0,
         open: !!f.open, techEta: f.techEta, temp: f.temp !== undefined ? Math.round(f.temp) : undefined, slots: f.slots, boxes: f.boxes,
         oven: f.oven ? { pid: f.oven.pid, ready: f.oven.left <= 0 } : undefined })),

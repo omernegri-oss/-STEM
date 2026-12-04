@@ -178,6 +178,41 @@ export function buildTrackLights(group, W, D, y) {
   const strip = new THREE.Mesh(new THREE.BoxGeometry(W - 2, 0.03, 0.08), trackMats.led); strip.position.set(W / 2, y - 0.05, D / 2 + 0.3); strip.userData.owned = strip.userData.ownGeo = true; group.add(strip);
 }
 
+// what hangs under a real store ceiling: round galvanised air ducts with supply diffusers, a wire cable tray,
+// sprinkler pipe with heads, all merged into a few meshes
+let svcMats = null;
+export function buildCeilingServices(group, W, D, y) {
+  svcMats ||= { duct: new THREE.MeshStandardMaterial({ color: 0x8d949b, roughness: 0.42, metalness: 0.85 }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x2a2d31, roughness: 0.6, metalness: 0.5 }),
+    red: new THREE.MeshStandardMaterial({ color: 0x8f1d1d, roughness: 0.5, metalness: 0.3 }),
+    vent: new THREE.MeshStandardMaterial({ color: 0xd9dcdf, roughness: 0.5, metalness: 0.4 }) };
+  const duct = [], dark = [], red = [], vent = [];
+  const along = (r, len) => new THREE.CylinderGeometry(r, r, len, 18, 1, false).rotateZ(Math.PI / 2);
+  // ducts run the length of the store between the light tracks
+  const rows = D > 7 ? [2.9, Math.max(5.5, D - 2.3)] : [2.9];
+  for (const z of rows) {
+    duct.push(placedGeo(along(0.24, W - 0.8), [W / 2, y - 0.3, z]));
+    for (let x = 0.9; x < W - 0.5; x += 1.5) duct.push(placedGeo(along(0.255, 0.05), [x, y - 0.3, z])); // seam bands
+    for (let x = 0.9; x < W - 0.5; x += 1.5) dark.push(placedGeo(new THREE.BoxGeometry(0.03, 0.3, 0.03), [x, y - 0.1, z])); // hanger rods
+    for (let x = 2.5; x < W - 1; x += 4) { // a drop with a square diffuser
+      duct.push(placedGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.25, 12), [x, y - 0.6, z]));
+      vent.push(placedGeo(new THREE.BoxGeometry(0.5, 0.06, 0.5), [x, y - 0.74, z]));
+      dark.push(placedGeo(new THREE.BoxGeometry(0.4, 0.01, 0.4), [x, y - 0.775, z]));
+    }
+  }
+  // cable tray near the back wall
+  dark.push(placedGeo(new THREE.BoxGeometry(W - 1, 0.012, 0.3), [W / 2, y - 0.55, 0.7]));
+  for (const dz of [-0.15, 0.15]) dark.push(placedGeo(new THREE.BoxGeometry(W - 1, 0.06, 0.012), [W / 2, y - 0.52, 0.7 + dz]));
+  for (let x = 1; x < W - 0.5; x += 2) dark.push(placedGeo(new THREE.BoxGeometry(0.02, 0.5, 0.02), [x, y - 0.27, 0.7]));
+  // red sprinkler main with drops
+  for (let z = 1.2; z < D; z += 3) {
+    red.push(placedGeo(along(0.035, W - 0.6), [W / 2, y - 0.12, z]));
+    for (let x = 1.5; x < W; x += 3) red.push(placedGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.1, 6), [x, y - 0.18, z]));
+  }
+  const add = (list, m) => { if (!list.length) return; const mesh = new THREE.Mesh(mergeGeometries(list.map(g => g.index ? g.toNonIndexed() : g)), m); mesh.userData.owned = mesh.userData.ownGeo = true; group.add(mesh); };
+  add(duct, svcMats.duct); add(dark, svcMats.dark); add(red, svcMats.red); add(vent, svcMats.vent);
+}
+
 // a stack of green shopping baskets by the entrance
 export function basketStack(n = 8) {
   const g = new THREE.Group();

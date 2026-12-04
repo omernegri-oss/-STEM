@@ -4,7 +4,7 @@ import { FURNITURE, PRODUCT_MAP, FLOORS, WALLS, FLOOR_H, stairInfo, SHAPE_DIMS, 
 import { Grid, center, dims } from '/shared/grid.js';
 import { B, C, mat, makeFurniture, slotLayout, UNIT_GEOS, makeSprite, setSpriteText, textTexture, makeLabel, makePriceTag, TAG_W, makeCart, mergeStatic, productMaterial, makeBox, makeFBox, beltTexture, disposeOwned } from './models.js';
 import { pbr, surfaceMaps } from './textures.js';
-import { muralTexture, MURALS, hangingSignTexture, departmentName, storeSignTexture, decalTexture, promoTexture, buildTrackLights, basketStack } from './decor.js';
+import { muralTexture, MURALS, hangingSignTexture, departmentName, storeSignTexture, decalTexture, promoTexture, buildTrackLights, basketStack, buildCeilingServices } from './decor.js';
 
 // small repeatable random numbers (the same customer's items always land the same way)
 function seeded(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -47,7 +47,7 @@ export class World {
 
   set(w) {
     this.state = w;
-    const key = [w.w, w.d, w.doorX, w.floor, w.wall, w.name, w.floors, w.brand].join('|');
+    const key = [w.w, w.d, w.doorX, w.floor, w.wall, w.name, w.floors, w.brand, w.cafe ? 1 : 0].join('|');
     if (key !== this.shellKey) { this.shellKey = key; this.buildShell(w); this.shellChanged = true; }
     this.grids = [new Grid(w.w, w.d, w.doorX, 0, w.floors || 1)];
     if ((w.floors || 1) > 1) this.grids.push(new Grid(w.w, w.d, w.doorX, 1, w.floors));
@@ -74,7 +74,7 @@ export class World {
     const wl = WALLS.find(x => x.id === w.wall) || WALLS[0];
     void fl;
     const floorTex = () => surfaceMaps('porcelain', W, D);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ ...floorTex(), roughness: 1, metalness: 0, envMapIntensity: 1.4 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ ...floorTex(), roughness: 0.6, metalness: 0, envMapIntensity: 1.8 }));
     floor.rotation.x = -Math.PI / 2; floor.position.set(W / 2, 0.002, D / 2); floor.receiveShadow = true; this.shell.add(floor);
     const sill = new THREE.Mesh(new THREE.PlaneGeometry(W, 1), pbr('concrete', W, 1)); sill.rotation.x = -Math.PI / 2; sill.position.set(W / 2, 0.003, D + 0.5); this.shell.add(sill);
     const H = 3.4; void wl;
@@ -86,7 +86,12 @@ export class World {
       const base = new THREE.Mesh(new THREE.BoxGeometry(w_ + 0.02, 0.12, d_ + 0.02), pbr('plaster', len, 0.12, { color: 0x141517, transparent: true })); base.position.set(x, y0 + 0.06, z); g.add(base);
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(w_ + 0.04, 0.32, d_ + 0.04), pbr('plaster', len, 0.32, { color: 0x121315, transparent: true })); stripe.position.set(x, y0 + h - 0.2, z); g.add(stripe);
       const cove = new THREE.Mesh(new THREE.BoxGeometry(w_ + 0.05, 0.025, d_ + 0.05), new THREE.MeshStandardMaterial({ color: 0xfff1d6, emissive: 0xffd9a0, emissiveIntensity: 1.6, transparent: true })); cove.position.set(x, y0 + h - 0.37, z); g.add(cove);
-      parent.add(g); this.fadeWalls.push({ side, mats: [m.material, base.material, stripe.material, cove.material] });
+      // stainless steel bumper rail on brackets (stops carts scuffing the wall), like in real supermarkets
+      const along = w_ > d_, off = along ? (z < 1 ? 0.13 : -0.13) : (x < 1 ? 0.13 : -0.13);
+      const railMat = new THREE.MeshStandardMaterial({ color: 0xc4c8cc, roughness: 0.28, metalness: 0.9, transparent: true });
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(along ? w_ - 0.4 : 0.05, 0.14, along ? 0.05 : d_ - 1.2), railMat);
+      rail.position.set(along ? x : x + off, y0 + 0.32, along ? z + off : z - 0.3); g.add(rail);
+      parent.add(g); this.fadeWalls.push({ side, mats: [m.material, base.material, stripe.material, cove.material, railMat] });
     };
     mkWall(this.shell, W + 0.4, 0.2, W / 2, -0.1, 'back');
     mkWall(this.shell, 0.2, D + 1, -0.1, (D + 1) / 2, 'left');
@@ -191,6 +196,7 @@ export class World {
     const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D + 1), pbr('plaster', W, D + 1, { color: 0x0b0c0e, side: THREE.DoubleSide, normalScale: 0.3 }));
     ceil.rotation.x = Math.PI / 2; ceil.position.set(W / 2, y, (D + 1) / 2); group.add(ceil);
     buildTrackLights(group, W, D, y);
+    buildCeilingServices(group, W, D, y);
     // ceiling details: dome security cameras, sprinkler heads, exit signs over the doors
     const domeM = new THREE.MeshStandardMaterial({ color: 0x111418, roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.85 });
     for (const [cx, cz] of [[0.8, 0.8], [W - 0.8, 0.8], [W / 2, D / 2]]) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), domeM); d.rotation.x = Math.PI; d.position.set(cx, y - 0.01, cz); group.add(d); C(group, 0.1, 0.1, 0.03, 0xf3f4f6, cx, y - 0.015, cz); }
@@ -233,7 +239,42 @@ export class World {
     const handrail = stringer.clone(); handrail.scale.set(0.5, 0.25, 1); handrail.position.y += 0.9; st.add(handrail);
     for (let i = 0; i <= 4; i++) { const z = s.z1 - i * (s.z1 - s.z0) / 4; C(st, 0.025, 0.025, 1, 0x475569, s.x + 0.02, (s.z1 - z) / (s.z1 - s.z0) * FLOOR_H + 0.5, z); }
     B(st, 2, FLOOR_H, 1, 0, s.x + 1, FLOOR_H / 2, s.z0 - 0.5, { material: pbr('block', 2, FLOOR_H, { color: 0xe9e6df }) }); // closet under the landing
-    const lb = makeLabel('UPPER LEVEL  ↑', 0.16, { bg: BRAND_CSS, color: '#fff', size: 34, font: 'Barlow Condensed' }, 1); lb.position.set(s.x + 1, 0.9, s.z1 + 0.02); st.add(lb);
+    const lb = makeLabel(w.cafe ? 'UPPER LEVEL · CAFÉ  ↑' : 'UPPER LEVEL  ↑', 0.16, { bg: BRAND_CSS, color: '#fff', size: 34, font: 'Barlow Condensed' }, 1); lb.position.set(s.x + 1, 0.9, s.z1 + 0.02); st.add(lb);
+    if (w.cafe) this.buildCafe(U, W, D);
+  }
+
+  // the Upstairs Café upgrade: a wall-mounted coffee bar on the back wall upstairs, with a lit sign,
+  // a menu board, an espresso machine, cups and pendant lamps (all against the wall so it never blocks a fixture)
+  buildCafe(U, W, D) {
+    const g = new THREE.Group(); U.add(g);
+    const y = FLOOR_H, x0 = 0.4, len = Math.min(4, W / 3), cx = x0 + len / 2;
+    const wood = pbr('wood', len, 0.4, { color: 0xb08356 });
+    B(g, len, 0.05, 0.42, 0, cx, y + 1.05, 0.21, { material: wood }); // counter ledge
+    B(g, len, 1.03, 0.04, 0x1c1d20, cx, y + 0.52, 0.4, { rough: 0.6 }); // front panel
+    for (let i = 0; i < 3; i++) B(g, len - 0.1, 0.03, 0.26, 0, cx, y + 1.55 + i * 0.32, 0.13, { material: wood }); // shelves of cups and beans
+    // espresso machine
+    const mx = x0 + 0.55;
+    B(g, 0.6, 0.42, 0.36, 0xc0c4c8, mx, y + 1.29, 0.2, { metal: 0.9, rough: 0.25 });
+    B(g, 0.6, 0.05, 0.36, 0x1a1a1a, mx, y + 1.52, 0.2);
+    for (const dx of [-0.15, 0.15]) C(g, 0.03, 0.03, 0.08, 0x111111, mx + dx, y + 1.12, 0.36);
+    // grinder, cups, bean jars
+    C(g, 0.08, 0.09, 0.32, 0x222326, x0 + 1.1, y + 1.24, 0.2); C(g, 0.06, 0.04, 0.14, 0x8a8f94, x0 + 1.1, y + 1.47, 0.2, { metal: 0.6 });
+    for (let i = 0; i < 6; i++) C(g, 0.035, 0.03, 0.08, 0xf5f5f2, x0 + 1.5 + i * 0.12, y + 1.12, 0.18, { shadow: false });
+    for (let i = 0; i < Math.floor((len - 0.3) / 0.22); i++) for (let r = 0; r < 3; r++) C(g, 0.06, 0.06, 0.18, [0x6b4423, 0x3b2a1e, 0x8c5a2b][(i + r) % 3], x0 + 0.2 + i * 0.22, y + 1.66 + r * 0.32, 0.12, { shadow: false });
+    // lit sign and chalk menu above
+    const sign = makeLabel('UPSTAIRS CAFÉ', 0.32, { bg: '#1b1c1f', color: '#f6e7c8', size: 48, font: 'Barlow Condensed' }, len * 0.8);
+    sign.position.set(cx, y + 2.85, 0.03); g.add(sign);
+    const menu = makeLabel('ESPRESSO 2.50 · LATTE 3.80 · CROISSANT 2.20', 0.12, { bg: '#26302a', color: '#e9efe9', size: 28, font: 'Barlow Condensed' }, len);
+    menu.position.set(cx, y + 2.5, 0.03); g.add(menu);
+    // pendant lamps
+    for (let i = 0; i < 3; i++) {
+      const px = x0 + (i + 0.5) * len / 3;
+      C(g, 0.004, 0.004, 1.1, 0x111111, px, y + 2.8, 0.75, { shadow: false });
+      C(g, 0.05, 0.16, 0.18, 0x1d1e21, px, y + 2.17, 0.75, { metal: 0.4 });
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), new THREE.MeshStandardMaterial({ color: 0xfff3d6, emissive: 0xffd9a0, emissiveIntensity: 2.2 })); bulb.position.set(px, y + 2.07, 0.75); g.add(bulb);
+    }
+    // two bar stools facing the counter
+    for (let i = 0; i < 2; i++) { const sx = x0 + 1.4 + i * 0.9; C(g, 0.17, 0.17, 0.05, 0x7a5a3a, sx, y + 0.76, 0.75); C(g, 0.02, 0.02, 0.74, 0x222222, sx, y + 0.37, 0.75, { metal: 0.7 }); C(g, 0.16, 0.18, 0.02, 0x222222, sx, y + 0.01, 0.75, { metal: 0.7 }); }
   }
 
   // ---------------------------------------------------------------------------- furniture

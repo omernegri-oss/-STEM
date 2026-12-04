@@ -61,6 +61,7 @@ assert.equal(shelf.slots.filter(s => s.qty).length, 2, 'flour and sugar on the s
 const chk = g.s.furniture.find(f => f.type === 'checkout');
 at(chk._back[0] + 0.5, chk._back[1] + 0.5);
 assert.ok(act({ a: 'station', id: chk.id }));
+g.s.lastBillDay = 1 - 7; // as if a week had passed: the bill comes tonight, so this flow can pay it
 assert.ok(act({ a: 'open' }));
 act({ a: 'speed', v: 3 });
 let maxC = 0; const payChecks = {};
@@ -364,17 +365,38 @@ assert.ok(reachedUp, 'customer climbed the stairs'); assert.equal(climber.basket
   console.log('passers-by ✓');
 }
 
-// --- bills come every second day: day 1, then day 3 for days 2 and 3, then day 5...
+// --- the bill comes once a week: day 7 for days 1-7, day 14 for days 8-14
 {
   const gb = new Game('BILLS', null, { fx: () => {}, isNameTaken: () => false, save: () => {} });
   const q = { id: 2, name: 'Q', x: 5, z: 5, rot: 0, carry: [], station: null, floor: 0 };
   gb.players.set(2, q); gb.act(q, { a: 'nameDraft', name: 'Bill Mart' }); gb.act(q, { a: 'nameVote' });
   const daily = (() => { const f = gb.fixedCosts(); return f.rent + f.power + f.maint; })();
   const billsOn = [];
-  for (let d = 1; d <= 5; d++) { gb.s.cash = 1e5; const n = gb.s.bills.length; gb.endDay(); if (gb.s.bills.length > n) billsOn.push([gb.s.day, gb.s.bills.at(-1).total]); gb.beginNewDay(); }
-  assert.deepEqual(billsOn.map(b => b[0]), [1, 3, 5], 'a bill every second day');
-  assert.equal(billsOn[1][1], daily * 2, 'covering both days');
-  console.log('bills every 2 days ✓');
+  for (let d = 1; d <= 15; d++) { gb.s.cash = 1e5; const last = gb.s.bills.at(-1)?.id; gb.endDay(); if (gb.s.bills.at(-1)?.id !== last) billsOn.push([gb.s.day, gb.s.bills.at(-1).total]); gb.s.bills.forEach(b => { b.paid = true; }); gb.beginNewDay(); }
+  assert.deepEqual(billsOn.map(b => b[0]), [7, 14], 'one bill a week');
+  assert.equal(billsOn[0][1], daily * 7, 'covering the whole week');
+  assert.equal(gb.s.bills.at(-1).due, 17, 'due three days later');
+  console.log('weekly bills ✓');
+}
+
+// --- second-floor upgrades: the café and the storage loft need the 2nd floor
+{
+  const { rackCap } = await import('../shared/data.js');
+  const g8 = new Game('LOFT', null, { fx: () => {}, isNameTaken: () => false, save: () => {} });
+  const q = { id: 4, name: 'L', x: 5, z: 5, rot: 0, carry: [], station: null, floor: 0 };
+  g8.players.set(4, q); g8.act(q, { a: 'nameDraft', name: 'Loft Mart' }); g8.act(q, { a: 'nameVote' });
+  g8.s.level = 10; g8.s.cash = 1e6; g8.nearComputer = () => true; // these are bought on the store computer
+  assert.equal(g8.act(q, { a: 'buyUpgrade', id: 'cafe' }), false, 'no café without a second floor');
+  g8.s.expansion = 3; assert.ok(g8.act(q, { a: 'expand' })); assert.equal(g8.s.floors, 2);
+  const ap = g8.appeal(), inc = g8.fixedCosts().income;
+  assert.ok(g8.act(q, { a: 'buyUpgrade', id: 'cafe' }), 'café bought');
+  assert.equal(g8.appeal(), ap + 8, 'café adds appeal'); assert.equal(g8.fixedCosts().income, inc + 120, 'and daily income');
+  assert.equal(g8.worldView().cafe, true, 'the café shows upstairs');
+  const rack = { upg: false };
+  assert.equal(rackCap(rack, g8.s.upgrades), 8);
+  assert.ok(g8.act(q, { a: 'buyUpgrade', id: 'loft' }), 'loft bought');
+  assert.equal(rackCap(rack, g8.s.upgrades), 14, 'racks hold 6 more boxes');
+  console.log('second-floor upgrades ✓');
 }
 
 // --- cheat mode: only with the right code; money, free furniture and stock, a level up

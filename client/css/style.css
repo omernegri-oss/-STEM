@@ -516,3 +516,4 @@ body.touch #chat { top: 56px; }
 .menu-card .help { color: #7d848b; }
 .menu-card .list { background: rgba(20,23,27,.6); }
 @media (max-width: 700px) { #menu { place-items: start center; padding: 18px 14px; } .menu-bg { background: rgba(9,11,13,.86); } }
+.tc-btns button.ready { background: rgba(227,163,59,.85); border-color: #fde047; }

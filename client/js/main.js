@@ -513,7 +513,8 @@ function moveAimedFixture() {
   if (!f) { ui.error('Stand in front of a shelf, fridge or rack and press Q to move it.'); return; }
   if (G.carry && G.carry.length) { ui.error('Put down what you are carrying first (Q).'); return; }
   build.enter(me); build.floor = f.floor || 0; build.selected = f.id; build.startMove(); build.quickMove = true; syncDock();
-  ui.system(`Moving the ${FURNITURE[f.type].name}: click where it should go, R to turn it, Esc to cancel. Its products move with it.`);
+  ui.system(window.ST_TOUCH ? `Moving the ${FURNITURE[f.type].name}: tap where it should go, TURN to turn it, BACK to cancel. Its products move with it.`
+    : `Moving the ${FURNITURE[f.type].name}: click where it should go, R to turn it, Esc to cancel. Its products move with it.`);
 }
 
 applySettings(); syncSettings();
@@ -616,7 +617,11 @@ function frame(now) {
       // Q: drop what you carry; with empty hands, pick up the shelf / fridge in front of you and move it
       if (input.hit('q')) { if ((G.carry || []).length || G.cart) net.act('drop'); else moveAimedFixture(); }
     }
-    tasksT += dt; if (tasksT > 0.5) { tasksT = 0; ui.renderSide(); ui.updateHud(); }
+    tasksT += dt; if (tasksT > 0.5) {
+      tasksT = 0; ui.renderSide(); ui.updateHud();
+      // phone: the MOVE and TURN buttons light up when there is a shelf in front of you to move
+      if (window.ST_TOUCH) { const can = !!(G.started && !build.active && !(G.carry || []).length && aimedFixture()); for (const k of ['t', 'r']) document.querySelector(`#touch [data-key="${k}"]`)?.classList.toggle('ready', can); }
+    }
     ui.tickHud(dt);
     ui.maybeRender();
   } else {

@@ -63,6 +63,32 @@ await E(() => document.querySelector('#dock [data-panel="finance"]').click()); a
 assert.ok(await E(() => !document.getElementById('panel').classList.contains('hidden')), 'panels open on the phone');
 await page.screenshot({ path: `${OUT}/94-phone-panel.png` });
 await E(() => document.getElementById('p-close').click());
+// moving a shelf on the phone: stand in front of it, tap MOVE, then tap where it should go
+const shelfId = await E(() => { const g = window.__dbg.net.room.game; const f = g.newFixture('shelf', 3, 3, 0, 0); g.s.furniture.push(f); g.rebuildGrid(); f.slots[0] = { pid: 'flour', qty: 6, exp: 99, expired: false }; g.dirtyWorld(); return f.id; });
+await waitFor(new Function(`return window.__G.world.furniture.some(f => f.id === ${shelfId})`), 20000);
+await E(() => { const m = window.__dbg.me; m.x = 4; m.z = 5.2; m.rot = Math.PI; window.__dbg.rig.yaw = 0; });
+await sleep(500);
+await waitFor(() => document.querySelector('#touch [data-key="t"]').classList.contains('ready'), 10000);
+await touch('[data-key="t"]', 0, 0, 120); await sleep(600);
+assert.equal(await E(() => window.__dbg.build.moving), shelfId, 'MOVE lifts the shelf in front of you');
+// tap a free spot on the floor: where the camera sees tile (8, 4) of the store
+const at = await E(() => {
+  const THREE_V = window.__dbg.S.camera.position.constructor; const v = new THREE_V(8.5, 0, 4.5).project(window.__dbg.S.camera);
+  return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
+});
+await sleep(600);
+await E(([x, y]) => {
+  const el = document.getElementById('game');
+  const t = new Touch({ identifier: 9, target: el, clientX: x, clientY: y });
+  el.dispatchEvent(new TouchEvent('touchstart', { touches: [t], changedTouches: [t], bubbles: true, cancelable: true }));
+  el.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [t], bubbles: true, cancelable: true }));
+}, [at.x, at.y]);
+await sleep(1500);
+const moved = await E((id) => { const f = window.__dbg.net.room.game.s.furniture.find(f => f.id === id); return { x: f.x, z: f.z, qty: f.slots[0].qty, build: window.__dbg.build.active }; }, shelfId);
+console.log('shelf after the tap', JSON.stringify(moved));
+assert.ok(moved.x !== 3 || moved.z !== 3, 'a tap puts the shelf down somewhere else');
+assert.equal(moved.qty, 6, 'with its products'); assert.equal(moved.build, false, 'and you are back to playing');
+console.log('move on the phone ✓');
 // holding the phone upright asks to turn it
 await page.setViewportSize({ width: 412, height: 915 }); await sleep(400);
 assert.ok(await E(() => getComputedStyle(document.getElementById('rotate-note')).display !== 'none'), 'portrait asks to turn the phone');

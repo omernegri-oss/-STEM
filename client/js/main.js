@@ -510,7 +510,7 @@ function aimedFixture() {
 }
 function moveAimedFixture() {
   const f = aimedFixture();
-  if (!f) { ui.error('Stand in front of a shelf, fridge or rack and press T to move it.'); return; }
+  if (!f) { ui.error('Stand in front of a shelf, fridge or rack and press Q to move it.'); return; }
   if (G.carry && G.carry.length) { ui.error('Put down what you are carrying first (Q).'); return; }
   build.enter(me); build.floor = f.floor || 0; build.selected = f.id; build.startMove(); build.quickMove = true; syncDock();
   ui.system(`Moving the ${FURNITURE[f.type].name}: click where it should go, R to turn it, Esc to cancel. Its products move with it.`);
@@ -613,7 +613,8 @@ function frame(now) {
         if (hit) { net.act('work'); hit.object.visible = false; } // it moves to the bagging area once the scan comes back
       }
       if (currentInter && currentInter.alt && input.hit('x')) net.act(currentInter.alt.a, currentInter.alt);
-      if (input.hit('q')) net.act('drop');
+      // Q: drop what you carry; with empty hands, pick up the shelf / fridge in front of you and move it
+      if (input.hit('q')) { if ((G.carry || []).length || G.cart) net.act('drop'); else moveAimedFixture(); }
     }
     tasksT += dt; if (tasksT > 0.5) { tasksT = 0; ui.renderSide(); ui.updateHud(); }
     ui.tickHud(dt);

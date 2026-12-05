@@ -108,7 +108,7 @@ export class Room {
     switch (msg.t) {
       case 'p': {
         if (typeof msg.x !== 'number' || typeof msg.z !== 'number') return;
-        p.x = msg.x; p.z = msg.z; p.rot = +msg.rot || 0; p.anim = msg.anim | 0;
+        p.x = msg.x; p.z = msg.z; p.rot = +msg.rot || 0; p.anim = msg.anim | 0; p.jy = Math.max(0, Math.min(1.2, +msg.jy || 0));
         p.floor = Math.max(0, Math.min((g.s.floors || 1) - 1, msg.floor | 0));
         if (p.station) {
           const f = g.fixture(p.station);
@@ -173,7 +173,7 @@ export class Room {
   snapshot() {
     const g = this.game, s = g.s;
     const now = Date.now();
-    const P = [...this.players.values()].map(p => [p.id, r2(p.x), r2(p.z), r2(p.rot), p.anim, p.carry.map(carryCode), p.station, p.emote, p.floor || 0, p.stunUntil > now ? 1 : 0, p.baton && !p.carry.length ? 1 : 0, p.cart ? 1 : 0, p.carry.length && p.carry[p.carry.length - 1].raw ? 1 : 0]);
+    const P = [...this.players.values()].map(p => [p.id, r2(p.x), r2(p.z), r2(p.rot), p.anim, p.carry.map(carryCode), p.station, p.emote, p.floor || 0, p.stunUntil > now ? 1 : 0, p.baton && !p.carry.length ? 1 : 0, p.cart ? 1 : 0, p.carry.length && p.carry[p.carry.length - 1].raw ? 1 : 0, r2(p.jy || 0)]);
     const C = g.customers.map(c => [c.id, r2(c.x), r2(c.z), r2(c.rot), c.moving ? 1 : 0, REACTIONS.has(c.thought) ? c.thought : '',
       c.basket.slice(0, 8).map(b => b.pid), c.seed, (c.cart && c.z < s.d + 2.2 ? 1 : 0) | (c.vip ? 2 : 0) | (c.mood < 25 ? 4 : 0) | (c.paid ? 8 : 0) | (c.stunT > 0 ? 16 : 0) | (c.stealing && !c.caught ? 32 : 0), c.floor || 0]);
     const S = s.staff.filter(st => st.present).map(st => [st.id, r2(st.x), r2(st.z), r2(st.rot), st.moving ? 1 : 0, st.role,

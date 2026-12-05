@@ -47,6 +47,15 @@ await page.keyboard.down('w'); await sleep(1500); await page.keyboard.up('w');
 console.log('upstairs walk left:', JSON.stringify(await E(() => { const m = window.__dbg.me; return [+m.x.toFixed(2), +m.z.toFixed(2), m.floor]; })));
 const srvP = await E(() => { const g = window.__dbg.net.room.game, p = [...g.players.values()][0]; return [+p.x.toFixed(2), +p.z.toFixed(2), p.floor]; });
 console.log('server sees', JSON.stringify(srvP), 'errors', errs.length ? errs : 'none');
+// jump: Space lifts you off the floor, the server hears it (so friends see it), and you land again
+// (the highest point is recorded inside the page every frame: this test machine can be slow)
+await E(() => { window.__jmax = 0; window.__jsrv = 0; const tick = () => { window.__jmax = Math.max(window.__jmax, window.__dbg.me.jy || 0); window.__jsrv = Math.max(window.__jsrv, [...window.__dbg.net.room.game.players.values()][0].jy || 0); if (!window.__jstop) requestAnimationFrame(tick); }; tick(); });
+await page.keyboard.press('Space');
+await sleep(1500);
+const jumps = await E(() => { window.__jstop = true; return [+window.__jmax.toFixed(2), +window.__jsrv.toFixed(2)]; });
+const landed = await E(() => window.__dbg.me.jy);
+console.log('jump: highest', jumps[0], 'm, server saw', jumps[1], 'm, landed at', landed);
+if (!(jumps[0] > 0.5 && jumps[1] > 0.2 && landed === 0)) { console.log('❌ jump failed'); process.exit(1); }
 const up = log.at(-1), dn = down.at(-1);
 if (!(up[2] === 1 && dn[2] === 0 && dn[1] > 5)) { console.log('❌ stairs test failed'); process.exit(1); }
 if (errs.length) { console.log('❌ page errors'); process.exit(1); }

@@ -1,6 +1,6 @@
 // Phones and tablets: a joystick to walk, drag anywhere on the game to look around, tap to click, and buttons
 // for the keyboard keys. Everything here becomes the same key and mouse input the computer version uses.
-const KEYS = { e: 'KeyE', q: 'KeyQ', f: 'KeyF', 1: 'Digit1', t: 'KeyT', r: 'KeyR', v: 'KeyV', escape: 'Escape', b: 'KeyB' };
+const KEYS = { ' ': 'Space', e: 'KeyE', q: 'KeyQ', f: 'KeyF', 1: 'Digit1', t: 'KeyT', r: 'KeyR', v: 'KeyV', escape: 'Escape', b: 'KeyB' };
 
 function key(type, k) {
   dispatchEvent(new KeyboardEvent(type, { key: k === 'escape' ? 'Escape' : k, code: KEYS[k] || '', bubbles: true }));

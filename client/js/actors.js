@@ -112,13 +112,13 @@ export class Actors {
     this.myId = myId;
     // players
     const seenP = new Set();
-    for (const [id, x, z, rot, anim, carry, station, emote, floor, stun, baton, cart] of s.P) {
+    for (const [id, x, z, rot, anim, carry, station, emote, floor, stun, baton, cart, , jy] of s.P) {
       seenP.add(id);
       let e = this.players.get(id);
       if (!e) { e = this.makePlayer(id); this.players.set(id, e); }
       e.fk = 'p:' + id; e.stun = !!stun;
       if (id === myId && localPlayer) { e.local = true; }
-      else { e.tx = x; e.tz = z; e.trot = rot; e.moving = !!anim; e.floor = floor || 0; if (e.first) { e.x = x; e.z = z; e.rot = rot; e.first = false; } }
+      else { e.tx = x; e.tz = z; e.trot = rot; e.moving = !!anim; e.floor = floor || 0; e.jy = jy || 0; if (e.first) { e.x = x; e.z = z; e.rot = rot; e.first = false; } }
       e.carryDept = carry.some(c => c.startsWith('raw:') || c.startsWith('pack:'));
       e.station = station;
       e.carryList = carry;
@@ -223,7 +223,7 @@ export class Actors {
   setDims(W, floors, viewFloor) { this.W = W; this.floors = floors; this.viewFloor = viewFloor; }
   place(e, scale = 1) {
     const y = heightAt(this.W || 12, this.floors || 1, e.floor || 0, e.x, e.z);
-    e.obj.position.set(e.x, y, e.z); e.obj.rotation.y = e.rot;
+    e.obj.position.set(e.x, y + (e.jy || 0), e.z); e.obj.rotation.y = e.rot;
     e.obj.visible = !(y > 1.9 && (this.viewFloor || 0) < 1) && !(e.local && this.hideLocal);
     if (this.fallPose(e)) return;
     // a punched person staggers: the whole body sways for a moment
@@ -258,7 +258,7 @@ export class Actors {
   update(dt, local) {
     const k = 1 - Math.exp(-dt * 12);
     for (const [id, e] of this.players) {
-      if (e.local && local) { e.x = local.x; e.z = local.z; e.rot = local.rot; e.moving = local.moving; e.floor = local.floor; }
+      if (e.local && local) { e.x = local.x; e.z = local.z; e.rot = local.rot; e.moving = local.moving; e.floor = local.floor; e.jy = local.jy || 0; }
       else { e.x += (e.tx - e.x) * k; e.z += (e.tz - e.z) * k; e.rot = lerpAngle(e.rot, e.trot, k); }
       this.place(e);
       const carrying = e.carryList && e.carryList.length;

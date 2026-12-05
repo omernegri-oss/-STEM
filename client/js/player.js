@@ -61,7 +61,7 @@ export class Input {
 }
 
 export class LocalPlayer {
-  constructor() { this.x = 6; this.z = 6; this.rot = Math.PI; this.moving = false; this.vx = 0; this.vz = 0; this.floor = 0; this.stunUntil = 0; this.kx = 0; this.kz = 0; }
+  constructor() { this.x = 6; this.z = 6; this.rot = Math.PI; this.moving = false; this.vx = 0; this.vz = 0; this.floor = 0; this.stunUntil = 0; this.kx = 0; this.kz = 0; this.jy = 0; this.jv = 0; }
   knock(dx, dz, ms = 2000) { this.kx = dx; this.kz = dz; this.stunUntil = performance.now() + ms; }
   get stunned() { return performance.now() < this.stunUntil; }
   update(dt, input, yaw, world, carryN) {
@@ -72,6 +72,9 @@ export class LocalPlayer {
       if (input.down('a') || input.down('arrowleft')) mx -= 1;
       if (input.down('d') || input.down('arrowright')) mx += 1;
     }
+    // jump: Space (the phone's JUMP button). About 70 cm high, lands where you are walking.
+    if (!input.typing() && !this.stunned && input.hit(' ') && this.jy === 0 && this.jv === 0) this.jv = 4.4;
+    if (this.jv !== 0 || this.jy > 0) { this.jv -= 14 * dt; this.jy = Math.max(0, this.jy + this.jv * dt); if (this.jy === 0 && this.jv < 0) this.jv = 0; }
     const len = Math.hypot(mx, mz);
     let speed = input.down('shift') ? 6.2 : 4.4;
     if (carryN > 1) speed *= 0.85;

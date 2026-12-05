@@ -532,7 +532,7 @@ function frame(now) {
       const blockMove = G.meta?.phase === 'naming';
       // walk by real elapsed time, so a slow computer doesn't make you crawl; collisions in small steps
       if (!blockMove) { let left = Math.min(rawDt, 0.25); while (left > 1e-4) { const step = Math.min(left, 0.04); me.update(step, input, rig.yaw, world, (G.carry || []).length); left -= step; } }
-      me.y = heightAt(G.world.w, G.world.floors || 1, me.floor, me.x, me.z);
+      me.y = heightAt(G.world.w, G.world.floors || 1, me.floor, me.x, me.z) + (me.jy || 0);
       me.fpsReady = true;
       rig.update(dt, input, me);
       if (rig.fps) me.rot = rig.yaw + Math.PI;
@@ -544,7 +544,7 @@ function frame(now) {
     if (me.moving) { stepT += dt; if (stepT > 0.32) { stepT = 0; play('step'); } }
     // send our position
     sendT += dt;
-    if (sendT > 1 / 15) { sendT = 0; net.send({ t: 'p', x: +me.x.toFixed(2), z: +me.z.toFixed(2), rot: +me.rot.toFixed(2), anim: me.moving ? 1 : 0, floor: me.floor }); }
+    if (sendT > 1 / 15) { sendT = 0; net.send({ t: 'p', x: +me.x.toFixed(2), z: +me.z.toFixed(2), rot: +me.rot.toFixed(2), anim: me.moving ? 1 : 0, floor: me.floor, jy: +(me.jy || 0).toFixed(2) }); }
     const viewFloor = build.active ? build.floor : ((me.y || 0) > 1.8 ? 1 : 0);
     world.setViewFloor(viewFloor); actors.setDims(G.world.w, G.world.floors || 1, viewFloor);
     if (ui.panel && ui.isComputerTab(ui.panel)) { const c = G.world.furniture.find(f => f.type === 'computer' && (f.floor || 0) === me.floor && world.fixtureDistance(f, me.x, me.z) < 2.6); if (!c) ui.closePanel(); }
@@ -596,8 +596,8 @@ function frame(now) {
     };
     if (!input.typing() && !build.active && !me.stunned) {
       if (currentInter && currentInter.action) {
-        if (input.hit('e') || input.hit(' ')) { doAct(currentInter.action); holdT = now; }
-        else if ((input.down('e') || input.down(' ')) && currentInter.repeat && now - holdT > 190) { holdT = now; doAct(currentInter.action); }
+        if (input.hit('e')) { doAct(currentInter.action); holdT = now; }
+        else if (input.down('e') && currentInter.repeat && now - holdT > 190) { holdT = now; doAct(currentInter.action); }
       }
       const click = input.mouse.clicked;
       // first person: left click = interact, right click = drop

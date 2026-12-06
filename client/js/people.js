@@ -1,0 +1,639 @@
+// Toy-style people: chunky, soft, low-poly (flat-shaded facets), big heads, short legs, mitten hands.
+//
+// A drop-in replacement for makeCharacter / lookFromSeed / animateCharacter in models.js, with the same exports and
+// the same userData.parts names (hips, legL, legR, kneeL, kneeR, torso, armL, armR, elbowL, elbowR, head, mouth,
+// hold, side) and userData.hipY, so actors.js can switch its import over.
+//
+// - Everything is built from Three.js primitives, no model files.
+// - lookFromSeed is deterministic (rng(seed) only), so every player sees the same shopper.
+// - A look with `badge` set is a uniform (staff, players): the shopper outfit extras and hand props are left out.
+//   An optional `role` ('cashier' | 'stocker' | 'cleaner' | 'guard' | 'butcher' | 'deli') adds the role's details.
+// - The pieces of each joint are merged into one mesh per material (about 35 draw calls per person). The merged
+//   geometries belong to the character: free them with disposeCharacter(obj) when it is removed.
+// - Adults are about 1.65-1.75 m tall, like before; eyes are at about 1.37 m.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+const BASE = 1.2; // the body is modelled ~1.4 units tall and scaled up to game size
+
+// ------------------------------------------------------------------ shared materials and shapes
+const mats = new Map();
+function mat(color, o = {}) {
+  const key = [color, o.rough, o.metal, o.smooth, o.double, o.opacity, o.basic, o.emissive].join('|');
+  let m = mats.get(key);
+  if (!m) {
+    m = o.basic ? new THREE.MeshBasicMaterial({ color })
+      : new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.78, metalness: o.metal ?? 0, flatShading: !o.smooth, emissive: o.emissive ?? 0 });
+    if (o.double) m.side = THREE.DoubleSide;
+    if (o.opacity != null) { m.transparent = true; m.opacity = o.opacity; m.depthWrite = false; }
+    mats.set(key, m);
+  }
+  return m;
+}
+function add(parent, geo, color, p = [0, 0, 0], s = 1, r = [0, 0, 0], o = {}) {
+  const m = new THREE.Mesh(geo, color && color.isMaterial ? color : mat(color, o));
+  m.position.set(p[0], p[1], p[2]);
+  if (typeof s === 'number') m.scale.setScalar(s); else m.scale.set(s[0], s[1], s[2]);
+  if (o.order) m.rotation.order = o.order;
+  m.rotation.set(r[0], r[1], r[2]);
+  m.castShadow = o.shadow ?? true; m.receiveShadow = true;
+  parent.add(m); return m;
+}
+const ball = (r, w = 12, h = 9) => new THREE.SphereGeometry(r, w, h);
+const dome = (r, cover = 0.5, w = 16, h = 8) => new THREE.SphereGeometry(r, w, h, 0, Math.PI * 2, 0, Math.PI * cover);
+const caps = (r, l, seg = 8) => new THREE.CapsuleGeometry(r, l, 3, seg);
+const cyl = (rt, rb, h, seg = 12, open = false, ts = 0, tl = Math.PI * 2) => new THREE.CylinderGeometry(rt, rb, h, seg, 1, open, ts, tl);
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const torus = (r, t, arc = Math.PI * 2, seg = 16) => new THREE.TorusGeometry(r, t, 6, seg, arc);
+const lathe = (pts, seg = 12, p0 = 0, pl = Math.PI * 2) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg, p0, pl);
+const group = (parent, p = [0, 0, 0]) => { const g = new THREE.Group(); g.position.set(p[0], p[1], p[2]); parent.add(g); return g; };
+const joint = (parent, p) => { const g = group(parent, p); g.userData.joint = true; return g; };
+const mix = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t).getHex();
+const shade = (c, k) => new THREE.Color(c).multiplyScalar(k).getHex();
+
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+
+// body profiles, in torso coordinates (0 = hip joint): [radius, height]
+const SHIRT = [[0, 0.03], [0.28, 0.03], [0.29, 0.12], [0.285, 0.24], [0.27, 0.35], [0.24, 0.45], [0.19, 0.53], [0.11, 0.58], [0, 0.6]];
+const BUFF = [[0, 0.03], [0.25, 0.03], [0.26, 0.12], [0.285, 0.24], [0.315, 0.35], [0.3, 0.45], [0.22, 0.54], [0.12, 0.59], [0, 0.6]];
+const HIPS = [[0, -0.1], [0.17, -0.1], [0.245, -0.05], [0.27, 0.02], [0.272, 0.12], [0, 0.12]];
+function radiusAt(prof, y) {
+  for (let i = 1; i < prof.length; i++) {
+    const [x0, y0] = prof[i - 1], [x1, y1] = prof[i];
+    if (y1 > y0 && y >= y0 && y <= y1) return x0 + (x1 - x0) * (y - y0) / (y1 - y0);
+  }
+  return y < prof[1][1] ? prof[1][0] : 0.1;
+}
+// the part of a profile between two heights, pushed out a little (clothes on top of clothes)
+function slice(prof, y0, y1, grow) {
+  const pts = [[radiusAt(prof, y0) + grow, y0]];
+  for (const [x, y] of prof) if (y > y0 && y < y1 && x > 0) pts.push([x + grow, y]);
+  pts.push([radiusAt(prof, y1) + grow, y1]);
+  return pts;
+}
+
+// ------------------------------------------------------------------ palettes and shopper types
+const SKINS = [0xf7d5bd, 0xf0c39e, 0xe2a77c, 0xc98b5c, 0xa86c45, 0x87522f, 0x66391f];
+const HAIRS = [0x2a1b12, 0x4a2c18, 0x6b4423, 0x9a5b2a, 0xd9a54a, 0x15100c, 0xb4532a, 0x7a3e1d];
+const GREY = 0xe2ded8;
+const TOPS = [0xf28b30, 0x2fbfad, 0xe4473d, 0x4b80c8, 0xf7c948, 0x8a63d2, 0x3f7a55, 0xff6fa8, 0x2e4374, 0x6cc3e8, 0xb294d9, 0x7bc96f, 0xf4f1ea];
+const BOTTOMS = [0x3e5d8f, 0x30405f, 0x4c6c9c, 0x2a2c33, 0x8a6b4f, 0xcbb27c, 0x4c515d, 0x473a86];
+const SHOES = [0xf4f4f2, 0x2a2c33, 0x8a5a3a, 0xe8423a, 0x9de05a, 0x8d939b];
+export const ARCHETYPES = ['grandma', 'grandpa', 'teen', 'gym', 'business', 'hipster', 'tourist', 'runner', 'parent', 'kid', 'shopper'];
+const WEIGHTS = [1, 1, 1.2, 0.8, 1, 0.9, 0.8, 0.9, 1, 0.7, 3];
+
+// one shopper type, with its own clothes, accessories and the thing in its left hand
+export function lookFor(kind, seed) {
+  const r = rng(seed * 31 + 7), p = (arr) => arr[Math.floor(r() * arr.length)];
+  const base = { kind, skin: p(SKINS), hair: p(HAIRS), shoes: p(SHOES), pants: p(BOTTOMS), shirt: p(TOPS), width: 0.95 + r() * 0.15, depth: 1 + r() * 0.12, scale: 0.97 + r() * 0.08 };
+  const k = {
+    grandma: () => ({ female: true, elder: true, hair: GREY, brows: 0xc9c2b9, hairStyle: 'bun', shirt: p([0xb294d9, 0xe9a3b8, 0x8fc1d4, 0xd9c08a]), longSleeves: true,
+      pants: p([0x7a4b8f, 0x5b6b8c, 0x8a5a4a]), skirt: true, legs: mix(base.skin, 0xc9a48a, 0.4), shoes: 0x70503b, glasses: { c: p([0xd14f7a, 0x6b4a3a, 0x3b6fb6]), r: 0.064 },
+      blush: true, browTilt: -0.12, width: 1.08 + r() * 0.1, depth: 1.12, scale: 0.88 + r() * 0.05, extras: ['buttons', 'pearls'] }),
+    grandpa: () => ({ elder: true, hair: GREY, brows: 0xf4f4f4, browW: 1.3, hairStyle: 'bald', hat: { type: 'flatcap', c: p([0x8c6c4e, 0x5e6b4a, 0x6d6f73]) },
+      shirt: p([0x7d8f4e, 0x8a6b4f, 0x5b6b8c, 0xa35d4a]), longSleeves: true, pants: p([0x8a6b4f, 0x4c515d, 0x5b5348]), shoes: 0x3f2d23, beard: 'walrus', beardC: 0xf2f2f2,
+      noseR: 0.046, noseC: mix(base.skin, 0xe07a64, 0.35), glasses: r() < 0.6 ? { c: 0x3b3b3b, r: 0.046 } : null, mouth: 'none', width: 1.1 + r() * 0.08, depth: 1.18, scale: 0.95,
+      extras: ['buttons'], hand: 'cane' }),
+    teen: () => ({ hairStyle: 'spiky', hat: { type: 'headphones', c: p([0x25b3a5, 0xe8423a, 0xf4f4f2, 0x2a2c33]) }, longSleeves: true, pants: p([0x3e5d8f, 0x2a2c33]),
+      shoes: 0xf4f4f2, sole: p([0xe04848, 0x2a2c33, 0x4b80c8]), width: 0.9, scale: 1 + r() * 0.06, mouth: 'flat', extras: ['hoodie'], hand: 'phone' }),
+    gym: () => ({ hairStyle: 'buzz', hat: { type: 'headband', c: p([0xffffff, 0xe4473d, 0x2fbfad]) }, buff: true, shirt: p([0xe4473d, 0x2a2c33, 0x4b80c8, 0xf7c948]), sleeves: 'none',
+      arm: 0.09, shorts: true, pants: p([0x27365f, 0x2a2c33]), socks: 0xffffff, shoes: 0x3b3f48, sole: 0xf2f2f2, width: 1.15, scale: 1.04 + r() * 0.04, mouth: 'grin', browTilt: 0.12, hand: 'shaker' }),
+    business: () => { const f = r() < 0.6; return { female: f, hairStyle: f ? 'bob' : 'short', shirt: p([0x2e4374, 0x3a3f4a, 0x6b2f3a]), longSleeves: true, cuff: 0xffffff,
+      pants: 0x4c515d, skirt: f, legs: f ? mix(base.skin, 0x2a2224, 0.55) : undefined, shoes: f ? 0xb3263a : 0x2a1d16, width: 0.95 + r() * 0.06, extras: ['blazer', f ? 'pendant' : 'tie'], hand: 'coffee' }; },
+    hipster: () => ({ hair: p([0xb4532a, 0x6b4423, 0x2a1b12]), hairStyle: 'short', hat: { type: 'beanie', c: p([0xe1a43a, 0xc0392b, 0x2f5c40]) }, beard: 'full',
+      shirt: p([0x3f7a55, 0xa63d40, 0x2e5c8a]), longSleeves: true, pants: 0x4c6c9c, cuffs: 0x7d9cc6, shoes: 0x7a4a2b, sole: 0xe9dcc4, glasses: { c: 0x1d1d1d, r: 0.052 },
+      extras: ['flannel', 'tote'], hand: 'plant' }),
+    tourist: () => ({ hairStyle: 'short', hat: { type: 'sunhat', c: 0xe8cd8a, band: p([0xd9534f, 0x2e4374]) }, noseC: mix(base.skin, 0xe9735f, 0.6), noseR: 0.042,
+      shirt: p([0x2fbfad, 0xff8c42, 0x6cc3e8]), shorts: true, pants: 0xcbb27c, socks: 0xffffff, shoes: 0x8a5a3a, sole: 0x5a3a25, width: 1.18 + r() * 0.08, depth: 1.28,
+      mouth: 'grin', blush: true, extras: ['flowers', 'camera'], hand: 'icecream' }),
+    runner: () => { const c = p([0xff5fa2, 0x2fbfad, 0xf28b30]); return { female: true, hairStyle: 'ponytail', tie: c, hat: { type: 'headband', c }, shirt: c, sleeves: 'none',
+      pants: p([0x473a86, 0x2a2c33]), shoes: p([0x9de05a, 0xf4f4f2]), sole: 0xffffff, width: 0.9, hand: 'bottle' }; },
+    parent: () => ({ hairStyle: 'short', beard: r() < 0.6 ? 'stubble' : null, width: 1.04, depth: 1.05, browTilt: -0.08, extras: ['baby'], hand: 'bag', baby: p(SKINS), babyHat: p([0xf7c948, 0x6cc3e8, 0xff6fa8]) }),
+    kid: () => ({ kid: true, hairStyle: p(['curly', 'short', 'ponytail']), shirt: p([0xf7c948, 0x7bc96f, 0xff6fa8, 0x6cc3e8]), stripe: p([0xf28b30, 0xffffff, 0x4b80c8]), shorts: true,
+      pants: p([0x3c6fd6, 0xe8423a, 0x2a2c33]), socks: 0xffffff, shoes: p([0xe8423a, 0x3c6fd6, 0x9de05a]), sole: 0xffffff, scale: 0.64 + r() * 0.08, headS: 1.18, mouth: 'grin',
+      blush: true, extras: ['stripes'], hand: 'balloon', balloon: p([0x4aa8ff, 0xe8423a, 0xf7c948, 0x9b5de5]) }),
+    shopper: () => { const f = r() < 0.5; return { female: f, hairStyle: f ? p(['bob', 'long', 'ponytail', 'bun', 'curly']) : p(['short', 'short', 'buzz', 'curly', 'bald']),
+      longSleeves: r() < 0.4, skirt: f && r() < 0.3, width: 0.92 + r() * 0.28, depth: 1 + r() * 0.25, glasses: r() < 0.2 ? { c: 0x2a2c33, r: 0.05 } : null,
+      beard: !f && r() < 0.3 ? p(['full', 'stubble', 'mustache']) : null, hat: r() < 0.15 ? { type: p(['beanie', 'cap']), c: p(TOPS) } : null,
+      jacket: r() < 0.25 ? p([0x3a3f4a, 0x6b4a2a, 0x2f5c40, 0x2e4374]) : null, bag: r() < 0.3 ? p([0x2a2c33, 0x8a5a3a, 0xc8743a]) : null, blush: r() < 0.3,
+      mouth: p(['smile', 'smile', 'grin', 'flat']) }; },
+  }[kind] || (() => ({}));
+  return { ...base, ...k() };
+}
+
+export function lookFromSeed(seed) {
+  const r = rng(seed), total = WEIGHTS.reduce((a, b) => a + b, 0);
+  let x = r() * total, i = 0;
+  while (x > WEIGHTS[i] && i < WEIGHTS.length - 1) x -= WEIGHTS[i++];
+  return lookFor(ARCHETYPES[i], seed);
+}
+
+// fill in defaults and read the older look fields (booleans, numbered hair styles, colour-only hats)
+function normalize(look) {
+  const L = { ...look };
+  L.width ??= 1; L.depth ??= 1 + (L.belly || 0) * 0.4;
+  if (L.glasses === true) L.glasses = { c: 0x2a2c33, r: 0.05 };
+  if (L.beard === true) L.beard = 'full';
+  if (typeof L.hat === 'number') L.hat = { type: 'flatcap', c: L.hat };
+  if (typeof L.hairStyle === 'number') L.hairStyle = ['short', 'long', 'bald', 'bun', 'ponytail', 'buzz'][L.hairStyle] || 'short';
+  if (L.skirt === true) L.skirt = L.pants;
+  L.sleeves ??= L.longSleeves || L.jacket ? 'long' : 'short';
+  L.uniform = L.badge != null;
+  if (L.uniform) {
+    L.extras = []; L.hand = null; L.headS = 1; L.shoes = 0x2a2c33; L.sole = 0x3b3430; L.legs = L.skirt ? L.legs : undefined; L.buff = false; L.shorts = false; L.socks = null; L.sleeves = look.longSleeves || L.sleeves === 'long' ? 'long' : 'short';
+    const hats = [];
+    if (L.chef) hats.push({ type: 'chef' });
+    if (L.hairnet) hats.push({ type: 'hairnet' });
+    if (L.cap) hats.push({ type: 'guard', c: L.cap, badge: L.badge });
+    if (L.role === 'cleaner') { hats.push({ type: 'bandana', c: 0x8a63d2 }); L.gloves = 0xf3d23c; }
+    if (L.role === 'stocker') { hats.push({ type: 'cap', c: L.apron ?? 0x23935a, brim: shade(L.apron ?? 0x23935a, 0.8) }); L.gloves = 0xe2a93b; }
+    if (L.role === 'butcher' && !L.female) { L.beard = 'walrus'; L.mouth = 'none'; }
+    if (L.role === 'guard') { L.browTilt = 0.28; L.mouth = 'flat'; if (!L.female) L.beard = 'mustache'; }
+    L.hat = hats;
+  }
+  return L;
+}
+
+// ------------------------------------------------------------------ the character
+export function makeCharacter(look) {
+  const L = normalize(look);
+  const g = new THREE.Group();
+  const root = joint(g); root.scale.setScalar(L.scale ?? 1);
+  const body = joint(root); body.scale.setScalar(BASE);
+  const W = L.width, D = L.depth, prof = L.buff ? BUFF : SHIRT, skin = L.skin;
+  const R = y => radiusAt(prof, y);
+  const P = { L, g, root, body, W, D, R, fz: y => R(y) * 0.8 * D, sx: y => R(y) * W };
+
+  // hips and legs: short and thick, big round shoes
+  const hips = joint(body, [0, 0.3, 0]); P.hips = hips;
+  add(hips, lathe(HIPS), L.pants, [0, 0, 0], [W, 1, 0.82 * D]);
+  if (L.skirt) add(hips, cyl(0.285, 0.35, 0.28, 14, true), L.skirt, [0, -0.03, 0], [W, 1, 0.84 * D], [0, 0, 0], { double: true });
+  for (const sd of [-1, 1]) {
+    const hip = joint(hips, [sd * 0.12 * W, 0, 0]);
+    const legC = L.shorts ? skin : (L.legs ?? L.pants);
+    add(hip, caps(0.09, 0.06), legC, [0, -0.06, 0]);
+    if (L.shorts) add(hip, cyl(0.106, 0.112, 0.13, 10), L.pants, [0, -0.04, 0]);
+    const knee = joint(hip, [0, -0.13, 0]);
+    add(knee, ball(0.088, 10, 8), legC);
+    if (L.socks) add(knee, cyl(0.093, 0.093, 0.07, 10), L.socks, [0, -0.05, 0]);
+    if (L.cuffs) add(knee, cyl(0.1, 0.1, 0.05, 10), L.cuffs, [0, -0.03, 0]);
+    add(knee, ball(0.5, 10, 7), L.shoes, [0, -0.1, 0.045], [0.21, 0.14, 0.33]);
+    add(knee, box(0.19, 0.03, 0.31), L.sole ?? 0x3b3430, [0, -0.155, 0.045]);
+    P[sd < 0 ? 'legL' : 'legR'] = hip; P[sd < 0 ? 'kneeL' : 'kneeR'] = knee;
+  }
+
+  // torso: one soft bean shape
+  const torso = joint(hips); P.torso = torso;
+  const top = L.jacket ?? L.shirt;
+  add(torso, lathe(prof), top, [0, 0, 0], [W, 1, 0.8 * D]);
+  add(torso, cyl(0.1, 0.115, 0.12, 10), skin, [0, 0.6, 0]);
+
+  // arms: shoulder ball, upper arm, elbow, forearm, a mitten hand with a thumb
+  const ar = L.arm ?? 0.068, sleeve = L.jacket ?? L.sleeve ?? L.shirt;
+  for (const sd of [-1, 1]) {
+    const sh = joint(torso, [sd * (R(0.3) * W + ar * 0.65), 0.465, 0]);
+    add(sh, ball(ar * 1.25, 10, 8), L.sleeves === 'none' ? skin : sleeve);
+    add(sh, caps(ar, 0.1), L.sleeves === 'long' ? sleeve : skin, [0, -0.09, 0]);
+    if (L.sleeves === 'short') add(sh, cyl(ar * 1.2, ar * 1.28, 0.11, 10), sleeve, [0, -0.05, 0]);
+    const el = joint(sh, [0, -0.18, 0]);
+    const fore = L.sleeves === 'long' ? sleeve : skin;
+    add(el, ball(ar * 0.98, 10, 8), fore);
+    add(el, caps(ar * 0.94, 0.08), fore, [0, -0.07, 0]);
+    if (L.cuff && L.sleeves === 'long') add(el, cyl(ar * 1.05, ar * 1.05, 0.03, 10), L.cuff, [0, -0.115, 0]);
+    const hand = group(el, [0, -0.175, 0]);
+    add(hand, ball(0.5, 10, 8), L.gloves ?? skin, [0, 0, 0], [0.15, 0.165, 0.135]);
+    add(hand, ball(0.032, 8, 6), L.gloves ?? skin, [-sd * 0.05, 0.025, 0.045]); // thumb
+    P[sd < 0 ? 'armL' : 'armR'] = sh; P[sd < 0 ? 'elbowL' : 'elbowR'] = el; P[sd < 0 ? 'handL' : 'handR'] = hand;
+  }
+
+  // head: big and round; face, hair and hats live in a group scaled with the head size
+  const hs = L.headS ?? 1;
+  const head = joint(torso, [0, 0.585 + 0.235 * hs, 0]); P.head = head;
+  const f = group(head); f.scale.setScalar(hs);
+  add(f, ball(0.25, 16, 12), skin, [0, 0, 0], [1, 0.96, 0.94]);
+  P.mouth = face(f, L);
+  hair(f, L);
+  for (const h of [].concat(L.hat ?? [])) hat(f, h);
+  if (L.glasses) glasses(f, L.glasses);
+  if (L.beard) beard(f, L);
+
+  dress(P, L);
+
+  // places the game hangs things on: boxes in both hands, a basket in the right hand
+  const hold = group(root, [0, 0.92, 0.42]); P.hold = hold;
+  const side = group(root, [(R(0.3) * W + 0.16) * BASE, 0.11, 0.04]); side.rotation.y = Math.PI / 2; P.side = side;
+
+  g.userData.parts = P;
+  g.userData.hipY = 0.3;
+  g.userData.phase = rng((L.skin ^ L.shirt) >>> 0)() * 6;
+  animateCharacter(g, 0, false, 'walk');
+  // the thing in the left hand; some keep the arm in a fixed pose (phone, coffee, cane...)
+  if (L.hand) handProp(P, L);
+  g.userData.holdL = P.holdL || null;
+  g.userData.arm = null;
+  animateCharacter(g, 0, false, 'walk');
+  mergeJoints(g);
+  return g;
+}
+
+// the merged meshes are this character's own; materials are shared and stay
+export function disposeCharacter(obj) {
+  obj.traverse(o => { if (o.userData.charGeo) o.geometry.dispose(); });
+}
+
+// ------------------------------------------------------------------ face
+function face(f, L) {
+  const dark = 0x1f1a24;
+  for (const sd of [-1, 1]) {
+    // big glossy oval eyes with a white glint
+    add(f, ball(0.5, 12, 8), dark, [sd * 0.085, 0.025, 0.211], [0.062, 0.086, 0.042], [0, 0, 0], { smooth: true, rough: 0.25, shadow: false });
+    add(f, ball(0.0115, 6, 4), 0xffffff, [sd * 0.085 + 0.012, 0.047, 0.232], 1, [0, 0, 0], { basic: true, shadow: false });
+    const bw = L.browW ?? 1;
+    add(f, box(0.072 * bw, 0.022 * bw, 0.022), L.brows ?? L.hair, [sd * 0.088, 0.1, 0.203], 1, [0, 0, sd * (L.browTilt ?? 0)], { shadow: false });
+    add(f, ball(0.5, 8, 6), L.skin, [sd * 0.246, -0.005, 0], [0.06, 0.1, 0.08]); // ears
+    if (L.blush) add(f, ball(0.5, 8, 6), 0xf29a8e, [sd * 0.14, -0.045, 0.188], [0.07, 0.038, 0.03], [0, 0, 0], { shadow: false });
+  }
+  add(f, ball(L.noseR ?? 0.036, 8, 6), L.noseC ?? L.skin, [0, -0.018, 0.232]);
+  const mz = L.beard === 'full' ? 0.254 : L.beard === 'stubble' ? 0.238 : 0.218, mc = 0x5b2126;
+  switch (L.mouth ?? 'smile') {
+    case 'smile': return add(f, torus(0.034, 0.0095, Math.PI, 10), mc, [0, -0.06, mz], 1, [0, 0, Math.PI], { shadow: false });
+    case 'grin': {
+      add(f, box(0.068, 0.014, 0.012), 0xffffff, [0, -0.072, mz + 0.01], 1, [0, 0, 0], { shadow: false });
+      return add(f, cyl(0.046, 0.046, 0.02, 12, false, Math.PI / 2, Math.PI), mc, [0, -0.065, mz], 1, [-Math.PI / 2, 0, 0], { shadow: false });
+    }
+    case 'o': return add(f, torus(0.017, 0.008, Math.PI * 2, 10), mc, [0, -0.08, mz], 1, [0, 0, 0], { shadow: false });
+    case 'flat': return add(f, box(0.05, 0.012, 0.012), mc, [0, -0.08, mz], 1, [0, 0, 0], { shadow: false });
+    default: return null;
+  }
+}
+
+// ------------------------------------------------------------------ hair
+function hairCap(f, c, cover = 0.52, tilt = -0.6, r = 0.266) {
+  return add(f, dome(r, cover), c, [0, 0.012, -0.012], [1, 0.97, 0.97], [tilt, 0, 0], { double: true });
+}
+function hair(f, L) {
+  const c = L.hair, s = L.hairStyle ?? 'short';
+  if (s === 'none') return;
+  const covered = [].concat(L.hat ?? []).some(h => h.type !== 'headphones' && h.type !== 'headband'); // no fringe under a hat
+  if (s === 'bald') { // a fringe of hair around the back
+    for (const sd of [-1, 1]) add(f, ball(0.5, 8, 6), c, [sd * 0.205, 0.03, -0.1], [0.1, 0.13, 0.17]);
+    add(f, ball(0.5, 10, 6), c, [0, 0, -0.2], [0.3, 0.13, 0.12]);
+    return;
+  }
+  if (s === 'curly' && !covered) { // a cloud of little balls
+    const pts = [];
+    for (const [e, n, front] of [[0.15, 10, false], [0.8, 9, true], [1.2, 6, true]]) for (let i = 0; i < n; i++) {
+      const a = (i + 0.5) / n * Math.PI * 2;
+      if (!front && Math.cos(a) > 0.2) continue;
+      pts.push([Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)]);
+    }
+    pts.push([0, 1, 0]);
+    for (const [x, y, z] of pts) add(f, ball(0.085, 8, 6), c, [x * 0.25, y * 0.25 + 0.02, z * 0.24 - 0.01]);
+    return;
+  }
+  if (s === 'buzz') { hairCap(f, c, 0.5, -0.55, 0.256); return; }
+  hairCap(f, c);
+  if (s === 'bun') add(f, ball(0.105, 10, 8), c, [0, 0.21, -0.15]);
+  if (s === 'ponytail') {
+    add(f, cyl(0.045, 0.045, 0.05, 8), L.tie ?? 0xe8577a, [0, 0.12, -0.255], 1, [1.1, 0, 0]);
+    add(f, caps(0.065, 0.17, 8), c, [0, -0.02, -0.31], [1, 1, 0.9], [0.3, 0, 0]);
+  }
+  if (s === 'bob' || s === 'long') {
+    const len = s === 'long' ? 0.38 : 0.26;
+    add(f, ball(0.5, 12, 8), c, [0, 0.02 - len * 0.45, -0.13], [0.52, len + 0.14, 0.3]);
+    for (const sd of [-1, 1]) add(f, ball(0.5, 10, 8), c, [sd * 0.205, 0.04 - len * 0.38, -0.04], [0.13, len + 0.02, 0.27]);
+    if (!covered) add(f, ball(0.5, 10, 6), c, [-0.06, 0.155, 0.16], [0.3, 0.1, 0.16], [0.45, 0, 0.4]);
+  }
+  if (covered) return;
+  if (s === 'short') add(f, ball(0.5, 10, 6), c, [0.05, 0.16, 0.15], [0.32, 0.09, 0.15], [0.55, 0, -0.25]);
+  if (s === 'spiky') for (const i of [-1, 0, 1]) add(f, new THREE.ConeGeometry(0.06, 0.15, 6), c, [i * 0.085, 0.17, 0.15], 1, [1.85, 0, -i * 0.35]);
+}
+
+// ------------------------------------------------------------------ hats and headwear
+function hat(f, h) {
+  const c = h.c;
+  switch (h.type) {
+    case 'beanie':
+      add(f, dome(0.278, 0.5), c, [0, 0.1, -0.02], [1, 1.12, 1], [-0.28, 0, 0]);
+      add(f, cyl(0.282, 0.282, 0.085, 16), h.band ?? shade(c, 0.85), [0, 0.11, -0.02], [1, 1, 0.98], [-0.28, 0, 0]);
+      if (h.pom) add(f, ball(0.07, 8, 6), h.pom, [0, 0.41, -0.11]);
+      break;
+    case 'flatcap':
+      add(f, dome(0.29, 0.5, 16, 6), c, [0, 0.12, -0.01], [1, 0.5, 1.06], [-0.1, 0, 0]);
+      add(f, ball(0.5, 12, 6), shade(c, 0.9), [0, 0.135, 0.22], [0.36, 0.035, 0.2], [0.18, 0, 0]);
+      add(f, ball(0.022, 6, 4), c, [0, 0.27, 0]);
+      break;
+    case 'sunhat':
+      add(f, cyl(0.48, 0.48, 0.022, 20), c, [0, 0.16, 0], 1, [-0.1, 0, 0]);
+      add(f, cyl(0.2, 0.25, 0.18, 16), c, [0, 0.255, -0.015], 1, [-0.1, 0, 0]);
+      add(f, cyl(0.247, 0.252, 0.05, 16), h.band ?? 0xd9534f, [0, 0.2, -0.01], 1, [-0.1, 0, 0]);
+      break;
+    case 'cap': case 'capBack': {
+      const back = h.type === 'capBack';
+      add(f, dome(0.272, 0.5, 16, 7), c, [0, 0.07, -0.01], [1, 0.98, 1], [-0.22, 0, 0]);
+      add(f, ball(0.5, 12, 6), h.brim ?? c, back ? [0, 0.1, -0.29] : [0, 0.14, 0.25], [0.34, 0.035, 0.28], [back ? -0.25 : 0.15, 0, 0]);
+      add(f, ball(0.025, 6, 4), h.brim ?? c, [0, 0.335, -0.07]);
+      break;
+    }
+    case 'chef':
+      add(f, cyl(0.215, 0.235, 0.2, 16), 0xffffff, [0, 0.26, -0.01], 1, [-0.08, 0, 0]);
+      for (const [x, z] of [[-0.09, 0.05], [0.09, 0.05], [0, -0.09], [0, 0.08]]) add(f, ball(0.12, 10, 8), 0xffffff, [x, 0.39, z - 0.02]);
+      add(f, ball(0.14, 10, 8), 0xffffff, [0, 0.44, -0.02]);
+      break;
+    case 'guard': // peaked cap with a badge
+      add(f, cyl(0.245, 0.245, 0.09, 16), c, [0, 0.17, -0.01]);
+      add(f, cyl(0.31, 0.26, 0.075, 16), c, [0, 0.245, -0.02], 1, [-0.08, 0, 0]);
+      add(f, ball(0.5, 12, 6), 0x15171c, [0, 0.14, 0.22], [0.34, 0.035, 0.2], [0.28, 0, 0], { rough: 0.3 });
+      add(f, cyl(0.04, 0.04, 0.015, 6), h.badge ?? 0xf2c14e, [0, 0.19, 0.255], 1, [Math.PI / 2, 0, 0], { metal: 0.6, rough: 0.35 });
+      break;
+    case 'hairnet':
+      add(f, dome(0.285, 0.6, 16, 9), 0xffffff, [0, 0.015, -0.015], [1, 0.98, 0.98], [-0.62, 0, 0], { opacity: 0.5, smooth: true, shadow: false });
+      break;
+    case 'bandana':
+      hairCap(f, c, 0.5, -0.5, 0.275);
+      add(f, ball(0.045, 8, 6), c, [0, 0.04, -0.275]);
+      for (const sd of [-1, 1]) add(f, ball(0.5, 8, 6), c, [sd * 0.04, -0.04, -0.27], [0.06, 0.13, 0.04], [0, 0, sd * 0.4]);
+      break;
+    case 'headband':
+      add(f, torus(0.218, 0.032, Math.PI * 2, 20), c, [0, 0.14, -0.005], [1, 0.94, 1], [Math.PI / 2, 0, 0]);
+      break;
+    case 'headphones':
+      add(f, torus(0.285, 0.026, Math.PI, 18), c, [0, 0.03, -0.02]);
+      for (const sd of [-1, 1]) {
+        add(f, cyl(0.085, 0.085, 0.07, 12), c, [sd * 0.27, 0, -0.01], 1, [0, 0, Math.PI / 2]);
+        add(f, cyl(0.06, 0.06, 0.02, 12), h.pad ?? 0x2a2c33, [sd * 0.31, 0, -0.01], 1, [0, 0, Math.PI / 2]);
+      }
+      break;
+  }
+}
+function glasses(f, gl) {
+  const r = gl.r ?? 0.05, c = gl.c ?? 0x2a2c33;
+  for (const sd of [-1, 1]) {
+    add(f, torus(r, 0.011, Math.PI * 2, 18), c, [sd * 0.09, 0.025, 0.24], 1, [0, 0, 0], { shadow: false });
+    add(f, box(0.012, 0.012, 0.2), c, [sd * (0.09 + r), 0.035, 0.14], 1, [0, 0, 0], { shadow: false });
+  }
+  add(f, box(Math.max(0.03, 0.18 - 2 * r), 0.012, 0.012), c, [0, 0.035, 0.245], 1, [0, 0, 0], { shadow: false });
+}
+function beard(f, L) {
+  const b = L.beard, c = L.beardC ?? (b === 'stubble' ? mix(L.skin, L.hair, 0.45) : L.hair);
+  if (b === 'full') {
+    add(f, ball(0.5, 12, 8), c, [0, -0.12, 0.085], [0.44, 0.34, 0.34]);
+    add(f, ball(0.5, 10, 6), c, [0, -0.05, 0.215], [0.18, 0.065, 0.075]);
+  } else if (b === 'stubble') {
+    add(f, ball(0.5, 12, 8), c, [0, -0.1, 0.02], [0.47, 0.3, 0.44]);
+  } else if (b === 'mustache' || b === 'walrus') {
+    const k = b === 'walrus' ? 1.35 : 1;
+    for (const sd of [-1, 1]) add(f, ball(0.5, 8, 6), c, [sd * 0.045 * k, -0.052, 0.226], [0.11 * k, 0.05 * k, 0.06], [0, 0, sd * 0.3]);
+  }
+}
+
+// ------------------------------------------------------------------ clothes and things on the body
+function shell(P, c, y0, y1, p0 = -Math.PI, pl = Math.PI * 2, grow = 0.006, o = {}) {
+  const prof = P.L.buff ? BUFF : SHIRT;
+  return add(P.torso, lathe(slice(prof, y0, y1, grow), Math.max(2, Math.round(pl / (Math.PI * 2) * 16)), p0, pl), c, [0, 0, 0], [P.W, 1, 0.8 * P.D], [0, 0, 0], { double: true, ...o });
+}
+// a point on the front of the shirt: x across, height y
+function onFront(P, x, y, out = 0.006) {
+  const rx = P.R(y) * P.W, rz = P.R(y) * 0.8 * P.D;
+  return [x, y, rz * Math.sqrt(Math.max(0, 1 - (x * x) / (rx * rx))) + out];
+}
+function dress(P, L) {
+  const t = P.torso;
+  if (L.jacket) shell(P, L.shirt, 0.08, 0.56, -0.28, 0.56, 0.004); // the shirt showing under an open jacket
+  for (const x of L.extras ?? []) switch (x) {
+    case 'buttons': for (const y of [0.16, 0.26, 0.36, 0.45]) add(t, ball(0.018, 6, 4), 0xf7ecd2, onFront(P, 0, y, 0.004)); break;
+    case 'pearls': for (let i = -5; i <= 5; i++) { const a = i / 5 * 1.15, x = Math.sin(a) * 0.13, y = 0.535 - Math.cos(a) * 0.075; add(t, ball(0.016, 6, 4), 0xfdfbf5, onFront(P, x, y, 0.01), 1, [0, 0, 0], { rough: 0.3 }); } break;
+    case 'hoodie':
+      add(t, torus(0.16, 0.07, Math.PI * 2, 14), L.shirt, [0, 0.585, -0.02], [P.W, 1, 1], [Math.PI / 2, 0, 0]);
+      add(t, ball(0.5, 10, 8), L.shirt, [0, 0.63, -0.16], [0.38, 0.24, 0.2]);
+      add(t, box(0.3 * P.W, 0.13, 0.03), shade(L.shirt, 0.88), onFront(P, 0, 0.17, 0.0));
+      for (const sd of [-1, 1]) add(t, cyl(0.008, 0.008, 0.15, 5), 0xf4f1ea, onFront(P, sd * 0.05, 0.48, 0.02));
+      break;
+    case 'blazer':
+      shell(P, 0xf6f3ee, 0.22, 0.56, -0.3, 0.6, 0.003);
+      for (const sd of [-1, 1]) add(t, box(0.065, 0.3, 0.02), shade(L.shirt, 0.82), onFront(P, sd * 0.07, 0.39, 0.006), 1, [-0.3, 0, -sd * 0.42]);
+      for (const y of [0.13, 0.21]) add(t, ball(0.016, 6, 4), 0x1d1d1d, onFront(P, 0, y, 0.004));
+      break;
+    case 'pendant': add(t, ball(0.022, 8, 6), 0xf2c14e, onFront(P, 0, 0.44, 0.01), 1, [0, 0, 0], { metal: 0.6, rough: 0.3 }); break;
+    case 'tie': add(t, box(0.045, 0.22, 0.015), 0xc0392b, onFront(P, 0, 0.38, 0.012), 1, [-0.2, 0, 0]); add(t, box(0.05, 0.04, 0.02), 0xa33022, onFront(P, 0, 0.5, 0.012)); break;
+    case 'flannel':
+      for (const y of [0.15, 0.3, 0.45]) shell(P, shade(L.shirt, 0.72), y - 0.018, y + 0.018);
+      for (const a of [-1.2, -0.55, 0.1, 0.75, 1.4, 2.4, 3.0]) shell(P, shade(L.shirt, 0.72), 0.03, 0.55, a, 0.08, 0.004);
+      break;
+    case 'tote': {
+      const c = 0xf2e6cc;
+      add(t, box(0.035, 0.62, 0.012), shade(c, 0.85), onFront(P, 0, 0.3, 0.012), 1, [0, 0, 0.82]);
+      add(t, box(0.07, 0.26, 0.28), c, [P.R(0.08) * P.W + 0.03, 0.06, -0.12]);
+      break;
+    }
+    case 'flowers': {
+      const r = rng(11);
+      for (let i = 0; i < 16; i++) {
+        const y = 0.1 + r() * 0.4, a = (r() - 0.5) * 3.4, rr = P.R(y) + 0.006, pos = [Math.sin(a) * rr * P.W, y, Math.cos(a) * rr * 0.8 * P.D];
+        add(t, cyl(0.035, 0.035, 0.012, 5), [0xffd166, 0xff6fa8, 0xffffff][i % 3], pos, 1, [Math.PI / 2, a, 0], { order: 'YXZ', shadow: false });
+      }
+      break;
+    }
+    case 'camera': {
+      const [x, y, z] = onFront(P, 0, 0.3, 0);
+      add(t, box(0.15, 0.09, 0.07), 0x2a2d35, [x, y, z + 0.035], 1, [0, 0, 0], { rough: 0.4 });
+      add(t, cyl(0.035, 0.04, 0.05, 12), 0x15161b, [x, y, z + 0.09], 1, [Math.PI / 2, 0, 0]);
+      add(t, cyl(0.022, 0.022, 0.01, 10), 0x6fa8dc, [x, y, z + 0.117], 1, [Math.PI / 2, 0, 0], { rough: 0.1 });
+      for (const sd of [-1, 1]) add(t, box(0.02, 0.26, 0.012), 0x2a2d35, onFront(P, sd * 0.09, 0.44, 0.006), 1, [-0.35, 0, sd * 0.3]);
+      break;
+    }
+    case 'baby': { // a baby in a carrier on the chest
+      const c = 0x5c6470, z = P.fz(0.3);
+      add(t, ball(0.5, 12, 8), c, [0, 0.3, z + 0.07], [0.34, 0.36, 0.2]);
+      for (const sd of [-1, 1]) add(t, box(0.05, 0.3, 0.02), c, onFront(P, sd * 0.11 * P.W, 0.46, 0.005), 1, [-0.45, 0, -sd * 0.15]);
+      const b = group(t, [0, 0.5, z + 0.1]);
+      add(b, ball(0.12, 12, 9), L.baby ?? 0xf6d3b5);
+      for (const sd of [-1, 1]) {
+        add(b, ball(0.5, 8, 6), 0x1d1b24, [sd * 0.04, 0, 0.105], [0.025, 0.032, 0.02], [0, 0, 0], { smooth: true });
+        add(b, ball(0.5, 8, 6), 0xf29a8e, [sd * 0.065, -0.03, 0.09], [0.03, 0.018, 0.015]);
+        add(t, ball(0.04, 8, 6), L.baby ?? 0xf6d3b5, [sd * 0.12, 0.4, z + 0.15]);
+      }
+      add(b, dome(0.128, 0.45, 12, 6), L.babyHat ?? 0xf7c948, [0, 0.01, -0.01], 1, [-0.4, 0, 0], { double: true });
+      add(b, ball(0.035, 6, 4), L.babyHat ?? 0xf7c948, [0, 0.12, -0.05]);
+      break;
+    }
+    case 'stripes': for (const y of [0.2, 0.32]) shell(P, L.stripe ?? 0xffffff, y - 0.025, y + 0.025); break;
+  }
+  // a cross-body bag (older looks)
+  if (L.bag) {
+    add(t, box(0.03, 0.62, 0.012), L.bag, onFront(P, 0, 0.3, 0.012), 1, [0, 0, 0.82]);
+    add(t, box(0.07, 0.17, 0.2), L.bag, [P.R(0.08) * P.W + 0.03, 0.04, -0.06]);
+  }
+  // uniforms
+  if (L.apron) {
+    const am = L.apron, sc = [P.W, 1, 0.8 * P.D];
+    add(t, cyl(0.305, L.skirt ? 0.35 : 0.31, 0.34, 16, true, -1.05, 2.1), am, [0, 0.12, 0], sc, [0, 0, 0], { double: true }); // flares over a skirt
+    add(t, cyl(0.245, 0.296, 0.19, 16, true, -0.6, 1.2), am, [0, 0.38, 0], sc, [0, 0, 0], { double: true });
+    for (const sd of [-1, 1]) add(t, box(0.025, 0.16, 0.012), am, onFront(P, sd * 0.08 * P.W, 0.52, 0.006), 1, [-0.5, 0, sd * 0.2]);
+    add(t, box(0.2 * P.W, 0.075, 0.015), shade(am, 0.82), [0, 0.06, 0.305 * 0.8 * P.D + 0.006]);
+  }
+  if (L.badge != null) {
+    const gold = L.role === 'guard';
+    const bib = 0.296 - (0.41 - 0.285) / 0.19 * 0.051; // apron bib radius at the badge
+    const [x, y, z] = L.apron ? [0.075 * P.W, 0.41, bib * 0.8 * P.D + 0.008] : onFront(P, 0.11 * P.W, 0.38, 0.006);
+    if (gold) add(t, cyl(0.035, 0.035, 0.012, 5), L.badge, [x, y, z], 1, [Math.PI / 2, 0, 0], { metal: 0.6, rough: 0.35 });
+    else add(t, box(0.08, 0.045, 0.012), L.badge, [x, y, z], 1, [0, 0, 0], { shadow: false });
+  }
+  if (L.role === 'guard') {
+    add(P.torso, cyl(0.3, 0.3, 0.05, 16), 0x15161a, [0, 0.05, 0], [P.W, 1, 0.8 * P.D]);
+    add(P.torso, box(0.07, 0.05, 0.02), 0xf2c14e, [0, 0.05, 0.3 * 0.8 * P.D + 0.008], 1, [0, 0, 0], { metal: 0.6, rough: 0.35 });
+    for (const sd of [-1, 1]) add(P[sd < 0 ? 'armL' : 'armR'], box(0.12, 0.025, 0.1), 0x15161a, [0, (L.arm ?? 0.068) * 1.2, 0]);
+  }
+}
+
+// ------------------------------------------------------------------ things held in the left hand
+const ARM_HOLD = { phone: [-0.95, -1.0, 0.12], coffee: [-0.5, -1.15, 0.1], cane: [-0.2, -0.15, 0.22], shaker: [-0.4, -1.4, 0.2], icecream: [-0.6, -0.95, 0.15], plant: [-0.55, -1.0, 0.1], balloon: [-0.1, -0.25, 0.35] };
+function handProp(P, L) {
+  const h = P.handL, kind = L.hand, hold = ARM_HOLD[kind];
+  if (hold) { P.holdL = hold; P.armL.rotation.set(hold[0], 0, -hold[2]); P.elbowL.rotation.set(hold[1], 0, 0); }
+  // the prop is built level with the ground for this arm pose
+  P.g.updateMatrixWorld(true);
+  const q = new THREE.Quaternion(); h.getWorldQuaternion(q);
+  const g = group(h); g.quaternion.copy(q.invert());
+  switch (kind) {
+    case 'phone': { const s = group(g, [0, 0.03, 0.04]); s.rotation.x = 1.15; add(s, box(0.07, 0.13, 0.014), 0x22242b); add(s, box(0.058, 0.108, 0.004), 0x8fd8ff, [0, 0, -0.008], 1, [0, 0, 0], { emissive: 0x2a6f8f }); break; }
+    case 'coffee':
+      add(g, cyl(0.046, 0.036, 0.13, 12), 0xf4efe6, [0, 0.02, 0.07]);
+      add(g, cyl(0.047, 0.042, 0.05, 12), 0xa8693a, [0, 0.02, 0.07]);
+      add(g, cyl(0.049, 0.049, 0.022, 12), 0x3a2a22, [0, 0.095, 0.07]);
+      break;
+    case 'shaker':
+      add(g, cyl(0.052, 0.046, 0.19, 12), 0x2a2c33, [0, 0.03, 0.07]);
+      add(g, cyl(0.055, 0.055, 0.045, 12), 0x9a5ae0, [0, 0.145, 0.07]);
+      add(g, cyl(0.053, 0.05, 0.035, 12), 0xffffff, [0, 0.02, 0.07]);
+      break;
+    case 'bottle':
+      add(g, cyl(0.038, 0.038, 0.17, 10), 0x5ec8f2, [0, 0.02, 0.06], 1, [0, 0, 0], { rough: 0.3 });
+      add(g, cyl(0.022, 0.022, 0.04, 8), 0xffffff, [0, 0.125, 0.06]);
+      break;
+    case 'icecream':
+      add(g, cyl(0.05, 0.004, 0.14, 8), 0xd9a35b, [0, 0.02, 0.06]);
+      add(g, ball(0.058, 10, 8), 0xf7a1c4, [0, 0.1, 0.06]);
+      add(g, ball(0.05, 10, 8), 0x9be3c3, [0, 0.16, 0.06]);
+      break;
+    case 'plant':
+      add(g, cyl(0.08, 0.06, 0.1, 10), 0xc9693d, [0, 0.07, 0.07]);
+      add(g, cyl(0.088, 0.088, 0.025, 10), 0xb85c33, [0, 0.12, 0.07]);
+      for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; add(g, ball(0.5, 8, 6), i % 2 ? 0x4caf50 : 0x3a8f43, [Math.sin(a) * 0.05, 0.22 + (i % 3) * 0.02, 0.07 + Math.cos(a) * 0.05], [0.07, 0.16, 0.035], [0.5, a, 0], { order: 'YXZ' }); }
+      break;
+    case 'bag': // paper shopping bag with a baguette and greens
+      add(g, box(0.12, 0.24, 0.2), 0xcda46c, [0, -0.16, 0]);
+      add(g, box(0.125, 0.03, 0.205), 0xb88f58, [0, -0.04, 0]);
+      add(g, caps(0.035, 0.3, 8), 0xd9a35b, [0, 0.02, 0.05], 1, [0.35, 0, 0]);
+      add(g, new THREE.ConeGeometry(0.04, 0.12, 6), 0x5cb85c, [0, 0, -0.05], 1, [-0.3, 0, 0]);
+      break;
+    case 'cane': {
+      const p = new THREE.Vector3(); h.getWorldPosition(p); P.body.worldToLocal(p);
+      const len = p.y;
+      add(g, cyl(0.017, 0.017, len, 8), 0x6b4226, [0, -len / 2, 0.04]);
+      add(g, caps(0.022, 0.08, 6), 0x6b4226, [0, 0, 0.07], 1, [Math.PI / 2, 0, 0]);
+      add(g, cyl(0.022, 0.022, 0.02, 8), 0x2a2c33, [0, -len + 0.01, 0.04]);
+      break;
+    }
+    case 'balloon': { // tied to the hand, floating above the shoulder
+      const p = new THREE.Vector3(); h.getWorldPosition(p); P.body.worldToLocal(p);
+      const top = new THREE.Vector3(p.x - 0.2, p.y + 1.55, p.z - 0.05), dir = top.clone().sub(p), len = dir.length();
+      const s = group(P.body, [p.x, p.y, p.z]); s.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      add(s, cyl(0.005, 0.005, len, 4), 0xf4f4f2, [0, len / 2, 0], 1, [0, 0, 0], { shadow: false });
+      add(P.body, ball(0.2, 14, 11), L.balloon ?? 0x4aa8ff, [top.x, top.y + 0.22, top.z], [1, 1.15, 1], [0, 0, 0], { rough: 0.35 });
+      add(P.body, new THREE.ConeGeometry(0.03, 0.05, 6), L.balloon ?? 0x4aa8ff, [top.x, top.y - 0.005, top.z]);
+      break;
+    }
+  }
+}
+
+// ------------------------------------------------------------------ merge each joint into one mesh per material
+function mergeJoints(g) {
+  g.updateMatrixWorld(true);
+  const owner = new Map();
+  g.traverse(o => {
+    if (!o.isMesh) return;
+    let j = o.parent; while (j && !j.userData.joint) j = j.parent;
+    if (!j) return;
+    if (!owner.has(j)) owner.set(j, []);
+    owner.get(j).push(o);
+  });
+  const P = g.userData.parts, noShadow = new Set([P.head, P.elbowL, P.elbowR]);
+  for (const [j, meshes] of owner) {
+    const inv = new THREE.Matrix4().copy(j.matrixWorld).invert(), buckets = new Map();
+    for (const m of meshes) {
+      const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
+      if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
+      geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+      const shadow = m.castShadow && !noShadow.has(j);
+      const key = m.material.uuid + (shadow ? 's' : '');
+      if (!buckets.has(key)) buckets.set(key, { mat: m.material, shadow, geos: [], mouth: false });
+      const b = buckets.get(key); b.geos.push(geo); if (m === P.mouth) b.mouth = true;
+      m.geometry.dispose(); m.removeFromParent();
+    }
+    for (const b of buckets.values()) {
+      const merged = mergeGeometries(b.geos, false); b.geos.forEach(x => x.dispose());
+      const mesh = new THREE.Mesh(merged, b.mat);
+      mesh.castShadow = b.shadow; mesh.receiveShadow = true; mesh.userData.charGeo = true;
+      j.add(mesh);
+      if (b.mouth) P.mouth = mesh;
+    }
+  }
+  // drop the groups that only held pieces
+  const empty = []; g.traverse(o => { if (o.isGroup && !o.userData.joint && !o.children.length && o !== P.hold && o !== P.side) empty.push(o); });
+  for (const o of empty) o.removeFromParent();
+}
+
+// ------------------------------------------------------------------ animation
+// pose: 'walk' | 'carry' | 'work' | 'cart' | 'basket' | 'wave' | 'point' | 'thumbs' | 'shrug' | 'clap' | 'nod' | 'clean'
+// A bouncy waddle: short quick steps, the body rolls side to side and squashes a little on every step,
+// the arms follow a beat late (a soft spring), the head wobbles.
+const RIGHT_ONLY = new Set(['wave', 'point', 'thumbs', 'nod', 'basket', 'walk']);
+export function animateCharacter(ch, dt, moving, pose, speed = 1) {
+  const P = ch.userData.parts; if (!P) return;
+  const u = ch.userData;
+  u.phase += dt * (moving ? 9 * speed : 1.6);
+  const ph = u.phase, sw = moving ? Math.sin(ph) : 0, step = Math.abs(Math.sin(ph));
+
+  P.legL.rotation.x = sw * 0.6; P.legR.rotation.x = -sw * 0.6;
+  P.kneeL.rotation.x = moving ? 0.1 + 0.8 * Math.max(0, Math.sin(ph + 1.9)) : 0;
+  P.kneeR.rotation.x = moving ? 0.1 + 0.8 * Math.max(0, Math.sin(ph + 1.9 + Math.PI)) : 0;
+  P.hips.position.y = u.hipY + (moving ? step * 0.035 : Math.sin(ph) * 0.003);
+  P.hips.rotation.z = moving ? Math.sin(ph) * 0.07 : 0;
+  P.torso.rotation.y = moving ? Math.sin(ph) * 0.1 : 0;
+  P.torso.rotation.x = pose === 'cart' ? 0.15 : pose === 'carry' ? -0.05 : moving ? 0.06 : 0;
+  const sq = moving ? 1 - (1 - step) * 0.05 : 1 + Math.sin(ph * 1.3) * 0.01; // squash on each footfall, breathing when still
+  P.torso.scale.set(1 + (1 - sq) * 0.5, sq, 1 + (1 - sq) * 0.5);
+
+  // arm targets: [shoulder forward, elbow bend, shoulder out] for left and right
+  const swing = [-sw * 0.75, -0.25 - (moving ? 0.25 : 0), 0.09 + (moving ? 0.05 : 0)];
+  let l = swing, r = [sw * 0.75, swing[1], swing[2]], rez = 0;
+  switch (pose) {
+    case 'carry': l = r = [-1.3, -0.35, 0.02]; break;
+    case 'cart': l = r = [-1.75, -0.2, 0]; break;
+    case 'work': { const w = Math.sin(ph * 5) * 0.2; l = [-0.9 + w, -0.9, 0.15]; r = [-0.9 - w, -0.9, 0.15]; break; }
+    case 'clean': { const w = Math.sin(ph * 6) * 0.35; l = r = [-0.7 + w, -0.5, 0.1]; break; }
+    case 'basket': r = [-0.05, -0.1, 0.28]; break;
+    case 'wave': r = [0, 0, 2.5]; rez = 0.4 + Math.sin(ph * 6) * 0.35; break;
+    case 'point': r = [-1.5, -0.05, 0.05]; break;
+    case 'thumbs': r = [-1.0, -1.2, 0.2]; break;
+    case 'shrug': l = r = [-0.3, -1.3, 0.6]; break;
+    case 'clap': { const c = Math.abs(Math.sin(ph * 8)) * 0.3; l = r = [-1.2, -0.8, -0.35 + c]; break; }
+  }
+  if (u.holdL && RIGHT_ONLY.has(pose)) l = [u.holdL[0] + (moving && pose === 'walk' ? Math.sin(ph) * 0.08 : 0), u.holdL[1], u.holdL[2]];
+  // soft spring toward the targets (snaps on the first frame)
+  const tgt = [...l, ...r, rez];
+  const a = u.arm || (u.arm = tgt.slice());
+  const k = dt > 0 ? 1 - Math.exp(-dt * 12) : 1;
+  for (let i = 0; i < tgt.length; i++) a[i] += (tgt[i] - a[i]) * k;
+  P.armL.rotation.set(a[0], 0, -a[2]); P.elbowL.rotation.set(a[1], 0, 0);
+  P.armR.rotation.set(a[3], 0, a[5]); P.elbowR.rotation.set(a[4], 0, a[6]);
+
+  P.head.rotation.x = pose === 'work' || pose === 'clean' ? 0.25 : pose === 'nod' ? Math.abs(Math.sin(ph * 4)) * 0.35 : pose === 'shrug' ? -0.1 : u.holdL === ARM_HOLD.phone ? 0.3 : 0;
+  P.head.rotation.y = moving ? 0 : Math.sin(ph * 0.35) * 0.25;
+  P.head.rotation.z = moving ? Math.sin(ph) * 0.06 : pose === 'shrug' ? 0.15 : 0;
+}

@@ -116,7 +116,7 @@ export class CameraRig {
   update(dt, input, focus) {
     const m = input.mouse;
     if (this.fps && !this.build && focus.fpsReady) {
-      // first person: look with the (pointer-locked) mouse, eye height 1.62 m, gentle head bob
+      // first person: look with the (pointer-locked) mouse, eye height 1.42 m (the eyes of the round toy body), gentle head bob
       const dx = m.locked ? m.lx : (m.dragging ? m.dx : 0), dy = m.locked ? m.ly : (m.dragging ? m.dy : 0);
       this.yaw -= dx * 0.0024 * this.sens; this.look = Math.max(-1.35, Math.min(1.3, this.look - dy * 0.0022 * this.sens));
       if (!input.typing()) { if (input.down('z')) this.yaw += dt * 1.8; if (input.down('c')) this.yaw -= dt * 1.8; }
@@ -124,7 +124,7 @@ export class CameraRig {
       // knocked down: the view drops to the floor and tilts, then comes back up
       let down = 0;
       if (this.fallT) { const t = performance.now() - this.fallT.t0, d = this.fallT.dur; if (t > d) this.fallT = null; else down = t < 260 ? 1 - (1 - t / 260) ** 3 : t > d - 650 ? 1 - (t - (d - 650)) / 650 : 1; }
-      const eye = (focus.y || 0) + 1.62 - down * 1.35 + (focus.moving ? Math.sin(this.bob) * 0.025 : 0);
+      const eye = (focus.y || 0) + 1.42 - down * 1.15 + (focus.moving ? Math.sin(this.bob) * 0.025 : 0);
       this.camera.fov = 72; this.camera.updateProjectionMatrix();
       this.camera.position.set(focus.x, eye, focus.z);
       const cp = Math.cos(this.look);

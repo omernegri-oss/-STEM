@@ -19,11 +19,13 @@ const GESTURES = { wave: 'wave', pnt: 'point', thum: 'thumbs', shrg: 'shrug', cl
 
 // store uniforms: brand-green polos with a name badge; white coat for the butcher, black polo at the deli
 const ROLE_UNIFORM = {
-  // store uniform like a real supermarket: blue shirt under a green bib apron
-  cashier: { shirt: 0x2456a6, apron: 0x1f7a4d, pants: 0x1a1a1a },
-  stocker: { shirt: 0x2456a6, apron: 0x1f7a4d, pants: 0x2c3e5a },
-  cleaner: { shirt: 0x55595d, pants: 0x3a3a3a },
-  guard:   { shirt: 0x1b2333, pants: 0x14171c, cap: 0x14171c, badge: 0xe9c84a },
+  // store uniform like a real supermarket: blue shirt under a green bib apron. Each role also has its own
+  // silhouette from far away: the cashier's headset, the stocker's cap and work gloves, the cleaner's
+  // bandana and rubber gloves, the guard's cap and belt, the butcher's tall chef's hat, the deli's hairnet.
+  cashier: { shirt: 0x2456a6, apron: 0x1f7a4d, pants: 0x1a1a1a, headset: true },
+  stocker: { shirt: 0x2456a6, apron: 0x1f7a4d, pants: 0x2c3e5a, cap: 0x2456a6, gloves: 0xe8b93a },
+  cleaner: { shirt: 0x55595d, pants: 0x3a3a3a, bandana: 0x2eb0a3, gloves: 0xf2d24a, longSleeves: true },
+  guard:   { shirt: 0x1b2333, pants: 0x14171c, cap: 0x14171c, badge: 0xe9c84a, belt: 0x0d0f12, radio: true, longSleeves: true, width: 1.18 },
   butcher: { shirt: 0xf2f2ef, apron: 0x2b2f33, chef: true, pants: 0x1a1a1a },
   deli:    { shirt: 0x1a1a1a, apron: 0x6b4a2a, hairnet: true, pants: 0x1a1a1a },
 };
@@ -57,10 +59,10 @@ export class Actors {
   makePlayer(id) {
     const inf = this.info.get(id) || { name: '?', color: '#888', role: 'manager' };
     const col = new THREE.Color(inf.color).getHex();
-    const muted = new THREE.Color(col).lerp(new THREE.Color(0x4a4d50), 0.45).getHex(); // player colour, toned down like a real shirt
-    const look = { ...lookFromSeed(id * 7777 + 13), shirt: muted, pants: 0x2c3e5a, cap: null, hat: null, scale: 1, glasses: false, badge: 0xe9e6df, apron: 0x1f7a4d, jacket: null, bag: null };
+    const shirt = new THREE.Color(col).lerp(new THREE.Color(0x4a4d50), 0.12).getHex(); // the player's own colour
+    const look = { ...lookFromSeed(id * 7777 + 13), uniform: true, shirt, pants: 0x2c3e5a, cap: null, hat: null, scale: 1, glasses: false, badge: 0xe9e6df, apron: 0x1f7a4d, jacket: null, bag: null };
     const obj = makeCharacter(look);
-    const tag = makeSprite(inf.name, 0.17, { bg: 'rgba(17,20,24,0.72)', color: '#f4f6f2', size: 40, radius: 8, pad: 12, font: 'Barlow', weight: 600 }); tag.position.y = 2.08; obj.add(tag);
+    const tag = makeSprite(inf.name, 0.17, { bg: 'rgba(17,20,24,0.72)', color: '#f4f6f2', size: 40, radius: 8, pad: 12, font: 'Barlow', weight: 600 }); tag.position.y = 1.98; obj.add(tag);
     const emote = { visible: false, userData: { text: '' } }; // gestures are animations, not icons
     // ring marker under players
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.42, 24), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.7 })); ring.userData.owned = ring.userData.ownGeo = true;
@@ -94,15 +96,17 @@ export class Actors {
   makeStaff(role, seed) {
     const u = ROLE_UNIFORM[role] || {};
     const brand = BRANDS.find(b => b.id === this.brandId);
-    const look = { ...lookFromSeed(seed), shirt: u.shirt, apron: (role === 'cashier' || role === 'stocker') && brand ? brand.apron : u.apron, chef: u.chef, hairnet: u.hairnet, cap: u.cap || null, hat: null, badge: u.badge || 0xe9e6df, longSleeves: role === 'guard' ? true : undefined, pants: u.pants ?? 0x1a1a1a, jacket: null, bag: null, scale: 1 };
+    const seeded = lookFromSeed(seed);
+    const look = { ...seeded, uniform: true, ...u, apron: (role === 'cashier' || role === 'stocker') && brand ? brand.apron : u.apron, cap: u.cap || null, hat: null, badge: u.badge || 0xe9e6df, longSleeves: u.longSleeves ?? seeded.longSleeves, pants: u.pants ?? 0x1a1a1a, jacket: null, bag: null, scale: 1, width: u.width ? Math.max(u.width, seeded.width) : seeded.width };
     const obj = makeCharacter(look);
     const tag = { visible: false }, bubble = { visible: false, position: { y: 0 } };
     const carry = new THREE.Group(); obj.userData.parts.hold.add(carry);
     const stars = null;
     let mop = null;
     if (role === 'cleaner') {
-      mop = new THREE.Group(); C(mop, 0.015, 0.015, 1.3, 0x92400e, 0, 0.65, 0); B(mop, 0.3, 0.06, 0.12, 0x7dd3fc, 0, 0.03, 0);
-      mop.position.set(0.3, 0, 0.35); mop.rotation.x = 0.3; obj.add(mop);
+      // the mop is held in the right hand: the handle runs from just above the mitt down to the floor ahead
+      mop = new THREE.Group(); C(mop, 0.016, 0.016, 1.3, 0x92400e, 0, -0.4, 0); B(mop, 0.3, 0.06, 0.12, 0x7dd3fc, 0, -1.03, 0);
+      mop.position.set(0, obj.userData.handY ?? -0.2, 0); mop.rotation.x = -1.36; obj.userData.parts.elbowR.add(mop);
     }
     this.root.add(obj);
     return { obj, tag, bubble, carry, stars, carryPid: '', mop, x: 0, z: 0, rot: 0, tx: 0, tz: 0, trot: 0, moving: false, first: true, floor: 0, kind: 'staff' };
@@ -140,12 +144,12 @@ export class Actors {
       e.flags = flags;
       // a shoplifter heading for the door gets a red marker so the team can spot them
       const thief = !!(flags & 32);
-      if (thief && !e.thiefTag) { e.thiefTag = makeSprite('SHOPLIFTER', 0.16, { bg: '#b91c1c', color: '#ffffff', size: 40, radius: 6, pad: 12, font: 'Barlow Condensed', weight: 700, depthTest: false }); e.thiefTag.position.y = 2.15; e.obj.add(e.thiefTag); }
+      if (thief && !e.thiefTag) { e.thiefTag = makeSprite('SHOPLIFTER', 0.16, { bg: '#b91c1c', color: '#ffffff', size: 40, radius: 6, pad: 12, font: 'Barlow Condensed', weight: 700, depthTest: false }); e.thiefTag.position.y = 2.0; e.obj.add(e.thiefTag); }
       if (e.thiefTag) e.thiefTag.visible = thief;
       e.upset = !!thought; // annoyed shoppers shake their head
       // VIP sunglasses look: purple glow ring
       const wantCart = !!(flags & 1);
-      if (wantCart && !e.cart) { e.cart = makeCart(); e.cart.position.set(0, 0, 0.75); e.obj.add(e.cart); e.basket.visible = false; e.items.parent && e.items.parent.remove(e.items); e.cart.add(e.items); e.items.position.copy(e.cart.userData.itemsAt); }
+      if (wantCart && !e.cart) { e.cart = makeCart(); e.cart.position.set(0, 0, 0.78); e.obj.add(e.cart); e.basket.visible = false; e.items.parent && e.items.parent.remove(e.items); e.cart.add(e.items); e.items.position.copy(e.cart.userData.itemsAt); }
       const key = basket.join(',');
       if (key !== e.itemsKey) {
         e.itemsKey = key; e.items.clear();
@@ -207,16 +211,17 @@ export class Actors {
     e.carryKey = key;
     e.carry.clear();
     if (cart) { // pushing a shopping cart with the boxes inside
-      const c = makeCart(); c.position.set(0, 0, 0.85); e.carry.add(c);
-      carry.forEach((pid, i) => { const b = carryModel(pid); b.scale.setScalar(0.8); b.position.set((i % 2 ? 0.11 : -0.11) * (carry.length > 1 ? 1 : 0), 0.53 + Math.floor(i / 2) * 0.3, 0.85 + (i % 2 ? -0.12 : 0.14)); e.carry.add(b); });
+      const c = makeCart(); c.position.set(0, 0, 0.78); e.carry.add(c);
+      carry.forEach((pid, i) => { const b = carryModel(pid); b.scale.setScalar(0.8); b.position.set((i % 2 ? 0.11 : -0.11) * (carry.length > 1 ? 1 : 0), 0.53 + Math.floor(i / 2) * 0.3, 0.78 + (i % 2 ? -0.12 : 0.14)); e.carry.add(b); });
       return;
     }
     if (!carry.length) return;
     if (carry.length === 1) {
-      const b = carryModel(carry[0]); b.position.set(0, carry[0].startsWith('f:') ? 0.62 : carry[0].includes(':') ? 1.0 : 0.82, carry[0].startsWith('f:') ? 0.55 : 0.44); e.carry.add(b);
+      // held in both hands in front of the body (the hands reach the sides of the box)
+      const b = carryModel(carry[0]); b.position.set(0, carry[0].startsWith('f:') ? 0.6 : carry[0].includes(':') ? 0.94 : 0.82, carry[0].startsWith('f:') ? 0.62 : carry[0].includes(':') ? 0.36 : 0.4); e.carry.add(b);
     } else {
-      const ht = makeHandTruck(); ht.position.set(0, 0, 0.75); e.carry.add(ht);
-      carry.forEach((pid, i) => { const b = carryModel(pid); b.position.set(0, 0.06 + i * 0.37, 0.88); b.scale.setScalar(0.95); e.carry.add(b); });
+      const ht = makeHandTruck(); ht.position.set(0, 0, 0.5); e.carry.add(ht);
+      carry.forEach((pid, i) => { const b = carryModel(pid); b.position.set(0, 0.06 + i * 0.37, 0.63); b.scale.setScalar(0.95); e.carry.add(b); });
     }
   }
 
@@ -236,9 +241,10 @@ export class Actors {
     (this.falls ||= new Map()).set(`${who}:${id}`, { t0: performance.now(), dur: Math.max(900, ms || 2200), axis: new THREE.Vector3(dz / n, 0, -dx / n) });
   }
   fallPose(e) {
-    const f = this.falls && e.fk && this.falls.get(e.fk); if (!f) return false;
+    const f = this.falls && e.fk && this.falls.get(e.fk);
+    if (!f) { if (e.obj.userData.rag) e.obj.userData.rag = null; return false; }
     const t = performance.now() - f.t0;
-    if (t > f.dur) { this.falls.delete(e.fk); return false; }
+    if (t > f.dur) { this.falls.delete(e.fk); e.obj.userData.rag = null; return false; }
     const down = 260, up = 650;
     const k = t < down ? 1 - (1 - t / down) ** 3 : t > f.dur - up ? 1 - (t - (f.dur - up)) / up : 1;
     // a little bounce when hitting the floor
@@ -246,12 +252,13 @@ export class Actors {
     FALL_Q.setFromAxisAngle(f.axis, k * Math.PI * 0.48 - bounce);
     YAW_Q.setFromAxisAngle(UP, e.rot);
     e.obj.quaternion.copy(FALL_Q).multiply(YAW_Q);
-    e.obj.position.y += k * 0.08;
+    e.obj.position.y += k * 0.2; // the round body lies on its back
+    e.obj.userData.rag = { k, t: t / 1000 }; // limbs go floppy like a rag doll (animateCharacter)
     return true;
   }
   // the baton sits in the right hand, pointing forward
   setBaton(e, on) {
-    if (on && !e.batonObj) { e.batonObj = makeBaton(); e.batonObj.position.set(0, -0.28, 0.03); e.obj.userData.parts.elbowR.add(e.batonObj); }
+    if (on && !e.batonObj) { e.batonObj = makeBaton(); e.batonObj.position.set(0, e.obj.userData.handY ?? -0.2, 0.03); e.obj.userData.parts.elbowR.add(e.batonObj); }
     if (e.batonObj) e.batonObj.visible = on;
     e.baton = on;
   }
@@ -262,7 +269,7 @@ export class Actors {
       else { e.x += (e.tx - e.x) * k; e.z += (e.tz - e.z) * k; e.rot = lerpAngle(e.rot, e.trot, k); }
       this.place(e);
       const carrying = e.carryList && e.carryList.length;
-      const pose = e.station ? 'work' : e.cartOn ? 'cart' : carrying ? 'carry' : (e.gesture && !e.moving) ? GESTURES[e.gesture] || 'walk' : 'walk';
+      const pose = e.station ? 'work' : e.cartOn ? 'cart' : carrying > 1 ? 'truck' : carrying ? 'carry' : (e.gesture && !e.moving) ? GESTURES[e.gesture] || 'walk' : 'walk';
       animateCharacter(e.obj, dt, e.moving, pose, 1.1);
       if (e.swingT > 0) { e.swingT -= dt; const P = e.obj.userData.parts; P.armR.rotation.x = -1.6 - Math.sin((0.3 - e.swingT) / 0.3 * Math.PI) * 0.6; P.armR.rotation.z = 0.2; }
       else if (e.baton && !carrying) { const P = e.obj.userData.parts; P.armR.rotation.x = -0.45; P.elbowR.rotation.x = -0.7; } // baton held ready
@@ -284,9 +291,9 @@ export class Actors {
     for (const e of this.staff.values()) {
       e.x += (e.tx - e.x) * k; e.z += (e.tz - e.z) * k; e.rot = lerpAngle(e.rot, e.trot, k);
       this.place(e);
-      const pose = e.carryPid ? 'carry' : (e.state === 'working' && !e.moving) || ['stocking', 'clearing', 'cutting', 'taking'].includes(e.state) ? 'work' : e.state === 'cleaning' ? 'clean' : 'walk';
+      const pose = e.carryPid ? 'carry' : (e.state === 'working' && !e.moving) || ['stocking', 'clearing', 'cutting', 'taking'].includes(e.state) ? 'work' : e.state === 'cleaning' ? 'clean' : e.mop ? 'mop' : 'walk';
       animateCharacter(e.obj, dt, e.moving, pose, 1);
-      if (e.mop) e.mop.rotation.z = e.state === 'cleaning' ? Math.sin(performance.now() / 90) * 0.4 : 0;
+      if (e.mop) e.mop.rotation.z = e.state === 'cleaning' ? Math.sin(performance.now() / 90) * 0.25 : 0;
     }
     for (const e of this.pigeons.values()) {
       e.t += dt;

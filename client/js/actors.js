@@ -16,6 +16,13 @@ export function carryModel(code) {
   }
   return makeBox(code, PRODUCT_MAP[code]?.color ?? 0xffffff);
 }
+// players and staff look working age: no grandparents or kids (the seed is stepped until it gives an adult;
+// still deterministic, so everyone sees the same face)
+const NOT_WORKING_AGE = new Set(['grandma', 'grandpa', 'kid']);
+function workingLook(seed) {
+  for (let i = 0; i < 50; i++) { const l = lookFromSeed(seed + i * 7919); if (!NOT_WORKING_AGE.has(l.kind) && !l.elder && !l.kid) return l; }
+  return lookFromSeed(seed);
+}
 const GESTURES = { wave: 'wave', pnt: 'point', thum: 'thumbs', shrg: 'shrug', clap: 'clap', nod: 'nod' };
 
 // store uniforms: brand-green polos with a name badge; white coat for the butcher, black polo at the deli
@@ -61,7 +68,7 @@ export class Actors {
     const inf = this.info.get(id) || { name: '?', color: '#888', role: 'manager' };
     const col = new THREE.Color(inf.color).getHex();
     const shirt = col; // the player's own colour, bright like the toy style
-    const look = { ...lookFromSeed(id * 7777 + 13), shirt, pants: 0x2c3e5a, cap: null, hat: null, scale: 1, glasses: false, badge: 0xe9e6df, apron: 0x1f7a4d, jacket: null, bag: null };
+    const look = { ...workingLook(id * 7777 + 13), shirt, pants: 0x2c3e5a, cap: null, hat: null, scale: 1, glasses: false, badge: 0xe9e6df, apron: 0x1f7a4d, jacket: null, bag: null };
     const obj = makeCharacter(look);
     const tag = makeSprite(inf.name, 0.17, { bg: 'rgba(17,20,24,0.72)', color: '#f4f6f2', size: 40, radius: 8, pad: 12, font: 'Barlow', weight: 600 }); tag.position.y = 1.86; obj.add(tag);
     const emote = { visible: false, userData: { text: '' } }; // gestures are animations, not icons
@@ -97,7 +104,7 @@ export class Actors {
   makeStaff(role, seed) {
     const u = ROLE_UNIFORM[role] || {};
     const brand = BRANDS.find(b => b.id === this.brandId);
-    const seeded = lookFromSeed(seed);
+    const seeded = workingLook(seed);
     const look = { ...seeded, ...u, role, apron: (role === 'cashier' || role === 'stocker') && brand ? brand.apron : u.apron, cap: u.cap || null, hat: null, badge: u.badge || 0xe9e6df, longSleeves: u.longSleeves ?? seeded.longSleeves, pants: u.pants ?? 0x1a1a1a, jacket: null, bag: null, scale: 1, width: u.width ? Math.max(u.width, seeded.width) : seeded.width };
     const obj = makeCharacter(look);
     const tag = { visible: false }, bubble = { visible: false, position: { y: 0 } };

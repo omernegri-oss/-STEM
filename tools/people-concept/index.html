@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="he">
+<head>
+<meta charset="utf-8">
+<title>Toy people: concept lineup</title>
+<style>
+  @font-face { font-family: Heebo; src: url(/client/fonts/Heebo-hebrew-800.woff2) format('woff2'); font-weight: 800; }
+  @font-face { font-family: Heebo; src: url(/client/fonts/Heebo-hebrew-500.woff2) format('woff2'); font-weight: 500; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #f3eadf; }
+  canvas { display: block; }
+  #labels { position: absolute; inset: 0; pointer-events: none; font-family: Heebo, sans-serif; }
+  .lb { position: absolute; transform: translate(-50%, 0); background: #2b2f3a; color: #fff; padding: 2px 11px 4px; border-radius: 999px;
+        font-size: 15px; font-weight: 800; white-space: nowrap; direction: rtl; box-shadow: 0 2px 0 rgba(0,0,0,0.15); }
+  .title { position: absolute; top: 16px; right: 26px; direction: rtl; color: #2b2f3a; }
+  .title b { display: block; font: 800 30px Heebo, sans-serif; }
+  .title span { font: 500 15px Heebo, sans-serif; opacity: 0.75; }
+</style>
+<script type="importmap">{ "imports": { "three": "/vendor/three.module.js", "three/addons/": "/addons/" } }</script>
+</head>
+<body>
+<div id="labels"></div>
+<script type="module" src="./scene.js"></script>
+</body>
+</html>

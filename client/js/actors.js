@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { PRODUCT_MAP, ROLES, PLAYER_ROLES, BRANDS } from '/shared/data.js';
 import { heightAt } from '/shared/grid.js';
-import { disposeOwned, makeCharacter, animateCharacter, lookFromSeed, makeSprite, setSpriteText, makeBasket, makeCart, makeBox, makeFBox, makeHandTruck, makePigeon, UNIT_GEOS, mat, B, C, productMaterial, S as Sph, makeBaton } from './models.js';
+import { makeCharacter, animateCharacter, lookFromSeed } from './people.js';
+import { disposeOwned, makeSprite, setSpriteText, makeBasket, makeCart, makeBox, makeFBox, makeHandTruck, makePigeon, UNIT_GEOS, mat, B, C, productMaterial, S as Sph, makeBaton } from './models.js';
 
 // visual for one carried item code: 'milk' | 'f:shelf' | 'raw:ribeye' | 'pack:ribeye'
 export function carryModel(code) {
@@ -20,12 +21,12 @@ const GESTURES = { wave: 'wave', pnt: 'point', thum: 'thumbs', shrg: 'shrug', cl
 // store uniforms: brand-green polos with a name badge; white coat for the butcher, black polo at the deli
 const ROLE_UNIFORM = {
   // store uniform like a real supermarket: blue shirt under a green bib apron. Each role also has its own
-  // silhouette from far away: the cashier's headset, the stocker's cap and work gloves, the cleaner's
-  // bandana and rubber gloves, the guard's cap and belt, the butcher's tall chef's hat, the deli's hairnet.
-  cashier: { shirt: 0x2456a6, apron: 0x1f7a4d, pants: 0x1a1a1a, headset: true },
-  stocker: { shirt: 0x2456a6, apron: 0x1f7a4d, pants: 0x2c3e5a, cap: 0x2456a6, gloves: 0xe8b93a },
-  cleaner: { shirt: 0x55595d, pants: 0x3a3a3a, bandana: 0x2eb0a3, gloves: 0xf2d24a, longSleeves: true },
-  guard:   { shirt: 0x1b2333, pants: 0x14171c, cap: 0x14171c, badge: 0xe9c84a, belt: 0x0d0f12, radio: true, longSleeves: true, width: 1.18 },
+  // details from people.js (look.role): the stocker's cap and work gloves, the cleaner's bandana and rubber
+  // gloves, the guard's peaked cap, belt and epaulettes, the butcher's chef's hat and mustache, the deli's hairnet.
+  cashier: { shirt: 0x2456a6, apron: 0x1f7a4d, pants: 0x1a1a1a },
+  stocker: { shirt: 0x2456a6, apron: 0x1f7a4d, pants: 0x2c3e5a },
+  cleaner: { shirt: 0x55595d, pants: 0x3a3a3a, longSleeves: true },
+  guard:   { shirt: 0x1b2333, pants: 0x14171c, cap: 0x14171c, badge: 0xe9c84a, longSleeves: true, width: 1.18 },
   butcher: { shirt: 0xf2f2ef, apron: 0x2b2f33, chef: true, pants: 0x1a1a1a },
   deli:    { shirt: 0x1a1a1a, apron: 0x6b4a2a, hairnet: true, pants: 0x1a1a1a },
 };
@@ -59,10 +60,10 @@ export class Actors {
   makePlayer(id) {
     const inf = this.info.get(id) || { name: '?', color: '#888', role: 'manager' };
     const col = new THREE.Color(inf.color).getHex();
-    const shirt = new THREE.Color(col).lerp(new THREE.Color(0x4a4d50), 0.12).getHex(); // the player's own colour
-    const look = { ...lookFromSeed(id * 7777 + 13), uniform: true, shirt, pants: 0x2c3e5a, cap: null, hat: null, scale: 1, glasses: false, badge: 0xe9e6df, apron: 0x1f7a4d, jacket: null, bag: null };
+    const shirt = col; // the player's own colour, bright like the toy style
+    const look = { ...lookFromSeed(id * 7777 + 13), shirt, pants: 0x2c3e5a, cap: null, hat: null, scale: 1, glasses: false, badge: 0xe9e6df, apron: 0x1f7a4d, jacket: null, bag: null };
     const obj = makeCharacter(look);
-    const tag = makeSprite(inf.name, 0.17, { bg: 'rgba(17,20,24,0.72)', color: '#f4f6f2', size: 40, radius: 8, pad: 12, font: 'Barlow', weight: 600 }); tag.position.y = 1.98; obj.add(tag);
+    const tag = makeSprite(inf.name, 0.17, { bg: 'rgba(17,20,24,0.72)', color: '#f4f6f2', size: 40, radius: 8, pad: 12, font: 'Barlow', weight: 600 }); tag.position.y = 1.86; obj.add(tag);
     const emote = { visible: false, userData: { text: '' } }; // gestures are animations, not icons
     // ring marker under players
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.42, 24), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.7 })); ring.userData.owned = ring.userData.ownGeo = true;
@@ -90,14 +91,14 @@ export class Actors {
   setBrand(id) {
     if (id === this.brandId) return;
     this.brandId = id;
-    for (const e of this.staff.values()) this.root.remove(e.obj);
+    for (const e of this.staff.values()) { this.root.remove(e.obj); disposeOwned(e.obj); }
     this.staff.clear(); // rebuilt with the new apron colour on the next snapshot
   }
   makeStaff(role, seed) {
     const u = ROLE_UNIFORM[role] || {};
     const brand = BRANDS.find(b => b.id === this.brandId);
     const seeded = lookFromSeed(seed);
-    const look = { ...seeded, uniform: true, ...u, apron: (role === 'cashier' || role === 'stocker') && brand ? brand.apron : u.apron, cap: u.cap || null, hat: null, badge: u.badge || 0xe9e6df, longSleeves: u.longSleeves ?? seeded.longSleeves, pants: u.pants ?? 0x1a1a1a, jacket: null, bag: null, scale: 1, width: u.width ? Math.max(u.width, seeded.width) : seeded.width };
+    const look = { ...seeded, ...u, role, apron: (role === 'cashier' || role === 'stocker') && brand ? brand.apron : u.apron, cap: u.cap || null, hat: null, badge: u.badge || 0xe9e6df, longSleeves: u.longSleeves ?? seeded.longSleeves, pants: u.pants ?? 0x1a1a1a, jacket: null, bag: null, scale: 1, width: u.width ? Math.max(u.width, seeded.width) : seeded.width };
     const obj = makeCharacter(look);
     const tag = { visible: false }, bubble = { visible: false, position: { y: 0 } };
     const carry = new THREE.Group(); obj.userData.parts.hold.add(carry);
@@ -106,7 +107,7 @@ export class Actors {
     if (role === 'cleaner') {
       // the mop is held in the right hand: the handle runs from just above the mitt down to the floor ahead
       mop = new THREE.Group(); C(mop, 0.016, 0.016, 1.3, 0x92400e, 0, -0.4, 0); B(mop, 0.3, 0.06, 0.12, 0x7dd3fc, 0, -1.03, 0);
-      mop.position.set(0, obj.userData.handY ?? -0.2, 0); mop.rotation.x = -1.36; obj.userData.parts.elbowR.add(mop);
+      mop.position.set(0, obj.userData.handY ?? -0.2, 0); obj.userData.parts.elbowR.add(mop);
     }
     this.root.add(obj);
     return { obj, tag, bubble, carry, stars, carryPid: '', mop, x: 0, z: 0, rot: 0, tx: 0, tz: 0, trot: 0, moving: false, first: true, floor: 0, kind: 'staff' };
@@ -144,7 +145,7 @@ export class Actors {
       e.flags = flags;
       // a shoplifter heading for the door gets a red marker so the team can spot them
       const thief = !!(flags & 32);
-      if (thief && !e.thiefTag) { e.thiefTag = makeSprite('SHOPLIFTER', 0.16, { bg: '#b91c1c', color: '#ffffff', size: 40, radius: 6, pad: 12, font: 'Barlow Condensed', weight: 700, depthTest: false }); e.thiefTag.position.y = 2.0; e.obj.add(e.thiefTag); }
+      if (thief && !e.thiefTag) { e.thiefTag = makeSprite('SHOPLIFTER', 0.16, { bg: '#b91c1c', color: '#ffffff', size: 40, radius: 6, pad: 12, font: 'Barlow Condensed', weight: 700, depthTest: false }); e.thiefTag.position.y = 1.94; e.obj.add(e.thiefTag); }
       if (e.thiefTag) e.thiefTag.visible = thief;
       e.upset = !!thought; // annoyed shoppers shake their head
       // VIP sunglasses look: purple glow ring
@@ -293,7 +294,11 @@ export class Actors {
       this.place(e);
       const pose = e.carryPid ? 'carry' : (e.state === 'working' && !e.moving) || ['stocking', 'clearing', 'cutting', 'taking'].includes(e.state) ? 'work' : e.state === 'cleaning' ? 'clean' : e.mop ? 'mop' : 'walk';
       animateCharacter(e.obj, dt, e.moving, pose, 1);
-      if (e.mop) e.mop.rotation.z = e.state === 'cleaning' ? Math.sin(performance.now() / 90) * 0.25 : 0;
+      if (e.mop) { // the handle keeps leaning forward to the floor whatever the arm does
+        const P = e.obj.userData.parts;
+        e.mop.rotation.x = -0.62 - P.armR.rotation.x - P.elbowR.rotation.x - P.torso.rotation.x;
+        e.mop.rotation.z = e.state === 'cleaning' ? Math.sin(performance.now() / 90) * 0.25 : 0;
+      }
     }
     for (const e of this.pigeons.values()) {
       e.t += dt;

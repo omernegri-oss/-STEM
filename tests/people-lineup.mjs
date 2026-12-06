@@ -25,7 +25,7 @@ await page.goto(`http://localhost:${PORT}/`); await waitFor(() => window.__dbg);
 await E(async () => {
   const THREE = await import('three');
   const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js');
-  const M = await import('./js/models.js'), A = await import('./js/actors.js');
+  const M = await import('./js/people.js'), A = await import('./js/actors.js');
   const cv = document.createElement('canvas'); cv.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:99999;background:#d8d4cc';
   document.body.appendChild(cv);
   const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true });
@@ -67,7 +67,7 @@ const setup = await E((ROLES) => {
   const { actors, M } = window.__studio;
   // one seed per customer type (the types come from lookFromSeed; older builds have none, then 12 seeds)
   const seeds = [], seen = new Set();
-  for (let s = 1; s < 5000 && seeds.length < 14; s++) { const l = M.lookFromSeed(s); const t = l.type || ('seed' + s); if (!seen.has(t)) { seen.add(t); seeds.push([s, t]); } if (!l.type && seeds.length >= 12) break; }
+  for (let s = 1; s < 5000 && seeds.length < 14; s++) { const l = M.lookFromSeed(s); const t = l.kind || ('seed' + s); if (!seen.has(t)) { seen.add(t); seeds.push([s, t]); } if (!l.kind && seeds.length >= 12) break; }
   const players = [[1, '#e11d48'], [2, '#2563eb'], [3, '#f59e0b'], [4, '#16a34a']];
   actors.info = new Map(players.map(([id, color]) => [id, { id, name: 'Player ' + id, color, role: 'manager' }]));
   window.__lineSeeds = seeds;
@@ -118,6 +118,7 @@ await snap({ rot: Math.PI / 2 }); await page.screenshot({ path: `${OUT}/${TAG}-l
 // close-up of the customers, from the front
 await E(() => { const { renderer, scene, camera } = window.__studio; camera.position.set(0, 1.5, 9); camera.fov = 40; camera.updateProjectionMatrix(); camera.lookAt(0, 0.9, 1.2); renderer.render(scene, camera); });
 await page.screenshot({ path: `${OUT}/${TAG}-lineup-closeup.png` });
+await snap({ rot: 0 });
 // close-up of the staff roles and the players, from the front
 await E(() => { const { renderer, scene, camera } = window.__studio; camera.position.set(1, 1.4, 4.4); camera.fov = 45; camera.updateProjectionMatrix(); camera.lookAt(1, 0.85, -1.4); renderer.render(scene, camera); });
 await page.screenshot({ path: `${OUT}/${TAG}-staff-closeup.png` });
@@ -161,10 +162,10 @@ if (!process.env.NO_STORE) {
   await waitFor(() => (window.__dbg.net.room.game.customers || []).length >= 4, 120000).catch(() => console.log('few customers came'));
   // a crowd inside the store, animated by their own loop (customers of every type, the staff roles, carts)
   await E(async () => {
-    const M = await import('./js/models.js'), A = await import('./js/actors.js');
+    const M = await import('./js/people.js'), A = await import('./js/actors.js');
     const scene = window.__dbg.S.scene, W = window.__G.world.w, D = window.__G.world.d;
     const crowd = [], seen = new Set();
-    for (let s = 1; s < 4000 && crowd.length < 12; s++) { const l = M.lookFromSeed(s); if (!seen.has(l.type)) { seen.add(l.type); crowd.push(M.makeCharacter(l)); } }
+    for (let s = 1; s < 4000 && crowd.length < 12; s++) { const l = M.lookFromSeed(s); if (!seen.has(l.kind)) { seen.add(l.kind); crowd.push(M.makeCharacter(l)); } }
     const staff = new A.Actors(scene); staff.setDims(W, 1, 0);
     staff.applySnapshot({ P: [], C: [], S: ['cashier', 'stocker', 'cleaner', 'guard', 'butcher', 'deli'].map((role, i) => [500 + i, 2 + i * 1.3, D - 3.2, 0.4, i % 2, role, i === 1 ? 'milk' : '', 40 + i, '', i === 2 ? 'cleaning' : 'idle', 0, 0]), G: [], WK: [] }, 999, null);
     crowd.forEach((c, i) => { c.position.set(1.6 + (i % 6) * 1.5, 0, 2.2 + Math.floor(i / 6) * 1.8); c.rotation.y = 0.5 + i * 0.7; scene.add(c); });

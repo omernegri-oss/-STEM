@@ -228,6 +228,7 @@ export function makeCharacter(look) {
 
   g.userData.parts = P;
   g.userData.hipY = 0.3;
+  g.userData.handY = -0.175; // the mitten, on the forearm (elbow) joint: the game hangs the baton and the mop there
   g.userData.phase = rng((L.skin ^ L.shirt) >>> 0)() * 6;
   animateCharacter(g, 0, false, 'walk');
   // the thing in the left hand; some keep the arm in a fixed pose (phone, coffee, cane...)
@@ -589,7 +590,8 @@ function mergeJoints(g) {
 }
 
 // ------------------------------------------------------------------ animation
-// pose: 'walk' | 'carry' | 'work' | 'cart' | 'basket' | 'wave' | 'point' | 'thumbs' | 'shrug' | 'clap' | 'nod' | 'clean'
+// pose: 'walk' | 'carry' | 'truck' | 'work' | 'cart' | 'basket' | 'wave' | 'point' | 'thumbs' | 'shrug' | 'clap' | 'nod' | 'clean' | 'mop'
+// userData.rag = { k, t } (set by the game while someone is knocked down) makes the limbs go floppy.
 // A bouncy waddle: short quick steps, the body rolls side to side and squashes a little on every step,
 // the arms follow a beat late (a soft spring), the head wobbles.
 const RIGHT_ONLY = new Set(['wave', 'point', 'thumbs', 'nod', 'basket', 'walk']);
@@ -614,6 +616,8 @@ export function animateCharacter(ch, dt, moving, pose, speed = 1) {
   let l = swing, r = [sw * 0.75, swing[1], swing[2]], rez = 0;
   switch (pose) {
     case 'carry': l = r = [-1.3, -0.35, 0.02]; break;
+    case 'truck': l = r = [-1.05, -0.5, 0.06]; break; // both hands on the hand truck's handle
+    case 'mop': l = [-0.75, -0.55, 0.05]; r = [-0.6, -0.45, 0.08]; break; // holding the mop, not mopping
     case 'cart': l = r = [-1.75, -0.2, 0]; break;
     case 'work': { const w = Math.sin(ph * 5) * 0.2; l = [-0.9 + w, -0.9, 0.15]; r = [-0.9 - w, -0.9, 0.15]; break; }
     case 'clean': { const w = Math.sin(ph * 6) * 0.35; l = r = [-0.7 + w, -0.5, 0.1]; break; }
@@ -625,10 +629,18 @@ export function animateCharacter(ch, dt, moving, pose, speed = 1) {
     case 'clap': { const c = Math.abs(Math.sin(ph * 8)) * 0.3; l = r = [-1.2, -0.8, -0.35 + c]; break; }
   }
   if (u.holdL && RIGHT_ONLY.has(pose)) l = [u.holdL[0] + (moving && pose === 'walk' ? Math.sin(ph) * 0.08 : 0), u.holdL[1], u.holdL[2]];
-  // soft spring toward the targets (snaps on the first frame)
+  // knocked down: arms flung out and flopping, legs loose
+  const rag = u.rag, rk = rag ? Math.min(1, Math.max(0, rag.k)) : 0;
+  if (rk > 0) {
+    const flop = Math.sin(rag.t * 11) * 0.35 * Math.exp(-rag.t * 2.5);
+    l = [-0.5 * rk + flop, -0.5 * rk, 1.15 * rk + flop]; r = [-0.4 * rk - flop, -0.6 * rk, 1.05 * rk - flop]; rez = 0;
+    P.legL.rotation.set(-0.35 * rk, 0, -0.22 * rk); P.legR.rotation.set(-0.15 * rk, 0, 0.26 * rk);
+    P.kneeL.rotation.x = 0.35 * rk; P.kneeR.rotation.x = 0.55 * rk;
+  }
+  // soft spring toward the targets (snaps on the first frame); floppier while knocked down
   const tgt = [...l, ...r, rez];
   const a = u.arm || (u.arm = tgt.slice());
-  const k = dt > 0 ? 1 - Math.exp(-dt * 12) : 1;
+  const k = dt > 0 ? 1 - Math.exp(-dt * (rk > 0 ? 7 : 12)) : 1;
   for (let i = 0; i < tgt.length; i++) a[i] += (tgt[i] - a[i]) * k;
   P.armL.rotation.set(a[0], 0, -a[2]); P.elbowL.rotation.set(a[1], 0, 0);
   P.armR.rotation.set(a[3], 0, a[5]); P.elbowR.rotation.set(a[4], 0, a[6]);
@@ -636,4 +648,5 @@ export function animateCharacter(ch, dt, moving, pose, speed = 1) {
   P.head.rotation.x = pose === 'work' || pose === 'clean' ? 0.25 : pose === 'nod' ? Math.abs(Math.sin(ph * 4)) * 0.35 : pose === 'shrug' ? -0.1 : u.holdL === ARM_HOLD.phone ? 0.3 : 0;
   P.head.rotation.y = moving ? 0 : Math.sin(ph * 0.35) * 0.25;
   P.head.rotation.z = moving ? Math.sin(ph) * 0.06 : pose === 'shrug' ? 0.15 : 0;
+  if (rk > 0) { P.head.rotation.x = -0.35 * rk; P.head.rotation.y = 0; P.head.rotation.z = 0.2 * rk; }
 }

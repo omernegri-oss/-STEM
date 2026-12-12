@@ -4,13 +4,14 @@ import { PRODUCT_MAP, ROLES, PLAYER_ROLES, BRANDS } from '/shared/data.js';
 import { heightAt } from '/shared/grid.js';
 import { makeCharacter, animateCharacter, lookFromSeed } from './people.js';
 import { disposeOwned, makeSprite, setSpriteText, makeBasket, makeCart, makeBox, makeFBox, makeHandTruck, makePigeon, UNIT_GEOS, mat, B, C, productMaterial, S as Sph, makeBaton } from './models.js';
+import { unitGeo } from './products3d.js';
 
 // visual for one carried item code: 'milk' | 'f:shelf' | 'raw:ribeye' | 'pack:ribeye'
 export function carryModel(code) {
   if (code.startsWith('f:')) return makeFBox(code.slice(2));
   if (code.startsWith('raw:') || code.startsWith('pack:')) {
     const [kind, pid] = code.split(':'); const p = PRODUCT_MAP[pid]; const g = new THREE.Group();
-    if (kind === 'raw') { B(g, 0.32, 0.03, 0.24, 0xe5e7eb, 0, 0.0, 0); const m = new THREE.Mesh(UNIT_GEOS[p?.shape] || UNIT_GEOS.slab, mat(p?.color ?? 0xb91c1c)); m.scale.setScalar(1.3); m.position.y = 0.02; g.add(m); }
+    if (kind === 'raw') { B(g, 0.32, 0.03, 0.24, 0xe5e7eb, 0, 0.0, 0); const m = new THREE.Mesh(p ? unitGeo(p) : UNIT_GEOS.slab, p ? productMaterial(p) : mat(0xb91c1c)); m.scale.setScalar(1.3); m.position.y = 0.02; g.add(m); }
     else { B(g, 0.26, 0.1, 0.2, 0xfef3c7, 0, 0.05, 0); B(g, 0.27, 0.02, 0.05, 0xdc2626, 0, 0.1, 0); }
     return g;
   }
@@ -178,7 +179,7 @@ export class Actors {
         e.itemsKey = key; e.items.clear();
         basket.forEach((pid, i) => {
           const p = PRODUCT_MAP[pid]; if (!p) return;
-          const m = new THREE.Mesh(UNIT_GEOS[p.shape], productMaterial(p));
+          const m = new THREE.Mesh(unitGeo(p), productMaterial(p));
           const sc = e.cart ? 1.0 : 0.7;
           m.scale.setScalar(sc);
           if (e.cart) m.position.set(-0.15 + (i % 3) * 0.15, Math.floor(i / 6) * 0.12, -0.2 + Math.floor(i / 3) % 2 * 0.25);

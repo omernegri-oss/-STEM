@@ -1,118 +1,559 @@
-// Realistic product packaging: real-world sized geometries with printed labels, metal lids, caps and trays.
-// Every geometry has material groups; productMaterials(p) returns the matching material array.
+// Product models, all made in code.
+// - Packaged goods are soft, toy-like shapes (rounded cartons, rimmed cans, chunky caps) with printed labels: the
+//   label band of a can, bottle, jar or tub carries the package art, centred on the front.
+// - Fresh food is modelled one product at a time (an apple has a stem and a leaf, bananas come in a bunch, a steak
+//   has a fat rim and marbling, eggs sit in their carton) with small painted textures for peel, marbling and grain.
+// - Bread is made to look real: a baked crust (colour, bumps, cracks and blisters in a normal map), browner on top,
+//   scoring cuts that open onto pale crumb with a raised "ear", and a dusting of flour.
+// unitGeo(p) is the geometry of one unit of a product; productMaterials(p) the matching material array (one per
+// geometry group: every model is merged to one group per material, so a shelf of one product is a few draw calls).
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SHAPE_DIMS } from '/shared/data.js';
 
-
-function based(g) { g.computeBoundingBox(); g.translate(0, -g.boundingBox.min.y, 0); return g; }
-function oneGroup(g, idx = 0) { g.clearGroups(); g.addGroup(0, g.index ? g.index.count : g.attributes.position.count, idx); return g; }
-// merge parts, each part gets the given material index
-function parts(list) {
-  const geos = list.map(([g, i]) => { const c = (g.index ? g.toNonIndexed() : g.clone()); for (const k of Object.keys(c.attributes)) if (!['position', 'normal', 'uv'].includes(k)) c.deleteAttribute(k); oneGroup(c, i); return c; });
-  const m = mergeGeometries(geos, true);
-  // mergeGeometries(useGroups) makes group i = part i; restore our material indices
-  m.groups.forEach((gr, i) => { gr.materialIndex = list[i][1]; });
-  return m;
-}
-function lathe(points, seg = 12) { return new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), seg); }
-
+const V3 = THREE.Vector3, V2 = THREE.Vector2;
 const D = SHAPE_DIMS;
-export const SHAPE_MATS = {}; // shape -> list of material roles for each material index
+const ATTRS = ['position', 'normal', 'uv'];
+const clamp01 = (x) => x < 0 ? 0 : x > 1 ? 1 : x;
+const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+
+// ---------------------------------------------------------------- geometry helpers
+function based(g) { g.computeBoundingBox(); g.translate(0, -g.boundingBox.min.y, 0); return g; }
+const tf = (x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) =>
+  new THREE.Matrix4().compose(new V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new V3(sx, sy, sz));
+// non-indexed, with exactly position / normal / uv (so any parts can be merged)
+function clean(g) {
+  const c = g.index ? g.toNonIndexed() : g.clone();
+  for (const k of Object.keys(c.attributes)) if (!ATTRS.includes(k)) c.deleteAttribute(k);
+  if (!c.attributes.normal) c.computeVertexNormals();
+  if (!c.attributes.uv) c.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(c.attributes.position.count * 2), 2));
+  return c;
+}
+function split(g) {
+  if (!g.groups.length) return [{ geo: g, mi: 0 }];
+  return g.groups.map(gr => {
+    const s = new THREE.BufferGeometry();
+    for (const k of ATTRS) { const a = g.attributes[k]; s.setAttribute(k, new THREE.BufferAttribute(a.array.slice(gr.start * a.itemSize, (gr.start + gr.count) * a.itemSize), a.itemSize)); }
+    return { geo: s, mi: gr.materialIndex };
+  });
+}
+// a product model: parts are added with a material role (or one role per group of a multi-material part) and an
+// optional transform, then merged into one geometry with one group per role
+function model() {
+  const buckets = new Map();
+  const api = {
+    add(g, role, m) {
+      const c = clean(g); if (m) c.applyMatrix4(m);
+      for (const { geo, mi } of split(c)) {
+        const r = Array.isArray(role) ? role[mi] : role; if (r == null) continue;
+        if (!buckets.has(r)) buckets.set(r, []); buckets.get(r).push(geo);
+      }
+      return api;
+    },
+    done() {
+      const roles = [...buckets.keys()];
+      const geos = roles.map(r => { const l = buckets.get(r); return l.length === 1 ? l[0] : mergeGeometries(l, false); });
+      const g = mergeGeometries(geos, true); g.groups.forEach((gr, i) => { gr.materialIndex = i; });
+      based(g); g.computeBoundingSphere();
+      return { geo: g, roles };
+    },
+  };
+  return api;
+}
+// a box with softly rounded edges; the label art of each face covers the whole face (round edges included)
+function softBox(w, h, d, r) {
+  const n = 3, g = new THREE.BoxGeometry(1, 1, 1, n, n, n).toNonIndexed();
+  const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+  r = Math.min(r, w / 2, h / 2, d / 2);
+  const bx = w / 2 - r, by = h / 2 - r, bz = d / 2 - r, half = 0.5 / n, per = pos.count / 6, v = new V3(), nn = new V3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    nn.set(v.x - Math.sign(v.x) * half, v.y - Math.sign(v.y) * half, v.z - Math.sign(v.z) * half).normalize();
+    const x = bx * Math.sign(v.x) + nn.x * r, y = by * Math.sign(v.y) + nn.y * r, z = bz * Math.sign(v.z) + nn.z * r;
+    pos.setXYZ(i, x, y, z); nor.setXYZ(i, nn.x, nn.y, nn.z);
+    switch (Math.floor(i / per)) { // planar uv per face, as seen from outside
+      case 0: uv.setXY(i, 0.5 - z / d, y / h + 0.5); break;
+      case 1: uv.setXY(i, z / d + 0.5, y / h + 0.5); break;
+      case 2: uv.setXY(i, x / w + 0.5, 0.5 - z / d); break;
+      case 3: uv.setXY(i, x / w + 0.5, z / d + 0.5); break;
+      case 4: uv.setXY(i, x / w + 0.5, y / h + 0.5); break;
+      default: uv.setXY(i, 0.5 - x / w, y / h + 0.5);
+    }
+  }
+  return g;
+}
+// the label band of a round package: `rep` copies of the art around it, the first one centred on the front (+z)
+function band(rt, rb, y0, y1, seg, rep) {
+  const g = new THREE.CylinderGeometry(rt, rb, y1 - y0, seg, 1, true, -Math.PI / rep, Math.PI * 2);
+  g.translate(0, (y0 + y1) / 2, 0);
+  const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * rep);
+  return g;
+}
+const lathe = (pts, seg = 14) => new THREE.LatheGeometry(pts.map(([r, y]) => new V2(r, y)), seg);
+const disc = (r, y, seg = 14, up = true) => new THREE.CircleGeometry(r, seg).rotateX(up ? -Math.PI / 2 : Math.PI / 2).translate(0, y, 0);
+const ellG = (rx, ry, rz, ws = 12, hs = 8) => new THREE.SphereGeometry(1, ws, hs).scale(rx, ry, rz);
+const cyl = (rt, rb, h, seg = 10, open = false) => new THREE.CylinderGeometry(rt, rb, h, seg, 1, open);
+// smooth organic shapes: weld the seams, move every vertex, smooth normals again
+function organic(g, fn, keepUV = false) {
+  let w = g.clone();
+  if (!keepUV) { w.deleteAttribute('normal'); w.deleteAttribute('uv'); w = mergeVertices(w, 1e-6); }
+  const p = w.attributes.position, v = new V3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); fn(v, i); p.setXYZ(i, v.x, v.y, v.z); }
+  w.computeVertexNormals();
+  if (keepUV) { // the uv seam keeps its own vertices: average the normals of vertices in the same place
+    const n = w.attributes.normal, key = (i) => `${Math.round(p.getX(i) * 1e5)},${Math.round(p.getY(i) * 1e5)},${Math.round(p.getZ(i) * 1e5)}`, acc = new Map();
+    for (let i = 0; i < p.count; i++) { const k = key(i), a = acc.get(k) || [0, 0, 0]; a[0] += n.getX(i); a[1] += n.getY(i); a[2] += n.getZ(i); acc.set(k, a); }
+    for (let i = 0; i < p.count; i++) { const a = acc.get(key(i)), l = Math.hypot(a[0], a[1], a[2]) || 1; n.setXYZ(i, a[0] / l, a[1] / l, a[2] / l); }
+  }
+  return w;
+}
+// uv from a view from above: u along x, v from front (0) to back (1)
+function planarUV(g, w, d, cx = 0, cz = 0) {
+  const p = g.attributes.position, uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) { uv[i * 2] = (p.getX(i) - cx) / w + 0.5; uv[i * 2 + 1] = 0.5 - (p.getZ(i) - cz) / d; }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return g;
+}
+const wob = (x, y, z) => Math.sin(x * 1.7 + Math.sin(z * 2.3) * 1.3) * Math.sin(y * 2.1 + Math.sin(x * 1.9) * 1.1) * Math.sin(z * 1.3 + Math.sin(y * 2.7) * 1.2);
+// a tube along a curve with its own radius at every point (t 0..1), cross-section rx(t) x ry(t) and an optional
+// flat underside; uv: u along the curve, v around. Normals are analytic (smooth, no seam).
+function tube(curve, n, rad, { radial = 10, flatY = null, squash = 1, up = new V3(0, 1, 0) } = {}) {
+  const pos = [], nor = [], uv = [], idx = [], P = new V3(), T = new V3(), N = new V3(), B = new V3();
+  for (let i = 0; i <= n; i++) {
+    const t = i / n; curve.getPointAt(t, P); curve.getTangentAt(t, T).normalize();
+    B.crossVectors(T, up); if (B.lengthSq() < 1e-8) B.set(1, 0, 0); B.normalize(); N.crossVectors(B, T).normalize(); // N ~ up, B sideways
+    const r = rad(t);
+    for (let j = 0; j <= radial; j++) {
+      const a = j / radial * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+      let yy = ca * r * squash; const xx = sa * r;
+      if (flatY != null && yy < -flatY * r) yy = -flatY * r - (yy + flatY * r) * 0.08;
+      pos.push(P.x + B.x * xx + N.x * yy, P.y + B.y * xx + N.y * yy, P.z + B.z * xx + N.z * yy);
+      const nx = sa / 1, ny = ca / squash, l = Math.hypot(nx, ny) || 1;
+      nor.push((B.x * nx + N.x * ny) / l, (B.y * nx + N.y * ny) / l, (B.z * nx + N.z * ny) / l);
+      uv.push(t, j / radial);
+    }
+  }
+  const R = radial + 1;
+  for (let i = 0; i < n; i++) for (let j = 0; j < radial; j++) { const a = i * R + j, b = a + 1, c = a + R, d = c + 1; idx.push(a, c, b, b, c, d); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  // face the triangles outward (the winding depends on the frame)
+  const p0 = new V3().fromArray(pos, idx[0] * 3), p1 = new V3().fromArray(pos, idx[1] * 3), p2 = new V3().fromArray(pos, idx[2] * 3);
+  const fn = new V3().subVectors(p1, p0).cross(new V3().subVectors(p2, p0)), n0 = new V3().fromArray(nor, idx[0] * 3);
+  if (fn.dot(n0) < 0) { for (let k = 0; k < idx.length; k += 3) { const s = idx[k + 1]; idx[k + 1] = idx[k + 2]; idx[k + 2] = s; } g.setIndex(idx); }
+  return g;
+}
+const curve3 = (pts) => new THREE.CatmullRomCurve3(pts.map(p => new V3(...p)));
+
+// ---------------------------------------------------------------- bread: shapes
+// A loaf-like body: a superellipsoid (len x hgt x wid) with a flat base, slightly uneven, grooves pressed in along
+// the scoring cuts (the same cuts the crust texture paints), planar uv from above.
+// A loaf is a squashed superellipsoid (flat base, rounded edge) with a little lumpiness, scored on top.
+// Its uv is the unit sphere unrolled from the top: the middle of the texture is the top of the loaf and the rim of
+// the texture its foot, so the sides get their own texture (no streaks) and the crust painter can find where on the
+// loaf every texel lies (cuts, browning and flour land exactly on the grooves of the mesh).
+const BREAD = {
+  loaf: { ws: 40, hs: 20, pe: 2.8, pv: 1.7, base: 0.16, hk: 0.96, seed: 1 },
+  bun: { ws: 28, hs: 14, pe: 2.1, pv: 1.5, base: 0.2, hk: 0.95, seed: 4 },
+  stick: { ws: 56, hs: 14, pe: 2.0, pv: 1.25, base: 0.22, hk: 0.95, seed: 7 },
+};
+const BREAD_TH = Math.PI * 0.66; // the rim of the uv disk: a little past the widest point
+// unit-sphere direction -> point on the crust (before scoring); returns the height of the top
+function breadAt(kind, ux, uy, uz, out) {
+  const B = BREAD[kind], d = D[kind], sgn = (x) => Math.sign(x) || 1, top = d.h * B.hk * (1 - B.base * 0.5);
+  let x = sgn(ux) * Math.abs(ux) ** (2 / B.pe), z = sgn(uz) * Math.abs(uz) ** (2 / B.pe), y = sgn(uy) * Math.abs(uy) ** (2 / B.pv);
+  if (y < 0) y *= B.base;
+  x *= d.w / 2; z *= d.d / 2; y *= top;
+  const k = 1 + wob(x * 60 + B.seed, y * 60, z * 60) * 0.035; x *= k; z *= k; y *= 1 + wob(z * 50, x * 50 + B.seed, y * 40) * 0.05;
+  out.x = x; out.y = y; out.z = z; return top;
+}
+// how far the scoring lowers (the opened cut) or raises (the ear beside it) the crust at x, z
+function scoreAt(cuts, x, z) {
+  let dy = 0;
+  for (const c of cuts) {
+    const dx = x - c.x, dz = z - c.z, t = dx * c.dx + dz * c.dz, s = dx * -c.dz + dz * c.dx;
+    if (Math.abs(t) > c.hl) continue;
+    const along = 1 - (t / c.hl) ** 2, wc = c.w * Math.pow(along, 0.6) * 1.7;
+    if (Math.abs(s) < wc) dy -= c.depth * (1 - (s / wc) ** 2) * Math.sqrt(along);
+    else if (s > 0 && s < wc * 1.8) dy += c.depth * 0.3 * Math.sin((s - wc) / (wc * 0.8) * Math.PI) * along;
+  }
+  return dy;
+}
+const breadUV = (ux, uy, uz) => { const r = Math.min(1, Math.acos(Math.max(-1, Math.min(1, uy))) / BREAD_TH), ph = Math.atan2(uz, ux); return [0.5 + 0.5 * r * Math.cos(ph), 0.5 + 0.5 * r * Math.sin(ph)]; };
+function breadBody(kind) {
+  const B = BREAD[kind], g = new THREE.SphereGeometry(1, B.ws, B.hs), p = g.attributes.position, uv = g.attributes.uv, o = new V3();
+  for (let i = 0; i < p.count; i++) { const [u, v] = breadUV(p.getX(i), p.getY(i), p.getZ(i)); uv.setXY(i, u, v); }
+  return organic(g, (v) => {
+    const top = breadAt(kind, v.x, v.y, v.z, o);
+    o.y += scoreAt(BREAD_CUTS[kind], o.x, o.z) * smooth(0.3, 0.6, o.y / top);
+    v.copy(o);
+  }, true);
+}
+const cut = (x, z, ang, hl, w, depth) => ({ x, z, dx: Math.cos(ang), dz: Math.sin(ang), hl, w, depth });
+export const BREAD_CUTS = {
+  loaf: [-0.066, -0.022, 0.022, 0.066].map(x => cut(x, 0, 1.15, 0.04, 0.0055, 0.008)),
+  bun: [cut(0, 0, 0.35, 0.03, 0.005, 0.006)],
+  stick: [-0.15, -0.09, -0.03, 0.03, 0.09, 0.15].map(x => cut(x, 0, 0.16, 0.042, 0.0068, 0.007)),
+};
+function croissantGeo() {
+  const w = D.crescent.w, d = D.crescent.d, s = d * 0.5, c = w * 0.9, R = (c * c / 4 + s * s) / (2 * s), span = Math.asin(c / 2 / R);
+  const pts = []; for (let i = 0; i <= 8; i++) { const a = -span + i / 8 * span * 2; pts.push(new V3(R * Math.sin(a), 0, R * Math.cos(a) - (R - s) - d * 0.22)); }
+  const curve = new THREE.CatmullRomCurve3(pts), NSEG = 7, rmax = d * 0.3;
+  const rad = (t) => { const env = Math.pow(Math.sin(Math.PI * clamp01(t * 1.02 - 0.01)), 0.7), bump = 0.5 - 0.5 * Math.cos(Math.PI * 2 * NSEG * t); return Math.max(0.0012, rmax * env * (0.8 + 0.2 * Math.pow(bump, 0.6))); };
+  const g = tube(curve, 70, rad, { radial: 12, squash: 0.78, flatY: 0.45 });
+  return g;
+}
+
+// ---------------------------------------------------------------- shapes
+const D_ = (k) => D[k];
+export const SHAPE_MATS = {}; // shape -> material role of each group
+const ID_GEO = {}, ID_MATS = {}; // per product overrides
 function build() {
   const G = {};
-  // cereal-style carton box: faces +x,-x,+y,-y,+z,-z
-  G.box = based(new THREE.BoxGeometry(D.box.w, D.box.h, D.box.d)); SHAPE_MATS.box = ['side', 'side', 'top', 'top', 'label', 'label'];
-  G.flatbox = based(new THREE.BoxGeometry(D.flatbox.w, D.flatbox.h, D.flatbox.d)); SHAPE_MATS.flatbox = ['side', 'side', 'label', 'top', 'label', 'label'];
-  // pillow bag: a box with bulged faces
-  const bag = new THREE.BoxGeometry(D.bag.w, D.bag.h, D.bag.d, 4, 5, 2);
-  const pos = bag.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i) / (D.bag.w / 2), y = pos.getY(i) / (D.bag.h / 2), z = pos.getZ(i);
-    const bulge = (1 - x * x) * (1 - Math.pow(Math.abs(y), 3));
-    pos.setZ(i, z * (0.35 + 0.65 * bulge));
-    if (Math.abs(y) > 0.92) pos.setX(i, pos.getX(i) * 1.04); // crimped seams
+  const put = (key, m, to = G, mats = SHAPE_MATS) => { const { geo, roles } = m.done(); to[key] = geo; mats[key] = roles; return geo; };
+  const byId = (id, m) => put(id, m, ID_GEO, ID_MATS);
+
+  // --- cartons and boxes: soft rounded edges
+  put('box', model().add(softBox(D.box.w, D.box.h, D.box.d, 0.011), ['side', 'side', 'top', 'top', 'label', 'label']));
+  put('flatbox', model().add(softBox(D.flatbox.w, D.flatbox.h, D.flatbox.d, 0.01), ['side', 'side', 'label', 'top', 'label', 'label']));
+  // pillow bag: bulged faces, crimped seals top and bottom
+  {
+    const bw = D.bag.w, bh = D.bag.h, bd = D.bag.d, bag = new THREE.BoxGeometry(bw, bh, bd, 8, 10, 2), pos = bag.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i) / (bw / 2), y = pos.getY(i) / (bh / 2), z = pos.getZ(i);
+      const bulge = (1 - x * x) * (1 - Math.pow(Math.abs(y), 4));
+      pos.setZ(i, z * (0.18 + 0.82 * bulge));
+      if (Math.abs(y) > 0.86) { pos.setX(i, pos.getX(i) * 1.03); pos.setZ(i, pos.getZ(i) * 0.25 + Math.sin(x * 40) * 0.0012); }
+    }
+    bag.computeVertexNormals();
+    put('bag', model().add(bag, ['side', 'side', 'top', 'top', 'label', 'label']));
   }
-  bag.computeVertexNormals();
-  G.bag = based(bag); SHAPE_MATS.bag = ['side', 'side', 'top', 'top', 'label', 'label'];
-  // tin can with rims
-  const r = D.can.w / 2;
-  G.can = based(parts([[new THREE.CylinderGeometry(r * 0.97, r * 0.97, D.can.h * 0.9, 12, 1, true).translate(0, D.can.h * 0.5, 0), 0],
-    [new THREE.CylinderGeometry(r, r, D.can.h * 0.05, 12).translate(0, D.can.h * 0.975, 0), 1],
-    [new THREE.CylinderGeometry(r, r, D.can.h * 0.05, 12).translate(0, D.can.h * 0.025, 0), 1]]));
-  SHAPE_MATS.can = ['label', 'metal'];
-  // bottle: lathe body + cap
-  const br = D.bottle.w / 2, bh = D.bottle.h;
-  G.bottle = based(parts([[lathe([[0.001, 0], [br * 0.92, 0.002], [br, 0.01], [br, bh * 0.55], [br * 0.8, bh * 0.7], [br * 0.36, bh * 0.82], [br * 0.33, bh * 0.92], [0.001, bh * 0.92]]), 0],
-    [new THREE.CylinderGeometry(br * 0.38, br * 0.38, bh * 0.08, 12).translate(0, bh * 0.96, 0), 1]]));
-  SHAPE_MATS.bottle = ['label', 'cap'];
-  const jr = D.jar.w / 2, jh = D.jar.h;
-  G.jar = based(parts([[lathe([[0.001, 0], [jr, 0.004], [jr, jh * 0.78], [jr * 0.85, jh * 0.86], [0.001, jh * 0.86]]), 0],
-    [new THREE.CylinderGeometry(jr * 0.88, jr * 0.88, jh * 0.14, 10).translate(0, jh * 0.93, 0), 1]]));
-  SHAPE_MATS.jar = ['label', 'lid'];
-  // milk/juice carton with gable top
-  const cw = D.carton.w, ch = D.carton.h * 0.8;
-  const gable = new THREE.CylinderGeometry(0.001, cw * 0.71, D.carton.h * 0.16, 4, 1).rotateY(Math.PI / 4).translate(0, ch + D.carton.h * 0.08, 0);
-  G.carton = based(parts([[new THREE.BoxGeometry(cw, ch, cw).translate(0, ch / 2, 0), 0], [gable, 1], [new THREE.BoxGeometry(cw * 0.95, D.carton.h * 0.05, 0.01).translate(0, ch + D.carton.h * 0.18, 0), 1]]));
-  SHAPE_MATS.carton = ['label', 'top'];
-  const tr = D.tub.w / 2;
-  G.tub = based(parts([[new THREE.CylinderGeometry(tr, tr * 0.85, D.tub.h * 0.92, 12, 1, true).translate(0, D.tub.h * 0.46, 0), 0],
-    [new THREE.CylinderGeometry(tr * 1.03, tr * 1.03, D.tub.h * 0.08, 12).translate(0, D.tub.h * 0.96, 0), 1]]));
-  SHAPE_MATS.tub = ['label', 'foil'];
-  // fruit with a little stem
-  G.sphere = based(parts([[new THREE.SphereGeometry(D.sphere.w / 2, 10, 7).scale(1, 0.92, 1), 0], [new THREE.CylinderGeometry(0.003, 0.004, 0.018, 5).translate(0, D.sphere.w * 0.47, 0), 1]]));
-  SHAPE_MATS.sphere = ['plain', 'stem'];
-  const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-D.long.w / 2, 0.02, 0), new THREE.Vector3(0, 0.055, 0), new THREE.Vector3(D.long.w / 2, 0.02, 0));
-  G.long = based(oneGroup(new THREE.TubeGeometry(curve, 6, D.long.h / 2, 6, false)));
-  SHAPE_MATS.long = ['plain'];
-  // meat on a foam tray
-  G.slab = based(parts([[new THREE.BoxGeometry(D.slab.w, 0.012, D.slab.d).translate(0, 0.006, 0), 1],
-    [new THREE.SphereGeometry(0.5, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(D.slab.w * 0.85, D.slab.h * 1.4, D.slab.d * 0.85).translate(0, 0.012, 0), 0]]));
-  SHAPE_MATS.slab = ['plain', 'tray'];
-  G.wedge = based(parts([[new THREE.CylinderGeometry(D.wedge.w / 2, D.wedge.w / 2, D.wedge.h, 16, 1, false, 0, Math.PI * 0.5).translate(0, D.wedge.h / 2, 0), 0]]));
-  SHAPE_MATS.wedge = ['plain'];
-  // bakery, sold unwrapped: crusty loaf, round roll, croissant, baguette (one 'crust' material each)
-  const round = (w, h, d, sx = 8, sy = 6) => based(oneGroup(new THREE.SphereGeometry(0.5, sx, sy).scale(w, h * 1.25, d)));
-  G.loaf = based(oneGroup(new THREE.CapsuleGeometry(D.loaf.d / 2, D.loaf.w - D.loaf.d, 3, 8).rotateZ(Math.PI / 2).scale(1, D.loaf.h / D.loaf.d, 1))); SHAPE_MATS.loaf = ['crust'];
-  G.bun = round(D.bun.w, D.bun.h, D.bun.d); SHAPE_MATS.bun = ['crust'];
-  G.stick = based(oneGroup(new THREE.CapsuleGeometry(D.stick.d / 2, D.stick.w - D.stick.d, 3, 7).rotateZ(Math.PI / 2).scale(1, D.stick.h / D.stick.d, 1))); SHAPE_MATS.stick = ['crust'];
-  G.crescent = based(oneGroup(new THREE.TorusGeometry(D.crescent.w * 0.36, D.crescent.h * 0.42, 5, 8, Math.PI * 1.15).rotateX(Math.PI / 2).rotateY(-Math.PI * 0.08))); SHAPE_MATS.crescent = ['crust'];
-  // toilet roll pack: plastic-wrapped block with soft, slightly bulged sides; the top shows the roll ends
-  const pk = new THREE.BoxGeometry(D.pack.w, D.pack.h, D.pack.d, 3, 3, 2), pp = pk.attributes.position;
-  for (let i = 0; i < pp.count; i++) {
-    const x = pp.getX(i) / (D.pack.w / 2), y = pp.getY(i) / (D.pack.h / 2), z = pp.getZ(i) / (D.pack.d / 2);
-    const soft = 1 - 0.06 * Math.pow(Math.max(Math.abs(x), Math.abs(z)), 6) * (Math.abs(y) > 0.9 ? 1 : 0.3);
-    pp.setX(i, pp.getX(i) * soft); pp.setZ(i, pp.getZ(i) * soft);
+  // --- cans: label band between rolled metal rims
+  const canParts = (m, r, h) => m.add(band(r, r, 0.011, h - 0.013, 16, 2), 'label')
+    .add(lathe([[0.0005, 0.003], [r * 0.8, 0], [r * 0.97, 0.003], [r, 0.011]], 16), 'metal')
+    .add(lathe([[r, h - 0.013], [r * 0.9, h - 0.006], [r * 0.94, h - 0.0012], [r * 0.9, h], [r * 0.85, h - 0.004], [0.0005, h - 0.004]], 16), 'metal');
+  {
+    const r = D.can.w / 2, h = D.can.h;
+    put('can', canParts(model(), r, h));
+    const pull = canParts(model(), r, h)
+      .add(new THREE.TorusGeometry(0.008, 0.0016, 4, 10), 'metal', tf(0, h - 0.0028, r * 0.35, Math.PI / 2, 0, 0, 1, 1, 0.6))
+      .add(new THREE.BoxGeometry(0.008, 0.0012, 0.012), 'metal', tf(0, h - 0.003, r * 0.15));
+    byId('energy', pull); ID_GEO.catfood = ID_GEO.energy; ID_MATS.catfood = ID_MATS.energy;
+    // coffee: a tin with a snap-on plastic lid
+    byId('coffee', model().add(band(r, r, 0.006, h - 0.016, 16, 2), 'label')
+      .add(lathe([[0.0005, 0.002], [r * 0.85, 0], [r, 0.006]], 16), 'metal')
+      .add(lathe([[r * 1.03, h - 0.018], [r * 1.04, h - 0.004], [r * 0.98, h], [0.0005, h]], 16), 'cap'));
   }
-  pk.computeVertexNormals();
-  G.pack = based(pk); SHAPE_MATS.pack = ['label', 'label', 'rolls', 'top', 'label', 'label'];
-  // handled jug (bleach, liquid detergent): rounded body, shoulder, cap, handle on the back corner
-  const gw = D.jug.w, gh = D.jug.h, gd = D.jug.d;
-  const jb = new THREE.BoxGeometry(gw, gh * 0.78, gd, 4, 2, 3), jp = jb.attributes.position;
-  for (let i = 0; i < jp.count; i++) { const x = jp.getX(i) / (gw / 2), z = jp.getZ(i) / (gd / 2); const k = 1 - 0.12 * Math.pow(Math.abs(x * z), 2); jp.setX(i, jp.getX(i) * k); jp.setZ(i, jp.getZ(i) * k); }
-  jb.computeVertexNormals();
-  G.jug = based(parts([[jb.translate(0, gh * 0.39, 0), 0],
-    [new THREE.CylinderGeometry(gw * 0.16, gw * 0.48, gh * 0.12, 10).scale(1, 1, gd / gw).translate(-gw * 0.18, gh * 0.84, 0), 2],
-    [new THREE.CylinderGeometry(gw * 0.17, gw * 0.17, gh * 0.08, 14).translate(-gw * 0.18, gh * 0.94, 0), 1],
-    [new THREE.TorusGeometry(gh * 0.12, 0.012, 5, 7, Math.PI).rotateZ(-Math.PI / 2).translate(gw * 0.36, gh * 0.7, 0), 2]]));
-  SHAPE_MATS.jug = ['label', 'cap', 'side'];
-  // squeeze bottle (shampoo, dish soap): flat oval body, flip cap
-  const sq = new THREE.CylinderGeometry(D.squeeze.w / 2, D.squeeze.w / 2 * 0.92, D.squeeze.h * 0.84, 12, 1).scale(1, 1, D.squeeze.d / D.squeeze.w);
-  G.squeeze = based(parts([[sq.translate(0, D.squeeze.h * 0.42, 0), 0],
-    [new THREE.CylinderGeometry(D.squeeze.w * 0.3, D.squeeze.w * 0.36, D.squeeze.h * 0.16, 14).scale(1, 1, 0.8).translate(0, D.squeeze.h * 0.92, 0), 1]]));
-  SHAPE_MATS.squeeze = ['label', 'cap'];
-  // big gusseted bag of washing powder: like the pillow bag, wider and with a flat base
-  const pb = new THREE.BoxGeometry(D.pouch.w, D.pouch.h, D.pouch.d, 4, 5, 2), ppb = pb.attributes.position;
-  for (let i = 0; i < ppb.count; i++) {
-    const x = ppb.getX(i) / (D.pouch.w / 2), y = ppb.getY(i) / (D.pouch.h / 2), z = ppb.getZ(i);
-    const bulge = (1 - x * x * 0.6) * (y > 0.6 ? 1 - (y - 0.6) * 1.6 : 1);
-    ppb.setZ(i, z * (0.45 + 0.55 * bulge));
+  // --- bottles: glossy body, a label band, a screw cap
+  {
+    const r = D.bottle.w / 2, h = D.bottle.h;
+    const body = [[0.0005, 0.004], [r * 0.72, 0], [r * 0.95, 0.006], [r, 0.022], [r, h * 0.56], [r * 0.94, h * 0.64], [r * 0.64, h * 0.735], [r * 0.4, h * 0.8], [r * 0.35, h * 0.85], [r * 0.37, h * 0.865], [r * 0.35, h * 0.885]];
+    put('bottle', model().add(lathe(body, 14), 'glass')
+      .add(band(r * 1.012, r * 1.012, h * 0.16, h * 0.53, 14, 2), 'label')
+      .add(lathe([[r * 0.38, h * 0.88], [r * 0.41, h * 0.885], [r * 0.41, h * 0.98], [r * 0.35, h], [0.0005, h]], 14), 'cap'));
+    // wine: tall shoulders, long neck, foil capsule
+    const wine = [[0.0005, 0.012], [r * 0.6, 0.004], [r * 0.92, 0.002], [r, 0.014], [r, h * 0.6], [r * 0.9, h * 0.68], [r * 0.5, h * 0.74], [r * 0.34, h * 0.78], [r * 0.32, h * 0.95]];
+    byId('wine', model().add(lathe(wine, 14), 'glass')
+      .add(band(r * 1.012, r * 1.012, h * 0.2, h * 0.5, 14, 2), 'label')
+      .add(lathe([[r * 0.34, h * 0.8], [r * 0.345, h * 0.995], [r * 0.3, h], [0.0005, h]], 12), 'cap'));
+    // kombucha: a short brown glass bottle with a crown cap
+    const kb = [[0.0005, 0.004], [r * 0.8, 0], [r, 0.012], [r, h * 0.5], [r * 0.92, h * 0.6], [r * 0.5, h * 0.72], [r * 0.33, h * 0.78], [r * 0.32, h * 0.9]];
+    byId('kombucha', model().add(lathe(kb, 14), 'glass')
+      .add(band(r * 1.012, r * 1.012, h * 0.12, h * 0.46, 14, 2), 'label')
+      .add(lathe([[r * 0.36, h * 0.89], [r * 0.37, h * 0.93], [r * 0.3, h * 0.94], [0.0005, h * 0.94]], 12), 'metal'));
   }
-  pb.computeVertexNormals();
-  G.pouch = based(pb); SHAPE_MATS.pouch = ['side', 'side', 'top', 'top', 'label', 'label'];
+  // --- jars: glass body, label band, a wide lid
+  {
+    const r = D.jar.w / 2, h = D.jar.h;
+    put('jar', model().add(lathe([[0.0005, 0.003], [r * 0.8, 0], [r * 0.97, 0.004], [r, 0.014], [r, h * 0.72], [r * 0.95, h * 0.8], [r * 0.85, h * 0.84], [r * 0.85, h * 0.86]], 16), 'glass')
+      .add(band(r * 1.012, r * 1.012, h * 0.14, h * 0.66, 16, 3), 'label')
+      .add(lathe([[r * 0.87, h * 0.835], [r * 0.93, h * 0.84], [r * 0.94, h * 0.965], [r * 0.89, h], [0.0005, h]], 18), 'lid'));
+  }
+  // --- milk / juice carton: rounded box, gable top with a sealed fin, a screw cap on the front slope
+  {
+    const w = D.carton.w, h = D.carton.h, bh = h * 0.8, gh = h * 0.15;
+    const gable = new THREE.ExtrudeGeometry(new THREE.Shape([new V2(-w / 2, 0), new V2(w / 2, 0), new V2(0, gh)]), { depth: w * 0.98, bevelEnabled: false });
+    gable.translate(0, 0, -w * 0.49); gable.rotateY(Math.PI / 2); gable.translate(0, bh - 0.001, 0);
+    const ang = Math.atan2(gh, w / 2);
+    put('carton', model().add(softBox(w, bh, w, 0.006).translate(0, bh / 2, 0), ['label', 'label', 'top', 'top', 'label', 'label'])
+      .add(gable, 'top')
+      .add(softBox(w * 0.98, gh * 0.4, 0.007, 0.002), 'top', tf(0, bh + gh + gh * 0.12, 0))
+      .add(lathe([[0.0125, 0], [0.013, 0.003], [0.013, 0.011], [0.011, 0.014], [0.0005, 0.014]], 12), 'cap', tf(0, bh + gh * 0.48, w * 0.24, ang)));
+  }
+  // --- tub (yogurt, ice cream, deli salads): tapered cup with a rolled rim and a lid
+  {
+    const r = D.tub.w / 2, h = D.tub.h;
+    put('tub', model().add(band(r * 0.98, r * 0.82, 0.003, h * 0.88, 18, 4), 'label')
+      .add(disc(r * 0.82, 0.003, 16, false), 'top')
+      .add(new THREE.TorusGeometry(r * 0.985, 0.0035, 6, 22).rotateX(Math.PI / 2), 'top', tf(0, h * 0.885, 0))
+      .add(lathe([[r * 1.0, h * 0.88], [r * 0.99, h * 0.94], [r * 0.7, h * 0.985], [0.0005, h]], 18), 'foil'));
+  }
+  // --- household
+  {
+    // toilet roll pack: plastic-wrapped block with soft bulging sides; the top shows the roll ends
+    const pk = new THREE.BoxGeometry(D.pack.w, D.pack.h, D.pack.d, 4, 4, 3), pp = pk.attributes.position;
+    for (let i = 0; i < pp.count; i++) {
+      const x = pp.getX(i) / (D.pack.w / 2), y = pp.getY(i) / (D.pack.h / 2), z = pp.getZ(i) / (D.pack.d / 2);
+      const soft = 1 - 0.07 * Math.pow(Math.max(Math.abs(x), Math.abs(z)), 6) * (Math.abs(y) > 0.9 ? 1 : 0.35);
+      pp.setX(i, pp.getX(i) * soft); pp.setZ(i, pp.getZ(i) * soft);
+    }
+    pk.computeVertexNormals();
+    put('pack', model().add(pk, ['label', 'label', 'rolls', 'top', 'label', 'label']));
+    // handled jug: rounded body (label on the front), sloped shoulder, cap, a hollow handle on the back corner
+    const gw = D.jug.w, gh = D.jug.h, gd = D.jug.d;
+    put('jug', model().add(softBox(gw, gh * 0.74, gd, 0.02), ['side', 'side', 'side', 'side', 'label', 'label'], tf(0, gh * 0.37, 0))
+      .add(cyl(gw * 0.17, gw * 0.46, gh * 0.12, 14).scale(1, 1, gd / gw), 'side', tf(-gw * 0.16, gh * 0.79, 0))
+      .add(lathe([[gw * 0.16, 0], [gw * 0.17, 0.004], [gw * 0.17, gh * 0.075], [gw * 0.15, gh * 0.085], [0.0005, gh * 0.085]], 14), 'cap', tf(-gw * 0.16, gh * 0.845, 0))
+      .add(new THREE.TorusGeometry(gh * 0.13, 0.011, 6, 10, Math.PI), 'side', tf(gw * 0.3, gh * 0.66, 0, 0, 0, -Math.PI / 2)));
+    // squeeze bottle: flat oval body with a flip-top cap
+    const sw = D.squeeze.w, sh = D.squeeze.h, k = D.squeeze.d / sw;
+    put('squeeze', model().add(band(sw / 2, sw / 2 * 0.94, 0.006, sh * 0.8, 16, 2).scale(1, 1, k), 'label')
+      .add(lathe([[0.0005, 0.001], [sw * 0.42, 0], [sw * 0.47, 0.006]], 16).scale(1, 1, k), 'side')
+      .add(lathe([[sw / 2, sh * 0.8], [sw * 0.44, sh * 0.86], [sw * 0.3, sh * 0.88]], 16).scale(1, 1, k), 'side')
+      .add(lathe([[sw * 0.3, sh * 0.875], [sw * 0.31, sh * 0.97], [sw * 0.27, sh], [0.0005, sh]], 14).scale(1, 1, 0.85), 'cap')
+      .add(new THREE.BoxGeometry(sw * 0.2, 0.004, 0.008), 'cap', tf(0, sh * 0.99, sw * 0.27)));
+    // big gusseted bag of washing powder: like the pillow bag, wider and with a flat base
+    const pb = new THREE.BoxGeometry(D.pouch.w, D.pouch.h, D.pouch.d, 6, 8, 2), ppb = pb.attributes.position;
+    for (let i = 0; i < ppb.count; i++) {
+      const x = ppb.getX(i) / (D.pouch.w / 2), y = ppb.getY(i) / (D.pouch.h / 2), z = ppb.getZ(i);
+      const bulge = (1 - x * x * 0.6) * (y > 0.6 ? 1 - (y - 0.6) * 1.6 : 1);
+      ppb.setZ(i, z * (0.45 + 0.55 * bulge));
+    }
+    pb.computeVertexNormals();
+    put('pouch', model().add(pb, ['side', 'side', 'top', 'top', 'label', 'label']));
+  }
+
+  // --- produce
+  {
+    const R = D.sphere.w / 2, H = D.sphere.h;
+    const apple = lathe([[0.0005, H * 0.1], [R * 0.25, H * 0.035], [R * 0.6, H * 0.02], [R * 0.86, H * 0.12], [R * 0.99, H * 0.32], [R, H * 0.52], [R * 0.94, H * 0.72], [R * 0.76, H * 0.88], [R * 0.46, H * 0.97], [R * 0.2, H * 0.94], [0.0005, H * 0.87]], 16);
+    const leaf = () => ellG(0.015, 0.0022, 0.0075, 8, 4).translate(0.013, 0, 0);
+    put('sphere', model().add(apple, 'apple').add(cyl(0.0022, 0.0028, 0.018, 5), 'stem', tf(0.002, H * 0.93, 0, 0, 0, -0.25)).add(leaf(), 'leaf', tf(0.003, H * 0.97, 0, 0.3, 0.5, 0.35)));
+    ID_GEO.apples = G.sphere; ID_MATS.apples = SHAPE_MATS.sphere;
+    // orange: dimpled peel, a small star where the stem was
+    byId('oranges', model().add(organic(new THREE.SphereGeometry(R, 18, 12), v => { v.y *= 0.94; }, true), 'peel', tf(0, R * 0.94, 0))
+      .add(cyl(0.006, 0.0065, 0.003, 5), 'leaf', tf(0, R * 1.88, 0)).add(cyl(0.0015, 0.0015, 0.005, 4), 'stem', tf(0, R * 1.9, 0)));
+    // vine tomato: lobed, flattened, a green star of sepals with a stalk
+    {
+      const t = organic(new THREE.SphereGeometry(R, 20, 12), v => { const a = Math.atan2(v.z, v.x), rr = Math.hypot(v.x, v.z) / R; const k = 1 + 0.06 * Math.cos(a * 5) * rr; v.x *= k; v.z *= k; v.y *= 0.8; if (v.y > R * 0.6) v.y -= (v.y - R * 0.6) * 0.6; });
+      const m = model().add(t, 'plain', tf(0, R * 0.8, 0));
+      for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; m.add(ellG(0.014, 0.0018, 0.004, 6, 3).translate(0.012, 0, 0), 'leaf', tf(0, R * 1.5, 0, 0, a, -0.25)); }
+      m.add(cyl(0.002, 0.0025, 0.014, 5), 'leaf', tf(0, R * 1.62, 0, 0, 0, 0.3));
+      byId('tomatoes', m);
+    }
+    // lettuce: a pale heart wrapped in ruffled darker leaves
+    {
+      const m = model().add(organic(new THREE.SphereGeometry(R * 0.82, 14, 10), v => { v.y *= 0.95; const k = 1 + wob(v.x * 200, v.y * 200, v.z * 200) * 0.06; v.multiplyScalar(k); }), 'plain', tf(0, R * 0.86, 0));
+      for (let i = 0; i < 7; i++) {
+        const a = i / 7 * Math.PI * 2 + (i % 2) * 0.3, lf = organic(new THREE.SphereGeometry(1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), v => { const k = 1 + Math.sin(Math.atan2(v.z, v.x) * 9) * 0.06 * (1 - v.y); v.x *= k; v.z *= k; });
+        const M = new THREE.Matrix4().makeTranslation(Math.cos(a) * R * 0.22, R * 0.78, Math.sin(a) * R * 0.22)
+          .multiply(new THREE.Matrix4().makeRotationY(-a)).multiply(new THREE.Matrix4().makeRotationZ(0.4 - Math.PI / 2)).multiply(new THREE.Matrix4().makeScale(R * 0.78, R * 0.42, R * 0.64));
+        m.add(lf, 'leaf', M);
+      }
+      byId('lettuce', m);
+    }
+    // potato: lumpy, a few eyes
+    {
+      const m = model().add(organic(new THREE.SphereGeometry(1, 16, 10), v => { v.set(v.x * R * 1.2, v.y * R * 0.72, v.z * R * 0.92); const k = 1 + wob(v.x * 90 + 3, v.y * 90, v.z * 90) * 0.12; v.multiplyScalar(k); }, true), 'potato', tf(0, R * 0.7, 0));
+      for (const [x, y, z] of [[0.025, 0.012, 0.03], [-0.03, 0.02, 0.022], [0.01, 0.055, 0.012]]) m.add(ellG(0.0035, 0.002, 0.0035, 6, 4), 'stem', tf(x, y, z));
+      byId('potatoes', m);
+    }
+    // avocado: pear-shaped, pebbly dark skin, a stub of stalk
+    byId('avocados', model().add(organic(lathe([[0.0005, 0], [R * 0.6, H * 0.03], [R * 0.86, H * 0.18], [R * 0.86, H * 0.42], [R * 0.66, H * 0.72], [R * 0.42, H * 0.97], [R * 0.25, H * 1.1], [0.0005, H * 1.14]], 16), v => { v.x *= 0.95; }, true), 'avocado')
+      .add(cyl(0.0035, 0.004, 0.008, 6), 'stem', tf(0, H * 1.15, 0)));
+    // bananas: a bunch of three curved, five-sided fruit joined at the crown
+    {
+      const L = D.long.w, m = model();
+      for (let i = 0; i < 3; i++) {
+        const z = (i - 1) * 0.019, y = 0.019 + (i === 1 ? 0.006 : 0);
+        const c = curve3([[-L * 0.5, y + 0.018, z * 0.5], [-L * 0.2, y + 0.002, z], [L * 0.15, y, z * 1.1], [L * 0.46, y + 0.024, z * 1.3]]);
+        m.add(tube(c, 24, t => 0.0115 * Math.pow(Math.sin(Math.PI * clamp01(t * 0.94 + 0.04)), 0.55) + 0.001, { radial: 5 }), 'plain');
+        m.add(cyl(0.0025, 0.003, 0.008, 5), 'stem', tf(L * 0.47, y + 0.026, z * 1.3, 0, 0, -0.9));
+      }
+      m.add(cyl(0.004, 0.006, 0.026, 6), 'stem', tf(-L * 0.52, 0.04, 0, 0, 0, 1.1));
+      byId('bananas', m);
+    }
+    // carrots: tapering, slightly bent, with a tuft of leaves
+    {
+      const L = D.long.w, m = model();
+      const c = curve3([[-L * 0.46, 0.022, 0], [-L * 0.1, 0.021, 0.004], [L * 0.25, 0.017, -0.003], [L * 0.5, 0.012, 0.002]]);
+      m.add(organic(tube(c, 22, t => Math.max(0.0012, 0.019 * Math.pow(1 - t, 0.75) * (t < 0.04 ? Math.sqrt(t / 0.04) : 1)) * (1 + 0.04 * Math.sin(t * 60)), { radial: 10 }), () => {}), 'plain');
+      for (let i = 0; i < 4; i++) { const a = (i - 1.5) * 0.35; m.add(tube(curve3([[0, 0, 0], [-0.03, 0.012, a * 0.02], [-0.06, 0.016 + i * 0.003, a * 0.05]]), 6, t => 0.0025 * (1 - t) + 0.0006, { radial: 5 }), 'leaf', tf(-L * 0.46, 0.022, 0)); }
+      byId('carrots', m);
+    }
+    // strawberries: a green punnet heaped with berries
+    {
+      const r = D.tub.w / 2, h = D.tub.h, m = model();
+      m.add(cyl(r * 0.98, r * 0.82, h * 0.55, 4, true).rotateY(Math.PI / 4).scale(1.1, 1, 0.9), 'punnet', tf(0, h * 0.275, 0));
+      m.add(new THREE.PlaneGeometry(r * 1.2, r * 1.0).rotateX(-Math.PI / 2), 'punnet', tf(0, 0.002, 0));
+      const berry = organic(new THREE.SphereGeometry(0.013, 10, 8), v => { if (v.y < 0) { const k = 1 + v.y / 0.013 * 0.55; v.x *= k; v.z *= k; v.y *= 1.35; } });
+      const spots = [[-0.024, 0.04, -0.012], [0.004, 0.044, -0.016], [0.028, 0.04, -0.008], [-0.018, 0.045, 0.014], [0.012, 0.047, 0.012], [0.032, 0.041, 0.018], [-0.006, 0.058, 0.0], [0.02, 0.057, -0.002]];
+      spots.forEach(([x, y, z], i) => { const Mb = tf(x, y, z, 0.5 + (i % 3) * 0.25, i * 1.3, 0.3); m.add(berry, 'plain', Mb); m.add(cyl(0.0085, 0.0085, 0.0015, 6), 'leaf', Mb.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.0128, 0))); });
+      byId('strawberry', m);
+    }
+  }
+
+  // --- meat on foam trays (with a printed sticker)
+  {
+    const w = D.slab.w, d = D.slab.d, sticker = () => new THREE.PlaneGeometry(0.06, 0.045).rotateX(-Math.PI / 2);
+    const tray = (m, dark = false) => m.add(softBox(w, 0.012, d, 0.005), dark ? 'trayDark' : 'tray', tf(0, 0.006, 0))
+      .add(softBox(w, 0.006, 0.006, 0.0025), dark ? 'trayDark' : 'tray', tf(0, 0.014, d / 2 - 0.003)).add(softBox(w, 0.006, 0.006, 0.0025), dark ? 'trayDark' : 'tray', tf(0, 0.014, -d / 2 + 0.003))
+      .add(softBox(0.006, 0.006, d, 0.0025), dark ? 'trayDark' : 'tray', tf(w / 2 - 0.003, 0.014, 0)).add(softBox(0.006, 0.006, d, 0.0025), dark ? 'trayDark' : 'tray', tf(-w / 2 + 0.003, 0.014, 0));
+    // a cut of meat: a soft irregular slab; `fat` gives it a creamy rim on one side
+    const slab = (rx, rz, h, seed = 1) => planarUV(organic(lathe([[0.0005, 0], [0.88, 0], [1, 0.3], [0.97, 0.78], [0.82, 1], [0.0005, 1]], 20), v => {
+      const a = Math.atan2(v.z, v.x), k = 1 + 0.09 * Math.sin(a * 2 + seed) + 0.05 * Math.sin(a * 3 + seed * 2);
+      v.set(v.x * rx * k, v.y * h * (1 + wob(v.x * 3, seed, v.z * 3) * 0.12), v.z * rz * k);
+    }), rx * 2.2, rz * 2.2);
+    const steak = (id, lean = 1) => {
+      const m = tray(model());
+      m.add(slab(w * 0.42, d * 0.38, 0.016 * lean, id.length), 'steak', tf(0.004, 0.012, 0));
+      m.add(slab(w * 0.44, d * 0.4, 0.013 * lean, id.length), 'fat', tf(-0.004, 0.012, -0.006));
+      m.add(sticker(), 'label', tf(w * 0.28, 0.031, d * 0.24, 0, -0.2, 0));
+      return byId(id, m);
+    };
+    steak('ribeye'); steak('wagyu', 0.9);
+    put('slab', tray(model()).add(slab(w * 0.42, d * 0.38, 0.016), 'plain', tf(0, 0.012, 0)).add(sticker(), 'label', tf(w * 0.28, 0.03, d * 0.24, 0, -0.2, 0)));
+    // ground beef: a soft mound, flat-shaded so it reads as mince
+    {
+      const m = tray(model());
+      m.add(organic(new THREE.SphereGeometry(1, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2), v => { v.set(v.x * w * 0.42, v.y * 0.026, v.z * d * 0.38); const k = 1 + wob(v.x * 150, v.y * 300, v.z * 150) * 0.08; v.x *= k; v.z *= k; v.y *= 1 + wob(v.z * 220, v.x * 220, 1) * 0.25; }), 'mince', tf(0, 0.012, 0));
+      m.add(sticker(), 'label', tf(w * 0.3, 0.035, d * 0.26, 0, -0.2, 0));
+      byId('groundbeef', m);
+    }
+    // chicken breast fillets: two plump teardrops
+    {
+      const m = tray(model());
+      const fillet = organic(new THREE.SphereGeometry(1, 16, 8), v => { const t = (v.x + 1) / 2; v.set(v.x * 0.07, Math.max(v.y, -0.3) * 0.018 * (1.1 - t * 0.5), v.z * 0.03 * (1.15 - t * 0.65)); });
+      m.add(fillet, 'plain', tf(-0.002, 0.02, -0.026, 0, 0.25, 0)).add(fillet, 'plain', tf(0.006, 0.02, 0.028, 0, -0.2, 0));
+      m.add(sticker(), 'label', tf(w * 0.3, 0.036, d * 0.26, 0, -0.2, 0));
+      byId('chicken', m);
+    }
+    // lamb chops: three chops with a cap of fat and a cleaned bone
+    {
+      const m = tray(model());
+      for (let i = 0; i < 3; i++) {
+        const x = (i - 1) * 0.058, rz = 0.18 * (i - 1);
+        m.add(slab(0.03, 0.026, 0.014, i + 2), 'steak', tf(x, 0.013, -0.012, 0, rz, 0));
+        m.add(slab(0.033, 0.029, 0.011, i + 2), 'fat', tf(x - 0.002, 0.013, -0.016, 0, rz, 0));
+        m.add(cyl(0.0045, 0.005, 0.05, 6), 'bone', tf(x + Math.sin(rz) * 0.03, 0.02, 0.03, Math.PI / 2, 0, rz));
+      }
+      m.add(sticker(), 'label', tf(w * 0.32, 0.03, d * 0.3, 0, -0.2, 0));
+      byId('lamb', m);
+    }
+    // BBQ ribs: a glazed rack with bone ends showing on one side
+    {
+      const m = tray(model(), true);
+      m.add(organic(softBox(w * 0.82, 0.024, d * 0.6, 0.01), v => { v.y += Math.max(0, v.y) * Math.cos(v.x * 95) * 0.25; }), 'plain', tf(0, 0.024, 0));
+      for (let i = 0; i < 6; i++) m.add(cyl(0.0045, 0.0045, 0.016, 6), 'bone', tf(-w * 0.34 + i * w * 0.135, 0.022, d * 0.33, Math.PI / 2, 0, 0));
+      m.add(sticker(), 'label', tf(w * 0.3, 0.039, -d * 0.24, 0, 0.2, 0));
+      byId('ribs', m);
+    }
+    // sausages: three plump links on a tray
+    {
+      const m = tray(model());
+      for (let i = 0; i < 3; i++) {
+        const z = (i - 1) * 0.028;
+        m.add(tube(curve3([[-0.085, 0.022, z], [0, 0.023, z + 0.006], [0.085, 0.022, z]]), 18, t => 0.012 * Math.pow(Math.sin(Math.PI * clamp01(t)), 0.25) + 0.0008, { radial: 10 }), 'plain');
+      }
+      m.add(sticker(), 'label', tf(D.long.w * 0.3, 0.037, 0.03, 0, -0.2, 0));
+      byId('sausages', m);
+    }
+  }
+  // --- deli
+  {
+    // sliced ham: fanned slices on a tray
+    const w = D.slab.w, d = D.slab.d, m = model();
+    m.add(softBox(w, 0.01, d, 0.004), 'tray', tf(0, 0.005, 0));
+    for (let i = 0; i < 4; i++) m.add(organic(cyl(0.052, 0.052, 0.004, 20), v => { const a = Math.atan2(v.z, v.x); const k = 1 + 0.05 * Math.sin(a * 3 + i); v.x *= k * 1.15; v.z *= k; }), 'plain', tf(-0.04 + i * 0.026, 0.013 + i * 0.004, 0, 0, 0, -0.08));
+    m.add(new THREE.PlaneGeometry(0.06, 0.045).rotateX(-Math.PI / 2), 'label', tf(w * 0.3, 0.032, d * 0.28, 0, -0.2, 0));
+    byId('ham', m);
+    // salami: a dusty log with a cut face and string ties
+    const sm = model(), L = D.long.w;
+    sm.add(tube(curve3([[-L * 0.46, 0.022, 0], [0, 0.022, 0.002], [L * 0.44, 0.022, 0]]), 16, t => 0.021 * (t < 0.12 ? Math.sqrt(t / 0.12) * 0.7 + 0.3 : 1), { radial: 14 }), 'plain');
+    sm.add(new THREE.CircleGeometry(0.021, 16).rotateY(Math.PI / 2), 'cut', tf(L * 0.44, 0.022, 0));
+    for (const x of [-0.04, 0.0, 0.04]) sm.add(new THREE.TorusGeometry(0.0214, 0.0012, 4, 16), 'string', tf(x, 0.022, 0, 0, Math.PI / 2, 0));
+    byId('salami', sm);
+    // gouda wedge: yellow cut faces with holes, red wax rind on the round side
+    {
+      const r = D.wedge.w * 0.95, h = D.wedge.h, th = Math.PI / 3.2, gm = model();
+      gm.add(new THREE.CylinderGeometry(r, r, h, 14, 1, true, -th / 2, th), 'rind', tf(0, h / 2, 0));
+      gm.add(new THREE.CircleGeometry(r, 14, -th / 2 - Math.PI / 2, th).rotateX(-Math.PI / 2), 'cheese', tf(0, h, 0));
+      gm.add(new THREE.CircleGeometry(r, 14, Math.PI / 2 - th / 2, th).rotateX(Math.PI / 2), 'cheese');
+      const quad = (a, b, c, d) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], 2)); g.computeVertexNormals(); return g; };
+      const end = (t) => [r * Math.sin(t), r * Math.cos(t)];
+      { const [ex, ez] = end(-th / 2); gm.add(quad([0, 0, 0], [ex, 0, ez], [ex, h, ez], [0, h, 0]), 'cheese'); }
+      { const [ex, ez] = end(th / 2); gm.add(quad([ex, 0, ez], [0, 0, 0], [0, h, 0], [ex, h, ez]), 'cheese'); }
+      const geo = put('wedge', gm); geo.translate(0, 0, -r * 0.5); geo.computeBoundingSphere();
+    }
+    // rotisserie chicken: golden body, drumsticks with bone ends, wings
+    {
+      const R = D.sphere.w / 2, cm = model();
+      cm.add(organic(new THREE.SphereGeometry(1, 16, 10), v => { v.set(v.x * R * 1.15, v.y * R * 0.72, v.z * R * 0.95); if (v.y < -R * 0.4) v.y = -R * 0.4; }), 'plain', tf(0, R * 0.72, 0));
+      for (const s of [-1, 1]) {
+        cm.add(ellG(R * 0.42, R * 0.3, R * 0.3, 10, 7), 'plain', tf(R * 0.75, R * 0.62, s * R * 0.55, 0, s * 0.4, 0.4));
+        cm.add(cyl(R * 0.07, R * 0.06, R * 0.3, 5), 'bone', tf(R * 1.15, R * 0.82, s * R * 0.62, 0, 0, -0.9));
+        cm.add(ellG(R * 0.35, R * 0.16, R * 0.22, 8, 6), 'plain', tf(-R * 0.4, R * 0.75, s * R * 0.85, 0, 0, 0.2));
+      }
+      byId('roastchicken', cm);
+    }
+    // sushi platter: black tray, maki rolls and nigiri
+    {
+      const w = D.flatbox.w, d = D.flatbox.d, m = model();
+      m.add(softBox(w, 0.014, d, 0.006), 'trayDark', tf(0, 0.007, 0));
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) {
+        const x = -w * 0.33 + i * 0.028, z = -d * 0.22 + j * 0.03;
+        m.add(cyl(0.0125, 0.0125, 0.018, 12, true), 'nori', tf(x, 0.023, z));
+        m.add(disc(0.0115, 0.032, 12), 'rice', tf(x, 0, z));
+        m.add(disc(0.005, 0.0322, 8), 'fish', tf(x, 0, z));
+      }
+      for (let i = 0; i < 3; i++) {
+        const x = w * 0.2 + (i % 2) * 0.03 - 0.01, z = -d * 0.25 + i * 0.03;
+        m.add(ellG(0.017, 0.009, 0.01, 10, 6), 'rice', tf(x, 0.022, z));
+        m.add(organic(softBox(0.04, 0.006, 0.016, 0.003), v => { v.y -= Math.abs(v.x) * 0.15; }), 'fish', tf(x, 0.032, z));
+      }
+      m.add(new THREE.PlaneGeometry(0.05, 0.03).rotateX(-Math.PI / 2), 'label', tf(w * 0.3, 0.015, d * 0.32, 0, 0, 0));
+      byId('sushi', m);
+    }
+    // ready salad: a bowl with a clear dome lid, greens and cherry tomatoes inside
+    {
+      const r = D.tub.w / 2, h = D.tub.h, m = model();
+      m.add(band(r, r * 0.8, 0.003, h * 0.45, 18, 4), 'label').add(disc(r * 0.8, 0.003, 16, false), 'top');
+      for (let i = 0; i < 9; i++) { const a = i * 2.4, rr = r * 0.55 * Math.sqrt((i + 0.5) / 9); m.add(organic(ellG(0.02, 0.006, 0.012, 8, 5), v => { v.y += Math.sin(v.x * 300) * 0.002; }), i % 2 ? 'leaf' : 'plain', tf(Math.cos(a) * rr, h * 0.5 + (i % 3) * 0.006, Math.sin(a) * rr, 0.3, a, 0.2)); }
+      for (const [x, z] of [[0.015, 0.01], [-0.02, -0.006], [0.0, -0.022]]) m.add(ellG(0.008, 0.008, 0.008, 8, 6), 'tomato', tf(x, h * 0.62, z));
+      m.add(lathe([[r * 1.01, h * 0.45], [r * 0.98, h * 0.6], [r * 0.75, h * 0.86], [r * 0.4, h * 0.98], [0.0005, h]], 18), 'film');
+      byId('salad', m);
+    }
+    // eggs: an open pulp carton holding six eggs, with a label strip on the front
+    {
+      const w = D.flatbox.w, d = D.flatbox.d, m = model();
+      m.add(softBox(w * 0.9, 0.04, d * 0.8, 0.008), 'pulp', tf(0, 0.02, 0));
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) m.add(organic(new THREE.SphereGeometry(0.022, 12, 9), v => { if (v.y > 0) v.y *= 1.32; }), 'egg', tf(-w * 0.28 + i * w * 0.28, 0.048, -d * 0.18 + j * d * 0.36, 0.1 * (i - 1), 0, 0.12 * (j - 0.5)));
+      m.add(softBox(w * 0.9, 0.05, 0.012, 0.004), 'pulp', tf(0, 0.045, -d * 0.4, -0.35, 0, 0));
+      m.add(new THREE.PlaneGeometry(w * 0.62, 0.03), 'label', tf(0, 0.02, d * 0.401));
+      byId('eggs', m);
+    }
+  }
+  // --- bakery: realistic crusts (see breadMaps)
+  {
+    for (const k of ['loaf', 'bun', 'stick']) put(k, model().add(breadBody(k), 'crust'));
+    put('crescent', model().add(croissantGeo(), 'crust'));
+  }
+  // --- electronics: a blister card on a hook, and a boxed appliance (see data: shapes 'blister', 'appliance')
+  if (D.blister) {
+    const w = D.blister.w, h = D.blister.h, m = model();
+    m.add(softBox(w, h, 0.004, 0.0015), ['side', 'side', 'side', 'side', 'label', 'side'], tf(0, h / 2, -0.012));
+    m.add(organic(softBox(w * 0.7, h * 0.55, 0.022, 0.008), () => {}), 'film', tf(0, h * 0.4, 0.0));
+    put('blister', m);
+  }
+  if (D.appliance) put('appliance', model().add(softBox(D.appliance.w, D.appliance.h, D.appliance.d, 0.008), ['side', 'side', 'top', 'top', 'label', 'label']));
+  for (const k of Object.keys(D)) if (!G[k]) { G[k] = G.box; SHAPE_MATS[k] = SHAPE_MATS.box; } // any shape not modelled yet
   return G;
 }
 export const PRODUCT_GEOS = build();
+// the geometry of one unit of this product (its own model, or its package shape)
+export function unitGeo(p) { return (p && (ID_GEO[p.id] || PRODUCT_GEOS[p.shape])) || PRODUCT_GEOS.box; }
+const rolesOf = (p) => ID_MATS[p.id] || SHAPE_MATS[p.shape] || SHAPE_MATS.box;
 
 // ---------------------------------------------------------------- packaging artwork
 // Every product gets a brand identity (typeface, colours, layout) and a drawn product image ("photo window")
@@ -285,7 +726,7 @@ export function packagingTexture(p) {
   }
   g.fillStyle = '#fff'; g.fillRect(W - 74, H - 36, 62, 28); g.fillStyle = '#111';
   for (let i = 0, x = W - 70; x < W - 16; i++) { const bw = 1 + ((i * 7 + p.id.length) % 3); g.fillRect(x, H - 33, bw, 20); x += bw + 1 + (i % 2); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = THREE.RepeatWrapping; // label bands repeat the art around
   texCache.set(p.id, t);
   return t;
 }
@@ -323,28 +764,232 @@ function rollsTexture() {
 // small product picture for the interface (data URL of the packaging art)
 export function productThumb(p) { const t = packagingTexture(p); return t.image.toDataURL ? t.image.toDataURL('image/png') : ''; }
 
-const matCache = new Map();
-const shared = {
-  metal: new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.9, roughness: 0.28 }),
-  lid: new THREE.MeshStandardMaterial({ color: 0xb91c1c, metalness: 0.7, roughness: 0.35 }),
-  foil: new THREE.MeshStandardMaterial({ color: 0xe5e7eb, metalness: 0.85, roughness: 0.3 }),
-  tray: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.8 }),
-  stem: new THREE.MeshStandardMaterial({ color: 0x5b3a1a, roughness: 0.9 }),
+// ---------------------------------------------------------------- painted surfaces (fresh food and bread)
+function hash2(x, y, s) { let h = (x * 374761393 + y * 668265263 + s * 982451653) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
+function vn(x, y, s = 0) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi, s), b = hash2(xi + 1, yi, s), c = hash2(xi, yi + 1, s), d = hash2(xi + 1, yi + 1, s);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fb(x, y, oct = 4, s = 0) { let t = 0, a = 0.5, n = 0; for (let i = 0; i < oct; i++) { t += vn(x, y, s + i * 31) * a; n += a; a *= 0.5; x *= 2.03; y *= 2.03; } return t / n; }
+// noise that wraps around u (for round fruit: no seam where the texture closes)
+const fbU = (u, v, fu, fv, oct, s) => fb(u * fu, v * fv, oct, s) * (1 - u) + fb((u - 1) * fu, v * fv, oct, s) * u;
+const rgb = (c) => { const k = new THREE.Color(c); return [k.r, k.g, k.b]; }; // linear
+const mixc = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+const texCache2 = new Map();
+// fn(u, v, out) fills out = [r, g, b, height, roughness] (colour in sRGB 0..1); gives colour, normal and roughness maps
+function bake(key, W, H, fn, strength = 2, wrap = false) {
+  if (texCache2.has(key)) return texCache2.get(key);
+  const N = W * H, col = new Uint8ClampedArray(N * 4), rough = new Uint8ClampedArray(N * 4), nor = new Uint8ClampedArray(N * 4), hgt = new Float32Array(N), o = [0, 0, 0, 0, 0.8];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    o[3] = 0; o[4] = 0.8; fn((x + 0.5) / W, 1 - (y + 0.5) / H, o);
+    const i = y * W + x, k = i * 4;
+    col[k] = clamp01(o[0]) * 255; col[k + 1] = clamp01(o[1]) * 255; col[k + 2] = clamp01(o[2]) * 255; col[k + 3] = 255;
+    rough[k] = rough[k + 1] = rough[k + 2] = clamp01(o[4]) * 255; rough[k + 3] = 255;
+    hgt[i] = o[3];
+  }
+  const h = (xx, yy) => wrap ? hgt[((yy + H) % H) * W + (xx + W) % W] : hgt[Math.min(H - 1, Math.max(0, yy)) * W + Math.min(W - 1, Math.max(0, xx))];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const nx = (h(x - 1, y) - h(x + 1, y)) * strength, ny = (h(x, y + 1) - h(x, y - 1)) * strength, l = Math.hypot(nx, ny, 1), k = (y * W + x) * 4;
+    nor[k] = (nx / l * 0.5 + 0.5) * 255; nor[k + 1] = (ny / l * 0.5 + 0.5) * 255; nor[k + 2] = (1 / l * 0.5 + 0.5) * 255; nor[k + 3] = 255;
+  }
+  const tex = (data, srgb) => {
+    const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(new ImageData(data, W, H), 0, 0);
+    const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+  };
+  const out = { map: tex(col, true), roughnessMap: tex(rough, false), normalMap: tex(nor, false) };
+  texCache2.set(key, out);
+  return out;
+}
+
+// ---- bread: the crust, painted texel by texel at the matching point of the loaf (see breadAt)
+// colours are given in sRGB and used in linear (the canvas is converted back by toSRGB)
+const LOOK = {
+  // farmhouse loaf: deep brown, roasted ridges, opened cuts with dark ears, patches of flour
+  loaf: { top: rgb(0x6f3813), mid: rgb(0x94531f), side: rgb(0xb7783a), foot: rgb(0xd2a061), ear: rgb(0x341707),
+    grigne: rgb(0xdcab64), grigneDeep: rgb(0xa86a2c), flour: rgb(0xeee8dc), flourAmt: 0.65, crackle: 0.8, blister: 0.6, rough: 0.6, seed: 1 },
+  // crusty white roll: golden, a single cut, a light dusting
+  bun: { top: rgb(0x9a5421), mid: rgb(0xae6a2d), side: rgb(0xca934f), foot: rgb(0xdfba80), ear: rgb(0x55290c),
+    grigne: rgb(0xe3bb78), grigneDeep: rgb(0xbc8443), flour: rgb(0xefe9de), flourAmt: 0.3, crackle: 0.45, blister: 0.4, rough: 0.5, seed: 4 },
+  // baguette: golden crust, fine crackle and little blisters, six open grignes with sharp dark ears
+  stick: { top: rgb(0x96501a), mid: rgb(0xae6c2a), side: rgb(0xc78f4a), foot: rgb(0xd9a866), ear: rgb(0x4f240a),
+    grigne: rgb(0xe2b46e), grigneDeep: rgb(0xb47633), flour: rgb(0xefe9de), flourAmt: 0.05, crackle: 0.55, blister: 0.5, rough: 0.48, seed: 7 },
 };
-// One material array per product, indexed like the shape's groups.
+// x, z: where on the loaf (for the cuts); nx, nz: the unrolled surface (for noise: no stretching down the sides);
+// yn: height over the top (1 top, 0 widest point, < 0 underneath)
+function crustPixel(o, x, z, nx, nz, yn, cuts, L) {
+  const s = L.seed, tb = 1 - smooth(0.12, 0.85, yn);              // 0 on top, 1 down the sides
+  let c = tb < 0.5 ? mixc(L.top, L.mid, tb * 2) : mixc(L.mid, L.side, (tb - 0.5) * 2);
+  c = mixc(c, L.foot, smooth(0.14, -0.1, yn));                     // the paler foot, where the dough spread
+  const n1 = fb(nx * 55 + s, nz * 55, 4, 1), n2 = fb(nx * 170, nz * 170 + s, 3, 2);
+  const k = 0.8 + 0.38 * n1; c = [c[0] * k, c[1] * k, c[2] * k];  // uneven browning
+  c = mixc(c, L.ear, smooth(0.6, 0.8, fb(nx * 26, nz * 26 + s, 3, 3)) * (1 - tb) * 0.5); // roasted patches on top
+  // fine crackle: a net of thin dark lines, mostly on top
+  const cr = Math.abs(fb(nx * 95 + s, nz * 95, 3, 4) - 0.5), crack = (1 - smooth(0, 0.013, cr)) * (1 - tb * 0.6) * L.crackle;
+  c = mixc(c, L.ear, crack * 0.25);
+  // tiny blisters: raised bubbles with darker tops
+  const bl = smooth(0.76, 0.95, vn(nx * 430, nz * 430, 9 + s)) * L.blister;
+  c = mixc(c, L.ear, bl * 0.12);
+  let height = n1 * 0.8 + n2 * 0.3 - crack * 0.6 + bl * 0.45, rough = L.rough + n2 * 0.15 + crack * 0.15, open = 0;
+  const onTop = smooth(0.3, 0.6, yn);
+  if (onTop > 0) for (const ct of cuts) {
+    const dx = x - ct.x, dz = z - ct.z, t = dx * ct.dx + dz * ct.dz, sd = dx * -ct.dz + dz * ct.dx;
+    if (Math.abs(t) > ct.hl * 1.05) continue;
+    const along = Math.max(0, 1 - (t / ct.hl) ** 2), wc = ct.w * Math.pow(along, 0.6) * 1.15;
+    if (Math.abs(sd) < wc) {                                    // the opened cut: paler, torn fibres running along it
+      const inside = 1 - Math.abs(sd) / wc, fib = vn(t * 900, sd * 2600, 21) * 0.6 + vn(t * 2200, sd * 6000, 22) * 0.4;
+      let g = mixc(L.grigneDeep, L.grigne, Math.pow(inside, 0.6) * (0.7 + 0.5 * fib));
+      g = mixc(g, L.mid, (1 - inside) * 0.4);
+      c = mixc(c, g, onTop); height = lerp(height, -1.8 * Math.pow(inside, 0.4) + fib * 0.6, onTop); rough = 0.85; open = 1;
+    } else if (sd > 0 && sd < wc + 0.005) {                       // the ear: a raised, crisp, darker lip
+      const e = 1 - (sd - wc) / 0.005; c = mixc(c, L.ear, e * 0.85 * along * onTop); height += e * 1.4 * along * onTop; rough = 0.42;
+    } else if (sd < 0 && sd > -wc - 0.002) { c = mixc(c, L.ear, 0.35 * along * onTop); height -= 0.3 * onTop; }
+  }
+  // flour: patchy, mostly on top, and missing from the cuts (they opened after the dusting)
+  const fl = smooth(0.48, 0.7, fb(nx * 18 + 5 + s, nz * 18, 4, 6)) * (1 - tb * 0.8) * L.flourAmt * (open ? 0.08 : 1);
+  const speck = vn(nx * 900, nz * 900, 7 + s) > 0.9 ? 0.5 * L.flourAmt * (1 - tb * 0.7) : 0;
+  const f = clamp01(fl + speck); c = mixc(c, L.flour, f); rough = lerp(rough, 0.97, f); height += f * 0.25;
+  o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; o[3] = height; o[4] = rough;
+}
+// colours above are linear: the canvas is sRGB
+const toSRGB = (o) => { for (let i = 0; i < 3; i++) o[i] = o[i] <= 0.0031308 ? o[i] * 12.92 : 1.055 * Math.pow(o[i], 1 / 2.4) - 0.055; };
+const CRO = { pale: rgb(0xd9a55e), dark: rgb(0x8f4914), layer: rgb(0xf0d29a), ear: rgb(0x4a220a) };
+const BREAD_TEX = { loaf: [512, 256], bun: [256, 256], stick: [1024, 160] };
+export function breadMaps(kind) {
+  if (BREAD[kind]) {
+    const d = D[kind], P = new V3(), sc = BREAD_TH / (Math.PI / 2);
+    const top0 = d.h * BREAD[kind].hk, ax = (d.w / 2 + top0) * 0.85 * sc, az = (d.d / 2 + top0) * 0.85 * sc;
+    return bake('bread-' + kind, BREAD_TEX[kind][0], BREAD_TEX[kind][1], (u, v, o) => {
+      const px = 2 * u - 1, pz = 2 * v - 1, r = Math.min(1, Math.hypot(px, pz)), ph = Math.atan2(pz, px), th = r * BREAD_TH;
+      const top = breadAt(kind, Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph), P);
+      crustPixel(o, P.x, P.z, px * ax, pz * az, P.y / top, BREAD_CUTS[kind], LOOK[kind]); toSRGB(o);
+    }, 2.2);
+  }
+  // croissant: u runs along the crescent, v around it (0 = top). Seven rolled segments: glossy, egg-washed
+  // golden-brown ridges, paler creases where the layers show
+  return bake('bread-croissant', 512, 128, (u, v, o) => {
+    const NSEG = 7, sp = u * NSEG, f = sp - Math.floor(sp), crease = 1 - smooth(0, 0.16, Math.min(f, 1 - f));
+    const top = Math.cos(v * Math.PI * 2) * 0.5 + 0.5, env = Math.sin(Math.PI * u);
+    let c = mixc(CRO.pale, CRO.dark, clamp01(top * (1 - crease * 0.7) * (0.55 + 0.45 * env)));
+    const layers = 0.5 + 0.5 * Math.sin(f * Math.PI * 2 * 9 + fb(u * 40, v * 8, 2, 3) * 3);
+    c = mixc(c, CRO.layer, crease * layers * 0.55);
+    const n = fb(u * 90, v * 30, 4, 5), k = 0.9 + 0.2 * n; c = [c[0] * k, c[1] * k, c[2] * k];
+    c = mixc(c, CRO.ear, smooth(0.65, 0.8, fb(u * 30, v * 12, 3, 6)) * top * 0.35);
+    o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; o[3] = (1 - crease) * 1.2 + layers * crease * 0.5 + n * 0.5; o[4] = lerp(0.38, 0.75, crease); toSRGB(o);
+  }, 2.5);
+}
+
+// ---- fresh food
+function paint(key, W, H, fn, wrap = true) {
+  if (texCache2.has(key)) return texCache2.get(key);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), img = g.createImageData(W, H), o = [0, 0, 0];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { fn((x + 0.5) / W, 1 - (y + 0.5) / H, o); toSRGB(o); const k = (y * W + x) * 4; img.data[k] = clamp01(o[0]) * 255; img.data[k + 1] = clamp01(o[1]) * 255; img.data[k + 2] = clamp01(o[2]) * 255; img.data[k + 3] = 255; }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  texCache2.set(key, t); return t;
+}
+// apple skin: streaks running stem to base, a yellow-green flush, pale freckles
+const appleTex = (col) => paint('apple' + col, 128, 128, (u, v, o) => {
+  const b = rgb(col), s = fbU(u, v, 30, 2.2, 3, 11), fl = fbU(u, v, 4, 1.5, 3, 12);
+  let c = mixc(b, [b[0] * 0.55, b[1] * 0.5, b[2] * 0.5], s * 0.8);
+  c = mixc(c, [0.75, 0.62, 0.12], smooth(0.62, 0.85, fl) * 0.45 + smooth(0.86, 1, v) * 0.35);
+  if (vn(u * 70, v * 40, 13) > 0.9) c = mixc(c, [0.95, 0.85, 0.55], 0.45);
+  o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
+});
+const POT = { dark: rgb(0x8f6638), light: rgb(0xbf9862), eye: rgb(0x4d3119) }, SAL = { a: rgb(0x6e1214), b: rgb(0x9a2326) };
+const potatoTex = () => paint('potato', 128, 128, (u, v, o) => {
+  const n = fbU(u, v, 8, 6, 4, 31), d = fbU(u, v, 40, 30, 2, 32);
+  let c = mixc(POT.dark, POT.light, n); c = mixc(c, POT.eye, smooth(0.62, 0.72, d) * 0.7);
+  o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
+});
+const bumpTex = (key, fn, rep) => { const t = paint(key, 128, 128, (u, v, o) => { const k = fn(u, v); o[0] = o[1] = o[2] = k; }); t.colorSpace = THREE.NoColorSpace; t.repeat.set(rep, rep); return t; };
+const dimples = () => bumpTex('dimples', (u, v) => 0.6 - smooth(0.62, 0.8, vn(u * 48, v * 48, 41)) * 0.5 + vn(u * 160, v * 160, 42) * 0.1, 3);
+const pebbles = () => bumpTex('pebbles', (u, v) => 0.3 + smooth(0.35, 0.75, vn(u * 36, v * 36, 51)) * 0.5 + vn(u * 120, v * 120, 52) * 0.2, 3);
+// meat: marbled flesh (planar from above), mince, salami, cheese with holes
+const steakTex = (p) => paint('steak' + p.id, 128, 128, (u, v, o) => {
+  const b = rgb(p.color), wag = p.id === 'wagyu' ? 1 : 0, w = Math.abs(fb(u * 7 + 3, v * 7, 4, 61) - 0.5), w2 = Math.abs(fb(u * 15, v * 15 + 2, 3, 62) - 0.5);
+  const vein = (1 - smooth(0.0, 0.035 + wag * 0.05, w)) * 0.9 + (1 - smooth(0, 0.02 + wag * 0.04, w2)) * 0.6;
+  let c = mixc(b, [b[0] * 0.7, b[1] * 0.6, b[2] * 0.6], fb(u * 20, v * 20, 3, 63) * 0.6);
+  c = mixc(c, [0.95, 0.82, 0.8], clamp01(vein)); o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
+}, false);
+const minceTex = (p) => paint('mince' + p.id, 128, 128, (u, v, o) => {
+  const b = rgb(p.color), n = vn(u * 90, v * 90, 71), w = vn(u * 140, v * 140, 72);
+  let c = mixc([b[0] * 0.6, b[1] * 0.5, b[2] * 0.5], b, n); if (w > 0.78) c = mixc(c, [0.95, 0.8, 0.78], 0.7); o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
+});
+const salamiTex = () => paint('salamicut', 128, 128, (u, v, o) => {
+  const f = vn(u * 26, v * 26, 81) > 0.72 || vn(u * 60, v * 60, 82) > 0.86; const c = f ? [0.93, 0.86, 0.82] : mixc(SAL.a, SAL.b, vn(u * 50, v * 50, 83));
+  o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
+}, false);
+const cheeseTex = (p) => paint('cheese' + p.id, 128, 128, (u, v, o) => {
+  const b = rgb(p.color); let c = mixc(b, [b[0] * 1.05, b[1] * 1.0, b[2] * 0.8], fb(u * 10, v * 10, 3, 91));
+  for (const [x, y, r] of [[0.3, 0.35, 0.05], [0.62, 0.6, 0.07], [0.72, 0.25, 0.04], [0.42, 0.78, 0.035], [0.18, 0.7, 0.03]]) { const d = Math.hypot(u - x, v - y) / r; if (d < 1) c = mixc(c, [b[0] * 0.62, b[1] * 0.5, b[2] * 0.2], 1 - d * d * 0.5); }
+  o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
+}, false);
+
+// ---------------------------------------------------------------- materials
+const matCache = new Map();
+const SHARED = {};
+function shared(role) {
+  if (SHARED[role]) return SHARED[role];
+  const S = (o) => new THREE.MeshStandardMaterial(o), Ph = (o) => new THREE.MeshPhysicalMaterial(o);
+  const m = {
+    metal: () => S({ color: 0xd1d5db, metalness: 0.9, roughness: 0.28 }),
+    foil: () => S({ color: 0xe5e7eb, metalness: 0.85, roughness: 0.3 }),
+    tray: () => S({ color: 0xf8fafc, roughness: 0.75 }),
+    trayDark: () => Ph({ color: 0x1b1d21, roughness: 0.3, clearcoat: 0.6 }),
+    stem: () => S({ color: 0x5b3a1a, roughness: 0.9 }),
+    leaf: () => Ph({ color: 0x3f8a32, roughness: 0.55, clearcoat: 0.3, side: THREE.DoubleSide }),
+    fat: () => Ph({ color: 0xf1ddd0, roughness: 0.45, clearcoat: 0.3 }),
+    bone: () => S({ color: 0xefe6d2, roughness: 0.6 }),
+    rind: () => Ph({ color: 0xc0201e, roughness: 0.35, clearcoat: 0.6 }),
+    string: () => S({ color: 0xe9e1cf, roughness: 0.95 }),
+    rice: () => S({ color: 0xf6f3ea, roughness: 0.8 }),
+    nori: () => S({ color: 0x1d2a1f, roughness: 0.6 }),
+    fish: () => Ph({ color: 0xf08a5c, roughness: 0.35, clearcoat: 0.5 }),
+    punnet: () => Ph({ color: 0x3f9b4a, roughness: 0.35, clearcoat: 0.4, side: THREE.DoubleSide }),
+    egg: () => S({ color: 0xead2b0, roughness: 0.6 }),
+    pulp: () => S({ color: 0xb9ada0, roughness: 0.95 }),
+    tomato: () => Ph({ color: 0xd8321f, roughness: 0.3, clearcoat: 0.7 }),
+    film: () => Ph({ color: 0xffffff, roughness: 0.1, transparent: true, opacity: 0.22, depthWrite: false, clearcoat: 1 }),
+  }[role];
+  SHARED[role] = m ? m() : S({ color: 0x9ca3af });
+  return SHARED[role];
+}
+function brandAccent(p) { const b = BRAND_FOR[p.id] || BRANDS[seedOf(p.id) % BRANDS.length]; return new THREE.Color(BRAND_STYLE[b].accent); }
+function roleMat(r, p) {
+  const col = new THREE.Color(p.color), S = (o) => new THREE.MeshStandardMaterial(o), Ph = (o) => new THREE.MeshPhysicalMaterial(o);
+  switch (r) {
+    case 'label': { const glossy = ['bottle', 'jar', 'squeeze', 'jug', 'pack', 'can', 'tub', 'carton'].includes(p.shape); return Ph({ map: packagingTexture(p), roughness: glossy ? 0.3 : 0.5, clearcoat: glossy ? 0.7 : 0.25, clearcoatRoughness: 0.35 }); }
+    case 'side': return ['box', 'flatbox', 'bag', 'pouch', 'appliance'].includes(p.shape) ? S({ map: sideTexture(p), roughness: 0.55 }) : Ph({ color: p.color, roughness: 0.4, clearcoat: 0.4 });
+    case 'top': return S({ color: col.clone().multiplyScalar(0.85), roughness: 0.55 });
+    case 'plain': return Ph({ color: p.color, roughness: p.cat === 'meat' || p.cat === 'deli' ? 0.5 : 0.38, clearcoat: p.cat === 'produce' ? 0.6 : 0.25, clearcoatRoughness: 0.4 });
+    case 'glass': return Ph({ color: p.color, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08 });
+    case 'cap': return Ph({ color: col.clone().lerp(new THREE.Color(0xffffff), 0.3), roughness: 0.35, clearcoat: 0.4 });
+    case 'lid': return S({ color: brandAccent(p), metalness: 0.6, roughness: 0.32 });
+    case 'crust': { const mp = breadMaps(p.shape), o = { map: mp.map, normalMap: mp.normalMap, roughnessMap: mp.roughnessMap, roughness: 1 };
+      return p.shape === 'crescent' ? Ph({ ...o, clearcoat: 0.45, clearcoatRoughness: 0.5, normalScale: new V2(1.2, 1.2) }) : S({ ...o, normalScale: new V2(1.1, 1.1) }); }
+    case 'apple': return Ph({ map: appleTex(p.color), roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.3 });
+    case 'peel': return Ph({ color: p.color, bumpMap: dimples(), bumpScale: 2.5, roughness: 0.55, clearcoat: 0.25 });
+    case 'potato': return S({ map: potatoTex(), bumpMap: pebbles(), bumpScale: 1.5, roughness: 0.9 });
+    case 'avocado': return Ph({ color: p.color, bumpMap: pebbles(), bumpScale: 4, roughness: 0.6, clearcoat: 0.2 });
+    case 'steak': return Ph({ map: steakTex(p), roughness: 0.45, clearcoat: 0.35, clearcoatRoughness: 0.4 });
+    case 'mince': return S({ map: minceTex(p), roughness: 0.6, flatShading: true });
+    case 'cheese': return S({ map: cheeseTex(p), roughness: 0.6 });
+    case 'cut': return S({ map: salamiTex(), roughness: 0.6 });
+    case 'rolls': return Ph({ map: rollsTexture(), roughness: 0.2, clearcoat: 0.6 });
+  }
+  return shared(r);
+}
+// deli tubs show their contents through a clear lid; ice cream has a coloured plastic lid
+for (const id of ['olives', 'potsalad', 'hummus']) ID_MATS[id] = ['label', 'top', 'plain'];
+ID_MATS.icecream = ['label', 'top', 'cap'];
+PRODUCT_GEOS.long = ID_GEO.bananas; SHAPE_MATS.long = ID_MATS.bananas;
+
+// One material array per product, indexed like the groups of unitGeo(p).
 export function productMaterials(p) {
   let arr = matCache.get(p.id);
   if (arr) return arr;
-  const glossy = ['bottle', 'jar', 'squeeze', 'jug', 'pack'].includes(p.shape);
-  const label = new THREE.MeshPhysicalMaterial({ map: packagingTexture(p), roughness: glossy ? 0.2 : 0.45, clearcoat: glossy ? 0.8 : 0.2, clearcoatRoughness: 0.3 });
-  const side = ['box', 'flatbox', 'bag', 'pouch'].includes(p.shape) ? new THREE.MeshStandardMaterial({ map: sideTexture(p), roughness: 0.5 }) : new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.5 });
-  const top = new THREE.MeshStandardMaterial({ color: new THREE.Color(p.color).multiplyScalar(0.85), roughness: 0.55 });
-  const plain = new THREE.MeshPhysicalMaterial({ color: p.color, roughness: p.cat === 'meat' ? 0.55 : 0.35, clearcoat: p.cat === 'produce' ? 0.5 : 0.1 });
-  const cap = new THREE.MeshStandardMaterial({ color: new THREE.Color(p.color).lerp(new THREE.Color(0xffffff), 0.3), roughness: 0.4 });
-  const rolls = new THREE.MeshPhysicalMaterial({ map: rollsTexture(), roughness: 0.2, clearcoat: 0.6 });
-  const crust = new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.85 });
-  const roles = { label, side, top, plain, cap, rolls, crust, ...shared };
-  arr = SHAPE_MATS[p.shape].map(r => roles[r]);
+  arr = rolesOf(p).map(r => roleMat(r, p));
   matCache.set(p.id, arr);
   return arr;
 }

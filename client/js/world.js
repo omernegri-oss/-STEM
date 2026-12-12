@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { FURNITURE, PRODUCT_MAP, FLOORS, WALLS, FLOOR_H, stairInfo, SHAPE_DIMS, slotCap, cartBay, shelfPrice, BRANDS } from '/shared/data.js';
 import { Grid, center, dims } from '/shared/grid.js';
 import { B, C, mat, makeFurniture, slotLayout, UNIT_GEOS, makeSprite, setSpriteText, textTexture, makeLabel, makePriceTag, TAG_W, makeCart, mergeStatic, productMaterial, makeBox, makeFBox, beltTexture, disposeOwned } from './models.js';
+import { unitGeo } from './products3d.js';
 import { pbr, surfaceMaps } from './textures.js';
 import { muralTexture, MURALS, hangingSignTexture, departmentName, storeSignTexture, decalTexture, promoTexture, buildTrackLights, basketStack, buildCeilingServices } from './decor.js';
 
@@ -426,7 +427,7 @@ export class World {
       if (!im || im.userData.cap < gr.items.length) {
         if (im) { im.removeFromParent(); im.dispose(); }
         const cap = Math.max(32, 1 << Math.ceil(Math.log2(gr.items.length + 1)));
-        im = new THREE.InstancedMesh(UNIT_GEOS[gr.p.shape] || UNIT_GEOS.box, productMaterial(gr.p), cap);
+        im = new THREE.InstancedMesh(unitGeo(gr.p), productMaterial(gr.p), cap);
         im.userData.cap = cap; im.castShadow = false; im.receiveShadow = true; im.frustumCulled = false; // the shelves cast the shadows
         this.floorRoots[gr.floor].add(im); this.units.set(key, im);
       }
@@ -542,7 +543,7 @@ export class World {
           const zr = Math.min(r, 0.12); lz = -0.13 + zr + rng() * Math.max(0, 0.38 - zr * 2);
           y = drop(piles.belt, lx, lz, r, h, 0.903); if (y > 1.25) return;
         }
-        const m = new THREE.Mesh(UNIT_GEOS[p.shape], productMaterial(p));
+        const m = new THREE.Mesh(unitGeo(p), productMaterial(p));
         if (lie) { m.rotation.z = Math.PI / 2; m.position.set(d.h / 2, d.w / 2, 0); }
         const g = new THREE.Group(); g.rotation.y = ang + yaw; g.add(m); place(g, lx, y, lz);
         m.castShadow = true; m.userData = { fid, belt: !done };

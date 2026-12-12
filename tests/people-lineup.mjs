@@ -47,10 +47,10 @@ await E(async () => {
 const calls = await E(async () => {
   const { renderer, scene, camera, actors, M } = window.__studio;
   camera.position.set(0, 1.2, 6); camera.lookAt(0, 0.9, 0);
-  const count = () => { renderer.render(scene, camera); return renderer.info.render.calls; };
+  const count = () => { renderer.render(scene, camera); return [renderer.info.render.calls, renderer.info.render.triangles]; };
   const empty = count();
   const out = {};
-  const one = (label, obj) => { scene.add(obj); obj.position.set(0, 0, 0); out[label] = count() - empty; scene.remove(obj); };
+  const one = (label, obj) => { scene.add(obj); obj.position.set(0, 0, 0); const [c, t] = count(); out[label] = c - empty[0] + ' calls / ' + Math.round((t - empty[1]) / 100) / 10 + 'k tris'; scene.remove(obj); };
   one('customer', actors.makeCustomer(12345).obj);
   one('cashier', actors.makeStaff('cashier', 777).obj);
   one('butcher', actors.makeStaff('butcher', 778).obj);

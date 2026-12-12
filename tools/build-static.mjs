@@ -11,7 +11,7 @@ const copy = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true })
 const copyDir = (from, to) => { for (const f of fs.readdirSync(from, { withFileTypes: true })) { const a = path.join(from, f.name), b = path.join(to, f.name); f.isDirectory() ? copyDir(a, b) : copy(a, b); } };
 copyDir(path.join(ROOT, 'client'), OUT);
 copyDir(path.join(ROOT, 'shared'), path.join(OUT, 'shared'));
-for (const f of ['room.js', 'game.js', 'customers.js', 'staff.js']) copy(path.join(ROOT, 'server', f), path.join(OUT, 'server', f));
+for (const f of ['room.js', 'game.js', 'customers.js', 'staff.js', 'steer.js']) copy(path.join(ROOT, 'server', f), path.join(OUT, 'server', f));
 // bundle three.js and the add-ons the game uses, so the site is fully self-contained
 copy(path.join(ROOT, 'node_modules/three/build/three.module.min.js'), path.join(OUT, 'vendor/three.module.js'));
 for (const d of ['utils', 'environments', 'postprocessing', 'shaders', 'math']) copyDir(path.join(ROOT, 'node_modules/three/examples/jsm', d), path.join(OUT, 'addons', d));

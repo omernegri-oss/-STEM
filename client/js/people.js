@@ -598,21 +598,29 @@ const RIGHT_ONLY = new Set(['wave', 'point', 'thumbs', 'nod', 'basket', 'walk'])
 export function animateCharacter(ch, dt, moving, pose, speed = 1) {
   const P = ch.userData.parts; if (!P) return;
   const u = ch.userData;
-  u.phase += dt * (moving ? 9 * speed : 1.6);
-  const ph = u.phase, sw = moving ? Math.sin(ph) : 0, step = Math.abs(Math.sin(ph));
+  // the walk follows the real ground speed (userData.vel, m/s, set by the game): the steps match the distance
+  // covered (no sliding feet), slow walkers take smaller steps, and starting/stopping blends in and out
+  const kk = dt > 0 ? 1 - Math.exp(-dt * 8) : 1;
+  const v = moving ? (u.vel ?? 1.6 * speed) : 0;
+  u.walkW ??= moving ? 1 : 0; u.rate ??= 1.6;
+  u.walkW += ((moving ? Math.min(1, 0.4 + v * 0.45) : 0) - u.walkW) * kk;
+  u.rate += ((moving ? Math.max(4.5, Math.min(16, v * 6.8)) : u.walkW > 0.08 ? u.rate : 1.6) - u.rate) * kk;
+  u.phase += dt * u.rate;
+  const W = u.walkW, ph = u.phase, sw = Math.sin(ph) * W, step = Math.abs(Math.sin(ph));
 
   P.legL.rotation.x = sw * 0.6; P.legR.rotation.x = -sw * 0.6;
-  P.kneeL.rotation.x = moving ? 0.1 + 0.8 * Math.max(0, Math.sin(ph + 1.9)) : 0;
-  P.kneeR.rotation.x = moving ? 0.1 + 0.8 * Math.max(0, Math.sin(ph + 1.9 + Math.PI)) : 0;
-  P.hips.position.y = u.hipY + (moving ? step * 0.035 : Math.sin(ph) * 0.003);
-  P.hips.rotation.z = moving ? Math.sin(ph) * 0.07 : 0;
-  P.torso.rotation.y = moving ? Math.sin(ph) * 0.1 : 0;
-  P.torso.rotation.x = pose === 'cart' ? 0.15 : pose === 'carry' ? -0.05 : moving ? 0.06 : 0;
-  const sq = moving ? 1 - (1 - step) * 0.05 : 1 + Math.sin(ph * 1.3) * 0.01; // squash on each footfall, breathing when still
+  P.kneeL.rotation.x = W * (0.1 + 0.8 * Math.max(0, Math.sin(ph + 1.9)));
+  P.kneeR.rotation.x = W * (0.1 + 0.8 * Math.max(0, Math.sin(ph + 1.9 + Math.PI)));
+  P.hips.position.y = u.hipY + step * 0.035 * W + Math.sin(ph) * 0.003 * (1 - W);
+  P.hips.rotation.z = Math.sin(ph) * 0.07 * W;
+  P.torso.rotation.y = Math.sin(ph) * 0.1 * W;
+  // lean into the walk a little more the faster someone goes (a guard running after a thief leans in)
+  P.torso.rotation.x = pose === 'cart' ? 0.15 : pose === 'carry' ? -0.05 : W * (0.04 + Math.min(0.12, v * 0.025));
+  const sq = 1 - (1 - step) * 0.05 * W + Math.sin(ph * 1.3) * 0.01 * (1 - W); // squash on each footfall, breathing when still
   P.torso.scale.set(1 + (1 - sq) * 0.5, sq, 1 + (1 - sq) * 0.5);
 
   // arm targets: [shoulder forward, elbow bend, shoulder out] for left and right
-  const swing = [-sw * 0.75, -0.25 - (moving ? 0.25 : 0), 0.09 + (moving ? 0.05 : 0)];
+  const swing = [-sw * 0.75, -0.25 - 0.25 * W, 0.09 + 0.05 * W];
   let l = swing, r = [sw * 0.75, swing[1], swing[2]], rez = 0;
   switch (pose) {
     case 'carry': l = r = [-1.3, -0.35, 0.02]; break;
@@ -628,7 +636,7 @@ export function animateCharacter(ch, dt, moving, pose, speed = 1) {
     case 'shrug': l = r = [-0.3, -1.3, 0.6]; break;
     case 'clap': { const c = Math.abs(Math.sin(ph * 8)) * 0.3; l = r = [-1.2, -0.8, -0.35 + c]; break; }
   }
-  if (u.holdL && RIGHT_ONLY.has(pose)) l = [u.holdL[0] + (moving && pose === 'walk' ? Math.sin(ph) * 0.08 : 0), u.holdL[1], u.holdL[2]];
+  if (u.holdL && RIGHT_ONLY.has(pose)) l = [u.holdL[0] + (pose === 'walk' ? Math.sin(ph) * 0.08 * W : 0), u.holdL[1], u.holdL[2]];
   // knocked down: arms flung out and flopping, legs loose
   const rag = u.rag, rk = rag ? Math.min(1, Math.max(0, rag.k)) : 0;
   if (rk > 0) {
@@ -646,7 +654,7 @@ export function animateCharacter(ch, dt, moving, pose, speed = 1) {
   P.armR.rotation.set(a[3], 0, a[5]); P.elbowR.rotation.set(a[4], 0, a[6]);
 
   P.head.rotation.x = pose === 'work' || pose === 'clean' ? 0.25 : pose === 'nod' ? Math.abs(Math.sin(ph * 4)) * 0.35 : pose === 'shrug' ? -0.1 : u.holdL === ARM_HOLD.phone ? 0.3 : 0;
-  P.head.rotation.y = moving ? 0 : Math.sin(ph * 0.35) * 0.25;
-  P.head.rotation.z = moving ? Math.sin(ph) * 0.06 : pose === 'shrug' ? 0.15 : 0;
+  P.head.rotation.y = (1 - W) * Math.sin(ph * 0.35) * 0.25;
+  P.head.rotation.z = W * Math.sin(ph) * 0.06 + (pose === 'shrug' ? 0.15 : 0);
   if (rk > 0) { P.head.rotation.x = -0.35 * rk; P.head.rotation.y = 0; P.head.rotation.z = 0.2 * rk; }
 }

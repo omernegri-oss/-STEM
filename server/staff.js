@@ -3,6 +3,7 @@ import { FURNITURE, SHIFTS, PRODUCT_MAP, slotCap, fitsFixture, rackCap } from '.
 import { route } from '../shared/grid.js';
 import { clamp, DOOR_TYPES } from './game.js';
 import { catchThief } from './customers.js';
+import { stepAlong } from './steer.js';
 
 export function staffPresent(game, st) {
   const s = game.s;
@@ -45,16 +46,10 @@ function step(game, st, dt) {
     if (!moveTo(game, st, ...st.dest)) { st.route = null; st.state = 'idle'; st.task = null; return false; }
   }
   if (!st.route || !st.route.length) { st.moving = false; return true; }
-  const [tx, tz, tf] = st.route[0];
-  const dx = tx - st.x, dz = tz - st.z; const d = Math.hypot(dx, dz);
   let sp = 2.4 * Math.min(1.4, eff(game, st));
   if (st.role === 'stocker' && game.s.upgrades.trolleys) sp *= 1.3;
   if (st.role === 'guard' && st.state === 'chasing') sp = Math.max(sp * 1.5, 3.6); // runs after a shoplifter
-  const stp = sp * dt;
-  if (d <= stp) { st.x = tx; st.z = tz; if (tf !== undefined) st.floor = tf; st.route.shift(); }
-  else { st.x += dx / d * stp; st.z += dz / d * stp; st.rot = Math.atan2(dx, dz); }
-  st.moving = true;
-  return !st.route.length;
+  return stepAlong(game, st, st.route, sp, dt);
 }
 
 function faceFixture(st, f) {
@@ -63,7 +58,10 @@ function faceFixture(st, f) {
   st.rot = Math.atan2(f.x + w / 2 - st.x, f.z + d / 2 - st.z);
 }
 function facePoint(st, x, z) { st.rot = Math.atan2(x - st.x, z - st.z); }
-function freeFront(game, f) { const g = game.gridOf(f.floor); return f._fronts.find(t => !g.isBlocked(t[0], t[1])) || f._front; }
+function freeFront(game, f) {
+  const g = game.gridOf(f.floor), open = f._fronts.filter(t => !g.isBlocked(t[0], t[1]));
+  return open.find(t => !game.standingAt(t[0] + 0.5, t[1] + 0.5, f.floor || 0)) || open[0] || f._front; // not where a shopper stands
+}
 
 export function updateStaff(game, dt, dMin) {
   const s = game.s;

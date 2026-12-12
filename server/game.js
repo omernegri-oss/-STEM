@@ -147,6 +147,13 @@ export class Game {
     for (const id of [...this.rt.keys()]) if (!this.fixture(id)) this.rt.delete(id);
   }
   gridOf(floor) { return this.grids[floor || 0] || this.grids[0]; }
+  // is someone (other than `except`) standing on, or heading for, this spot?
+  standingAt(x, z, floor = 0, except = null) {
+    const near = (e) => e !== except && (e.floor || 0) === floor && Math.abs(e.x - x) < 0.45 && Math.abs(e.z - z) < 0.45;
+    for (const c of this.customers) { if (near(c)) return true; const gl = c.goal; if (c !== except && gl && c.path && c.path.length && Math.abs(gl[0] + 0.5 - x) < 0.1 && Math.abs(gl[1] + 0.5 - z) < 0.1 && (gl[2] || 0) === floor) return true; }
+    for (const st of this.s.staff) if (st.present && near(st)) return true;
+    return false;
+  }
   route(ent, x, z, floor = 0) { return route(this.grids, { x: ent.x, z: ent.z, floor: ent.floor || 0 }, { x, z, floor }); }
 
   queueSpots(f) {
@@ -1379,12 +1386,28 @@ export class Game {
     const lanes = [s.d + 4.3, s.d + 3.7, s.d + 13.3, s.d + 13.9], end = s.w + 36;
     const fresh = (w0) => {
       const dir = Math.random() < 0.5 ? 1 : -1;
-      return Object.assign(w0 || { id: this.id() }, { x: w0 ? (dir > 0 ? -36 : end) : -36 + Math.random() * (end + 36), z: lanes[Math.floor(Math.random() * lanes.length)],
+      const lane = lanes[Math.floor(Math.random() * lanes.length)];
+      return Object.assign(w0 || { id: this.id() }, { x: w0 ? (dir > 0 ? -36 : end) : -36 + Math.random() * (end + 36), z: lane, lane,
         dir, speed: 1.0 + Math.random() * 0.6, seed: Math.floor(Math.random() * 1e6), stunT: 0, rot: dir > 0 ? Math.PI / 2 : -Math.PI / 2, moving: true });
     };
     while (this.walkers.length < 8) this.walkers.push(fresh());
     for (const w of this.walkers) {
       if (w.stunT > 0) { w.stunT -= dt; w.moving = false; continue; }
+      w.lane ??= w.z;
+      // step aside for someone just ahead on the pavement (slower walker or one coming the other way), then back
+      let side = 0;
+      for (const o of this.walkers) {
+        if (o === w || o.stunT > 0) continue;
+        const ahead = (o.x - w.x) * w.dir;
+        if (ahead > 0 && ahead < 1.6 && Math.abs(o.z - w.z) < 0.55 && (o.dir !== w.dir || o.speed < w.speed)) side = o.z > w.lane ? -1 : 1;
+      }
+      for (const o of this.customers) { // shoppers coming and going on the pavement
+        if ((o.floor || 0) || o.z < s.d + 1.5) continue;
+        const ahead = (o.x - w.x) * w.dir;
+        if (ahead > 0 && ahead < 1.6 && Math.abs(o.z - w.z) < 0.55) side = o.z > w.lane ? -1 : 1;
+      }
+      const tz = w.lane + side * 0.5;
+      w.z += Math.max(-0.9 * dt, Math.min(0.9 * dt, tz - w.z));
       w.x += w.dir * w.speed * dt; w.rot = w.dir > 0 ? Math.PI / 2 : -Math.PI / 2; w.moving = true;
       if (w.x < -38 || w.x > end + 2) fresh(w);
     }

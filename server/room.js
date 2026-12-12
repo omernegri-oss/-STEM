@@ -198,6 +198,7 @@ export class Room {
     }
     const G = g.pigeons.map(p => [p.id, r2(p.x), r2(p.z)]);
     const WK = g.walkers.map(w => [w.id, r2(w.x), r2(w.z), r2(w.rot), w.moving ? 1 : 0, w.seed, w.stunT > 0 ? 1 : 0]);
-    return { t: 's', time: r2(s.minute), phase: s.phase, cash: s.cash, P, C, S, K, N, G, WK };
+    // st: the server's own tick clock (seconds), so clients can play movement back evenly even when updates arrive in bursts
+    return { t: 's', time: r2(s.minute), st: this.tickN / TICK_RATE, phase: s.phase, cash: s.cash, P, C, S, K, N, G, WK };
   }
 }

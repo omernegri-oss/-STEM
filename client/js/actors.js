@@ -38,6 +38,7 @@ const ROLE_UNIFORM = {
   deli:    { shirt: 0x1a1a1a, apron: 0x6b4a2a, hairnet: true, pants: 0x1a1a1a },
 };
 const FALL_Q = new THREE.Quaternion(), YAW_Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
+const turnToward = (a, b, max) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return a + Math.max(-max, Math.min(max, d)); };
 const lerpAngle = (a, b, t) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return a + d * t; };
 
 export class Actors {
@@ -122,6 +123,19 @@ export class Actors {
 
   applySnapshot(s, myId, localPlayer) {
     this.myId = myId;
+    // movement is played back on the server's tick clock when it sends one (even when updates arrive in bursts
+    // on a busy computer), otherwise on the arrival time of each update
+    let now = performance.now();
+    if (s.st != null) {
+      now = s.st * 1000;
+      if (this.latestSt != null && now < this.latestSt - 1000) { // a new game (the clock restarted)
+        this.clock = null;
+        for (const m of [this.players, this.customers, this.staff, this.walkers]) for (const e of m.values()) e.buf = [];
+      }
+      this.latestSt = now;
+    } else this.latestSt = null;
+    if (this.lastSnap != null && now > this.lastSnap) this.snapGap = Math.min(400, Math.max(30, (this.snapGap || 100) * 0.9 + (now - this.lastSnap) * 0.1));
+    this.lastSnap = now;
     // players
     const seenP = new Set();
     for (const [id, x, z, rot, anim, carry, station, emote, floor, stun, baton, cart, , jy] of s.P) {
@@ -130,7 +144,7 @@ export class Actors {
       if (!e) { e = this.makePlayer(id); this.players.set(id, e); }
       e.fk = 'p:' + id; e.stun = !!stun;
       if (id === myId && localPlayer) { e.local = true; }
-      else { e.tx = x; e.tz = z; e.trot = rot; e.moving = !!anim; e.floor = floor || 0; e.jy = jy || 0; if (e.first) { e.x = x; e.z = z; e.rot = rot; e.first = false; } }
+      else { e.tx = x; e.tz = z; e.trot = rot; e.moving = !!anim; e.floor = floor || 0; e.jy = jy || 0; if (e.first) { e.x = x; e.z = z; e.rot = rot; e.first = false; } this.sample(e, x, z, rot, floor || 0, now); }
       e.carryDept = carry.some(c => c.startsWith('raw:') || c.startsWith('pack:'));
       e.station = station;
       e.carryList = carry;
@@ -149,6 +163,7 @@ export class Actors {
       e.fk = 'c:' + id;
       e.tx = x; e.tz = z; e.trot = rot; e.moving = !!moving; e.floor = floor || 0; e.stun = !!(flags & 16);
       if (e.first) { e.x = x; e.z = z; e.rot = rot; e.first = false; }
+      this.sample(e, x, z, rot, floor || 0, now);
       e.flags = flags;
       // a shoplifter heading for the door gets a red marker so the team can spot them
       const thief = !!(flags & 32);
@@ -183,6 +198,7 @@ export class Actors {
       e.tx = x; e.tz = z; e.trot = rot; e.moving = !!moving; e.state = state; e.stage = state; e.role = role; e.floor = floor || 0; e.stun = !!stun;
       e.carryDept = carryPid && (carryPid.startsWith('raw:') || carryPid.startsWith('pack:'));
       if (e.first) { e.x = x; e.z = z; e.rot = rot; e.first = false; }
+      this.sample(e, x, z, rot, floor || 0, now);
       if (carryPid !== e.carryPid) {
         e.carryPid = carryPid; e.carry.clear();
         if (carryPid) { const b = carryModel(carryPid); b.position.set(0, -0.2, -0.05); e.carry.add(b); }
@@ -209,6 +225,7 @@ export class Actors {
         e = this.makeCustomer(seed); e.basket.visible = false; e.seed = seed; e.kind = 'walker'; e.x = x; e.z = z; e.rot = rot; this.walkers.set(id, e);
       }
       e.fk = 'w:' + id; e.tx = x; e.tz = z; e.trot = rot; e.moving = !!moving; e.stun = !!stun; e.floor = 0;
+      this.sample(e, x, z, rot, 0, now);
     }
     for (const [id, e] of this.walkers) if (!seenW.has(id)) { this.root.remove(e.obj); disposeOwned(e.obj); this.walkers.delete(id); }
   }
@@ -270,37 +287,87 @@ export class Actors {
     if (e.batonObj) e.batonObj.visible = on;
     e.baton = on;
   }
+  // ---- smooth movement: everyone is drawn a moment in the past, moving in straight lines between the
+  // positions the server sent (no speeding up and slowing down between updates), facing where they walk
+  sample(e, x, z, rot, f, now) {
+    const b = e.buf ||= [];
+    const last = b[b.length - 1];
+    if (last && Math.hypot(x - last.x, z - last.z) > 3) { b.length = 0; e.x = x; e.z = z; e.rot = rot; e.vel = 0; } // jumped (end of the street, knocked away)
+    b.push({ t: now, x, z, rot, f });
+    if (b.length > 8) b.shift();
+  }
+  follow(e, now, dt, k) {
+    const b = e.buf;
+    if (!b || !b.length) { e.x += (e.tx - e.x) * k; e.z += (e.tz - e.z) * k; e.rot = lerpAngle(e.rot, e.trot, k); return; }
+    const rt = this.latestSt != null ? this.clock : now - this.delay();
+    while (b.length > 2 && b[1].t <= rt) b.shift();
+    let x, z, rot, f;
+    const a = b[0];
+    if (b.length === 1 || rt <= a.t) ({ x, z, rot, f } = a);
+    else {
+      const c = b[1], t = Math.min(1.2, (rt - a.t) / Math.max(1, c.t - a.t)); // a little past the newest point, never far
+      x = a.x + (c.x - a.x) * t; z = a.z + (c.z - a.z) * t; rot = c.rot; f = t < 0.5 ? a.f : c.f;
+    }
+    e.floor = f;
+    this.motion(e, x, z, dt, b.length > 1, rot, k);
+  }
+  // move to (x, z); work out the real speed for the walk cycle and turn the body toward where it is going
+  motion(e, x, z, dt, track = true, rot = null, k = 0.2) {
+    const px = e.px ?? x, pz = e.pz ?? z, d = Math.hypot(x - px, z - pz);
+    e.x = x; e.z = z; e.px = x; e.pz = z;
+    if (dt > 0) {
+      const inst = d > 2 ? 0 : d / dt;
+      e.vel = (e.vel || 0) + (inst - (e.vel || 0)) * (1 - Math.exp(-dt * 10));
+    }
+    // legs move while the drawn body moves (the server's moving flag arrives a moment before the body stops)
+    if (track) { e.obj.userData.vel = e.vel; e.walking = e.vel > 0.2; } else { delete e.obj.userData.vel; e.walking = undefined; }
+    if (rot == null) return; // the local player turns itself
+    if (e.vel > 0.35 && d > 1e-4 && d < 2) e.rot = turnToward(e.rot, Math.atan2(x - px, z - pz), 10 * dt);
+    else e.rot = lerpAngle(e.rot, rot, k);
+  }
+
+  delay() { return Math.min(260, Math.max(70, (this.snapGap || 100) * 1.5)); }
+
   update(dt, local) {
     const k = 1 - Math.exp(-dt * 12);
+    const now = performance.now();
+    // the frame time handed in is capped for the animations; movement uses the real time that passed
+    const rdt = this.lastUpd != null ? Math.min(1, Math.max(0, (now - this.lastUpd) / 1000)) : dt; this.lastUpd = now;
+    if (this.latestSt != null) { // the playback clock runs in real time and is nudged to stay a little behind the newest update
+      const target = this.latestSt - this.delay();
+      this.clock = this.clock == null ? target : this.clock + rdt * 1000;
+      const diff = target - this.clock;
+      if (Math.abs(diff) > 700) this.clock = target; else this.clock += diff * Math.min(1, rdt * 2.5);
+    }
     for (const [id, e] of this.players) {
       if (e.local && local) { e.x = local.x; e.z = local.z; e.rot = local.rot; e.moving = local.moving; e.floor = local.floor; e.jy = local.jy || 0; }
-      else { e.x += (e.tx - e.x) * k; e.z += (e.tz - e.z) * k; e.rot = lerpAngle(e.rot, e.trot, k); }
+      else this.follow(e, now, rdt, k);
+      if (e.local && local) this.motion(e, e.x, e.z, rdt, true);
       this.place(e);
       const carrying = e.carryList && e.carryList.length;
       const pose = e.station ? 'work' : e.cartOn ? 'cart' : carrying > 1 ? 'truck' : carrying ? 'carry' : (e.gesture && !e.moving) ? GESTURES[e.gesture] || 'walk' : 'walk';
-      animateCharacter(e.obj, dt, e.moving, pose, 1.1);
+      animateCharacter(e.obj, dt, e.walking ?? e.moving, pose, 1.1);
       if (e.swingT > 0) { e.swingT -= dt; const P = e.obj.userData.parts; P.armR.rotation.x = -1.6 - Math.sin((0.3 - e.swingT) / 0.3 * Math.PI) * 0.6; P.armR.rotation.z = 0.2; }
       else if (e.baton && !carrying) { const P = e.obj.userData.parts; P.armR.rotation.x = -0.45; P.elbowR.rotation.x = -0.7; } // baton held ready
       if (e.stun) { const P = e.obj.userData.parts; P.head.rotation.z = Math.sin(performance.now() / 150) * 0.15; }
       e.tag.visible = !e.local;
     }
     for (const e of this.walkers.values()) {
-      if (Math.abs(e.tx - e.x) > 4) { e.x = e.tx; e.z = e.tz; } // came back at the other end of the street
-      e.x += (e.tx - e.x) * k; e.z += (e.tz - e.z) * k; e.rot = lerpAngle(e.rot, e.trot, k);
+      this.follow(e, now, rdt, k);
       this.place(e);
-      animateCharacter(e.obj, dt, e.moving, 'walk', 0.9);
+      animateCharacter(e.obj, dt, e.walking ?? e.moving, 'walk', 0.9);
     }
     for (const e of this.customers.values()) {
-      e.x += (e.tx - e.x) * k; e.z += (e.tz - e.z) * k; e.rot = lerpAngle(e.rot, e.trot, k);
+      this.follow(e, now, rdt, k);
       this.place(e);
-      animateCharacter(e.obj, dt, e.moving, e.cart ? 'cart' : 'basket', 0.85);
+      animateCharacter(e.obj, dt, e.walking ?? e.moving, e.cart ? 'cart' : 'basket', 0.85);
       if (e.upset) { const P = e.obj.userData.parts; P.head.rotation.y = Math.sin(performance.now() / 110) * 0.35; }
     }
     for (const e of this.staff.values()) {
-      e.x += (e.tx - e.x) * k; e.z += (e.tz - e.z) * k; e.rot = lerpAngle(e.rot, e.trot, k);
+      this.follow(e, now, rdt, k);
       this.place(e);
       const pose = e.carryPid ? 'carry' : (e.state === 'working' && !e.moving) || ['stocking', 'clearing', 'cutting', 'taking'].includes(e.state) ? 'work' : e.state === 'cleaning' ? 'clean' : e.mop ? 'mop' : 'walk';
-      animateCharacter(e.obj, dt, e.moving, pose, 1);
+      animateCharacter(e.obj, dt, e.walking ?? e.moving, pose, 1);
       if (e.mop) { // the handle keeps leaning forward to the floor whatever the arm does
         const P = e.obj.userData.parts;
         e.mop.rotation.x = -0.62 - P.armR.rotation.x - P.elbowR.rotation.x - P.torso.rotation.x;

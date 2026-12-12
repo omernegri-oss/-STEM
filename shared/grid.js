@@ -290,11 +290,38 @@ export function onRamp(W, floors, x, z) {
   return x >= s.x && x < s.x + 2 && z >= s.z0 && z < s.z1;
 }
 
+// Can someone (radius r) walk in a straight line from a to b without brushing a blocked tile?
+export function lineClear(g, ax, az, bx, bz, r = 0.3) {
+  const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.12));
+  for (let i = 0; i <= n; i++) {
+    const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n;
+    if (g.isBlocked(Math.floor(x - r), Math.floor(z - r)) || g.isBlocked(Math.floor(x + r), Math.floor(z - r)) ||
+        g.isBlocked(Math.floor(x - r), Math.floor(z + r)) || g.isBlocked(Math.floor(x + r), Math.floor(z + r))) return false;
+  }
+  return true;
+}
+// Straighten a tile path: skip every waypoint that can be seen from the one before it (no zigzag from
+// tile centre to tile centre). The last point always stays, it is where the walker has to end up.
+export function smoothPath(g, sx, sz, pts) {
+  if (pts.length < 2) return pts;
+  const out = [];
+  let ax = sx, az = sz, i = 0;
+  if (g.isBlocked(Math.floor(sx), Math.floor(sz))) { out.push(pts[0]); ax = pts[0][0]; az = pts[0][1]; i = 1; }
+  while (i < pts.length - 1) {
+    let j = i;
+    while (j + 1 < pts.length && lineClear(g, ax, az, pts[j + 1][0], pts[j + 1][1])) j++;
+    if (j === pts.length - 1) break;
+    out.push(pts[j]); ax = pts[j][0]; az = pts[j][1]; i = j + 1;
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+
 // Route between any two points on any floor. Returns [[x, z, floor], ...] (tile centres + stair waypoints) or null.
 export function route(grids, from, to) {
   const g0 = grids[0];
   const ff = from.floor || 0, tf = to.floor || 0;
-  const pts = (g, sx, sz, tx, tz, f) => { const p = g.path(sx, sz, tx, tz); return p ? p.map(([x, z]) => [x + 0.5, z + 0.5, f]) : null; };
+  const pts = (g, sx, sz, tx, tz, f) => { const p = g.path(sx, sz, tx, tz); return p ? smoothPath(g, sx, sz, p.map(([x, z]) => [x + 0.5, z + 0.5, f])) : null; };
   if (ff === tf) return pts(grids[ff], from.x, from.z, to.x, to.z, ff);
   if (!grids[1]) return null;
   const s = stairInfo(g0.W);

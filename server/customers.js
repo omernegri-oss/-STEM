@@ -1,5 +1,6 @@
 // Customer AI: arrive -> browse departments -> pick items -> butcher/deli counters -> queue -> pay -> leave.
 import { PRODUCTS, PRODUCT_MAP, FURNITURE, CLOSE_HOUR, FIRST_NAMES, slotCap, fixtureCats } from '../shared/data.js';
+import { stepAlong } from './steer.js';
 import { rnd, rndi, pick, clamp } from './game.js';
 
 const COUNTER_CATS = ['meat', 'deli'];
@@ -12,7 +13,8 @@ export function spawnCustomer(game, opts = {}) {
   const c = {
     id: game.id(), seed: rndi(1, 1e6), name: pick(FIRST_NAMES),
     x: left ? -13 : s.w + 13, z: lane + rnd(-0.2, 0.2), rot: left ? Math.PI / 2 : -Math.PI / 2, moving: true,
-    state: 'arrive', floor: 0, wp: [[s.doorX + 1, lane, 0], [s.doorX + 1, s.d + 1.2, 0], [s.doorX + 1 + rnd(-0.4, 0.4), s.d - 0.5, 0]],
+    // shoppers keep to one side of the doorway coming in and to the other going out, so they do not walk into each other
+    state: 'arrive', floor: 0, wp: [[s.doorX + 1.45, lane, 0], [s.doorX + 1.45, s.d + 1.2, 0], [s.doorX + 1.4 + rnd(-0.15, 0.15), s.d - 0.5, 0]],
     path: null, goal: null, pathVer: 0, speed: rnd(1.6, 2.2),
     list: [], basket: [], counterReq: null, counterDone: false,
     patience: rnd(140, 220) * (s.upgrades.music ? 1.2 : 1), // shoppers wait a while before giving up mood: 70, timer: 0, thought: '', thoughtT: 0,
@@ -98,13 +100,8 @@ function goTo(game, c, tx, tz, tf = 0) {
 function walk(game, c, dt) {
   const list = c.path && c.path.length ? c.path : c.wp;
   if (!list || !list.length) { c.moving = false; return true; }
-  const [tx, tz, tf] = list[0];
-  const dx = tx - c.x, dz = tz - c.z; const d = Math.hypot(dx, dz);
-  const step = c.speed * dt;
-  if (d <= step) { c.x = tx; c.z = tz; if (tf !== undefined) c.floor = tf; list.shift(); }
-  else { c.x += dx / d * step; c.z += dz / d * step; c.rot = Math.atan2(dx, dz); }
-  c.moving = true;
-  return !list.length && !(c.wp && c.wp.length) && !(c.path && c.path.length);
+  stepAlong(game, c, list, c.speed, dt);
+  return !(c.wp && c.wp.length) && !(c.path && c.path.length);
 }
 
 function face(c, f) {
@@ -118,7 +115,8 @@ function nearestFront(game, c, f) {
   const g = game.gridOf(f.floor);
   for (const t of f._fronts || [f._front]) {
     if (!g.isInterior(t[0], t[1]) || g.isBlocked(t[0], t[1])) continue;
-    const d = Math.hypot(t[0] + 0.5 - c.x, t[1] + 0.5 - c.z);
+    // rather a free spot in front of the shelf than one where someone already stands
+    const d = Math.hypot(t[0] + 0.5 - c.x, t[1] + 0.5 - c.z) + (game.standingAt(t[0] + 0.5, t[1] + 0.5, f.floor || 0, c) ? 3 : 0);
     if (d < bd) { bd = d; best = t; }
   }
   return best;
@@ -443,18 +441,15 @@ export function updateCustomers(game, dt, dMin) {
         if (c.stunT > 0) { c.stunT -= dt; c.moving = false; break; }
         if (!c.wp && !c.path) {
           if (c.z < s.d || (c.floor || 0) > 0) {
-            if (!goTo(game, c, s.doorX + (Math.random() < 0.5 ? 0 : 1), s.d - 1, 0)) { c.dead = true; break; }
+            if (!goTo(game, c, s.doorX, s.d - 1, 0)) { c.dead = true; break; }
           }
-          c.wp = [[s.doorX + 1, s.d + 1.2, 0], [s.doorX + 1, s.d + 3.6, 0], [c.exitSide, s.d + 3.6, 0]];
+          c.wp = [[s.doorX + 0.6, s.d + 1.2, 0], [s.doorX + 0.6, s.d + 2.9, 0], [c.exitSide, s.d + 2.9 + rnd(-0.15, 0.15), 0]];
           if (c.z >= s.d) c.path = [];
         }
         if (c.path && c.path.length) { walk(game, c, dt); break; }
         const list = c.wp;
         if (!list || !list.length) { c.dead = true; break; }
-        const [tx, tz] = list[0];
-        const dx = tx - c.x, dz = tz - c.z; const d = Math.hypot(dx, dz); const step = c.speed * dt;
-        if (d <= step) { c.x = tx; c.z = tz; list.shift(); } else { c.x += dx / d * step; c.z += dz / d * step; c.rot = Math.atan2(dx, dz); }
-        c.moving = true;
+        stepAlong(game, c, list, c.speed, dt);
         if (!list.length) c.dead = true;
         // a shoplifter who makes it out of the door is gone with the goods
         if (c.stealing && !c.caught && !c.escaped && c.z > s.d + 0.6) escaped(game, c);

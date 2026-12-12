@@ -79,7 +79,7 @@ const render = (cam) => E((cam) => {
   sun.target.position.set(...cam.at); sun.position.set(cam.at[0] + 5, 10, cam.at[2] + 8);
   renderer.render(scene, camera); return true;
 }, cam);
-const clear = () => E(() => { const { root } = window.__st; root.clear(); });
+const clear = () => E(() => { const { root } = window.__st; root.clear(); root.position.set(0, 0, 0); });
 
 // ------------------------------------------------------------------ triangles per product
 const tris = await E(() => {
@@ -145,6 +145,12 @@ for (const cat of CATS) {
   }, cat);
   const dist = Math.max(0.5, Math.max(box.w * 0.95, box.d * 1.5));
   await render({ pos: [0, dist * 0.62, dist], at: [0, 0.04, -0.02], fov: 32 }); await page.screenshot({ path: `${OUT}/${TAG}-${cat}.png` });
+  if (cat === 'meat' || cat === 'deli') { // up close, half a department at a time
+    for (const [k, side] of [['a', -1], ['b', 1]]) {
+      const cx = side * box.w * 0.25;
+      await render({ pos: [cx, box.d * 0.55 + 0.1, box.d * 0.62 + 0.18], at: [cx, 0.02, box.d * 0.08], fov: 34 }); await page.screenshot({ path: `${OUT}/${TAG}-${cat}-close-${k}.png` });
+    }
+  }
   if (cat === 'bakery') { // the crust up close
     await render({ pos: [-box.w * 0.22, 0.28, box.d * 0.5 + 0.38], at: [-box.w * 0.22, 0.03, box.d * 0.2], fov: 32 }); await page.screenshot({ path: `${OUT}/${TAG}-bread-close.png` });
   }
@@ -187,8 +193,8 @@ if (want('fresh')) {
   await clear();
   await E(() => {
     const { stock } = window.__st;
-    stock('butcher', ['groundbeef', 'chicken', 'ribeye', 'sausages'], -1.65, 0);
-    stock('deli', ['ham', 'salami', 'gouda', 'sushi'], 1.65, 0);
+    stock('butcher', ['ribeye', 'tbone', 'burgers', 'skewers'], -1.65, 0);
+    stock('deli', ['gouda', 'bluecheese', 'cheddar', 'mozzarella'], 1.65, 0);
   });
   await render({ pos: [0, 2.1, 4.4], at: [0, 0.7, 0.9], fov: 42 }); await page.screenshot({ path: `${OUT}/${TAG}-counters.png` });
 }

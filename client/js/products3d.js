@@ -205,6 +205,72 @@ function croissantGeo() {
   return g;
 }
 
+// ---- cuts of meat: a thick slab with rounded edges and a slightly domed face. Its uv holds, as one painting, the
+// face of the cut seen from above (v 0.3..1) and its sides unrolled as a strip (v 0..0.27, u = angle / 2π), so the
+// painter (cutMaps) knows for every texel whether it is on the face or the side, how far in from the edge it is and
+// in which direction - and puts the fat cap, the marbling, the bone and the grain exactly where they belong.
+const CUT_K = 1.3; // the view from above covers ±1.3 × the half sizes
+const wav = (s, a1, a2, a3) => (a) => 1 + a1 * Math.sin(2 * a + s) + a2 * Math.sin(3 * a + 2 * s) + a3 * Math.sin(5 * a + 3 * s);
+// angles: 0 = +x (right), π/2 = +z (the front, towards the customer), π = left, 3π/2 = the back
+const CUTS = {
+  ribeye: { rx: 0.074, rz: 0.056, h: 0.024, R: wav(1, 0.06, 0.045, 0.02), fat: [2.2, 4.3], cap: 0.0095, marb: 0.6, kernel: true, base: 0x7e1020, seed: 1 },
+  wagyu: { rx: 0.068, rz: 0.052, h: 0.02, R: wav(4, 0.05, 0.04, 0.02), fat: [3.5, 5.4], cap: 0.0065, marb: 1.8, base: 0xa22a3a, seed: 2 },
+  tbone: { rx: 0.08, rz: 0.06, h: 0.022, R: wav(7, 0.04, 0.03, 0.02), fat: [2.4, 4.4], cap: 0.0085, marb: 0.45, bone: true, base: 0x7a1020, seed: 3 },
+  lamb: { rx: 0.03, rz: 0.025, h: 0.017, R: wav(2, 0.05, 0.03, 0.02), fat: [3.3, 6.1], cap: 0.0055, marb: 0.25, base: 0x92202e, fatCol: 0xf6f1e7, seed: 5 },
+  chicken: { rx: 0.066, rz: 0.031, h: 0.02, R: (a) => (1 - 0.3 * Math.cos(a)) * (1 + 0.03 * Math.sin(3 * a + 1)), dome: 0.6, paint: 'chicken', seed: 6 },
+  burger: { rx: 0.035, rz: 0.035, h: 0.013, R: wav(3, 0.015, 0.02, 0.012), dome: 0.1, bev: 0.004, paint: 'mince', seed: 8 },
+};
+// a soft window over an angle range [a0, a1] (a1 may pass 2π)
+const winA = (a, [a0, a1], soft = 0.3) => Math.max(...[a, a + Math.PI * 2].map(t => smooth(a0 - soft, a0, t) * (1 - smooth(a1, a1 + soft, t))));
+function cutSlab(C) {
+  const { rx, rz, h, R } = C, n = 44, bev = C.bev || Math.min(0.005, h * 0.3), lift = h * (C.dome ?? 0.12);
+  const pos = [], uv = [], idx = [];
+  const topUV = (x, z) => [0.5 + x / (2 * rx * CUT_K), 0.3 + 0.7 * (0.5 + z / (2 * rz * CUT_K))];
+  // a ring of the outline at height y, pulled in by `inset` metres and scaled by `scale` (inner rings of the face)
+  const ring = (y, inset, scale, side) => {
+    const ids = [];
+    for (let i = 0; i <= n; i++) {
+      const a = (i % n) / n * Math.PI * 2, r = R(a), ex = rx * r * Math.cos(a), ez = rz * r * Math.sin(a), l = Math.hypot(ex, ez), k = scale * (1 - inset / l);
+      const x = ex * k, z = ez * k, yy = scale < 1 ? y + lift * (1 - scale * scale) + wob(x * 90 + C.seed, 1, z * 90) * h * 0.05 : y;
+      pos.push(x, yy, z); if (side) uv.push(i / n, 0.27 * clamp01(y / h)); else uv.push(...topUV(x, z));
+      ids.push(pos.length / 3 - 1);
+    }
+    return ids;
+  };
+  const strip = (A, B) => { for (let i = 0; i < n; i++) idx.push(A[i], B[i], A[i + 1], A[i + 1], B[i], B[i + 1]); };
+  const bot = ring(0, bev * 0.5, 1, false);
+  const s0 = ring(0, bev * 0.5, 1, true), s1 = ring(h * 0.5, -0.0012, 1, true), s2 = ring(h - bev, 0, 1, true);
+  const t0 = ring(h - bev, 0, 1, false), t1 = ring(h - bev * 0.3, bev * 0.45, 1, false), t2 = ring(h, bev, 1, false);
+  const inner = [0.75, 0.5, 0.25].map(s => ring(h, bev, s, false));
+  strip(s0, s1); strip(s1, s2); strip(t0, t1); strip(t1, t2); strip(t2, inner[0]); strip(inner[0], inner[1]); strip(inner[1], inner[2]);
+  const ct = pos.length / 3; pos.push(0, h + lift, 0); uv.push(...topUV(0, 0));
+  const cb = pos.length / 3; pos.push(0, 0, 0); uv.push(...topUV(0, 0));
+  for (let i = 0; i < n; i++) { idx.push(ct, inner[2][i + 1], inner[2][i]); idx.push(cb, bot[i], bot[i + 1]); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  return organic(g, () => {}, true); // smooth normals across the uv seams
+}
+// a rounded chunk (kebab meat, cheese crumbs): a box pushed half-way to a ball, uv kept per face
+const chunkGeo = (sx, sy, sz, seed = 0) => organic(new THREE.BoxGeometry(1, 1, 1, 2, 2, 2), v => {
+  const n = v.clone().normalize().multiplyScalar(0.62); v.lerp(n, 0.45); v.multiplyScalar(1 + wob(v.x * 5 + seed, v.y * 5, v.z * 5) * 0.12); v.set(v.x * sx, v.y * sy, v.z * sz);
+}, true);
+// the wedge of a cheese wheel: rind on the top, the bottom and the round side; the two cut faces show the paste
+// (uv of a cut face: u from the centre of the wheel (0) to the rind (1), v from the bottom to the top). Turned so
+// that one cut face looks at the customer.
+function cheeseWedge(r, h, th, paste = 'cheese', rind = 'rind') {
+  const m = model();
+  m.add(new THREE.CylinderGeometry(r, r, h, 16, 1, true, -th / 2, th), rind, tf(0, h / 2, 0));
+  m.add(new THREE.CircleGeometry(r, 16, -th / 2 - Math.PI / 2, th).rotateX(-Math.PI / 2), rind, tf(0, h, 0));
+  m.add(new THREE.CircleGeometry(r, 16, Math.PI / 2 - th / 2, th).rotateX(Math.PI / 2), rind);
+  const quad = (a, b, c, d, us) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([us[0], 0, us[1], 0, us[2], 1, us[0], 0, us[2], 1, us[3], 1], 2)); g.computeVertexNormals(); return g; };
+  const end = (t) => [r * Math.sin(t), r * Math.cos(t)];
+  { const [ex, ez] = end(-th / 2); m.add(quad([0, 0, 0], [ex, 0, ez], [ex, h, ez], [0, h, 0], [0, 1, 1, 0]), paste); }
+  { const [ex, ez] = end(th / 2); m.add(quad([ex, 0, ez], [0, 0, 0], [0, h, 0], [ex, h, ez], [1, 0, 0, 1]), paste); }
+  return m;
+}
+// turn a finished model about y and centre it over the origin
+function turnCentre(g, ry) { g.rotateY(ry); g.computeBoundingBox(); const b = g.boundingBox; g.translate(-(b.min.x + b.max.x) / 2, 0, -(b.min.z + b.max.z) / 2); g.computeBoundingSphere(); return g; }
+
 // ---------------------------------------------------------------- shapes
 const D_ = (k) => D[k];
 export const SHAPE_MATS = {}; // shape -> material role of each group
@@ -394,57 +460,86 @@ function build() {
     }
   }
 
-  // --- meat on foam trays (with a printed sticker)
+  // --- meat on foam trays, under a clear film, with a printed sticker
   {
     const w = D.slab.w, d = D.slab.d, sticker = () => new THREE.PlaneGeometry(0.06, 0.045).rotateX(-Math.PI / 2);
-    const tray = (m, dark = false) => m.add(softBox(w, 0.012, d, 0.005), dark ? 'trayDark' : 'tray', tf(0, 0.006, 0))
-      .add(softBox(w, 0.006, 0.006, 0.0025), dark ? 'trayDark' : 'tray', tf(0, 0.014, d / 2 - 0.003)).add(softBox(w, 0.006, 0.006, 0.0025), dark ? 'trayDark' : 'tray', tf(0, 0.014, -d / 2 + 0.003))
-      .add(softBox(0.006, 0.006, d, 0.0025), dark ? 'trayDark' : 'tray', tf(w / 2 - 0.003, 0.014, 0)).add(softBox(0.006, 0.006, d, 0.0025), dark ? 'trayDark' : 'tray', tf(-w / 2 + 0.003, 0.014, 0));
-    // a cut of meat: a soft irregular slab; `fat` gives it a creamy rim on one side
-    const slab = (rx, rz, h, seed = 1) => planarUV(organic(lathe([[0.0005, 0], [0.88, 0], [1, 0.3], [0.97, 0.78], [0.82, 1], [0.0005, 1]], 20), v => {
-      const a = Math.atan2(v.z, v.x), k = 1 + 0.09 * Math.sin(a * 2 + seed) + 0.05 * Math.sin(a * 3 + seed * 2);
-      v.set(v.x * rx * k, v.y * h * (1 + wob(v.x * 3, seed, v.z * 3) * 0.12), v.z * rz * k);
-    }), rx * 2.2, rz * 2.2);
-    const steak = (id, lean = 1) => {
-      const m = tray(model());
-      m.add(slab(w * 0.42, d * 0.38, 0.016 * lean, id.length), 'steak', tf(0.004, 0.012, 0));
-      m.add(slab(w * 0.44, d * 0.4, 0.013 * lean, id.length), 'fat', tf(-0.004, 0.012, -0.006));
-      m.add(sticker(), 'label', tf(w * 0.28, 0.031, d * 0.24, 0, -0.2, 0));
-      return byId(id, m);
+    const trayParts = (m, role) => m.add(softBox(w, 0.012, d, 0.005), role, tf(0, 0.006, 0))
+      .add(softBox(w, 0.006, 0.006, 0.0025), role, tf(0, 0.014, d / 2 - 0.003)).add(softBox(w, 0.006, 0.006, 0.0025), role, tf(0, 0.014, -d / 2 + 0.003))
+      .add(softBox(0.006, 0.006, d, 0.0025), role, tf(w / 2 - 0.003, 0.014, 0)).add(softBox(0.006, 0.006, d, 0.0025), role, tf(-w / 2 + 0.003, 0.014, 0));
+    const tray = (m, dark = false) => trayParts(m, dark ? 'trayDark' : 'tray');
+    // the cling film: flat over the food, falling steeply to the rim of the tray
+    const film = (m, top) => {
+      const g = new THREE.PlaneGeometry(w * 0.99, d * 0.99, 10, 8).rotateX(-Math.PI / 2), p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) { const fx = Math.abs(p.getX(i)) / (w / 2), fz = Math.abs(p.getZ(i)) / (d / 2); p.setY(i, 0.017 + (top - 0.017) * (1 - fx ** 8) * (1 - fz ** 8)); }
+      g.computeVertexNormals(); return m.add(g, 'film').add(sticker(), 'label', tf(w * 0.3, top + 0.0012, d * 0.27, 0, -0.2, 0));
     };
-    steak('ribeye'); steak('wagyu', 0.9);
-    put('slab', tray(model()).add(slab(w * 0.42, d * 0.38, 0.016), 'plain', tf(0, 0.012, 0)).add(sticker(), 'label', tf(w * 0.28, 0.03, d * 0.24, 0, -0.2, 0)));
-    // ground beef: a soft mound, flat-shaded so it reads as mince
-    {
-      const m = tray(model());
-      m.add(organic(new THREE.SphereGeometry(1, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2), v => { v.set(v.x * w * 0.42, v.y * 0.026, v.z * d * 0.38); const k = 1 + wob(v.x * 150, v.y * 300, v.z * 150) * 0.08; v.x *= k; v.z *= k; v.y *= 1 + wob(v.z * 220, v.x * 220, 1) * 0.25; }), 'mince', tf(0, 0.012, 0));
-      m.add(sticker(), 'label', tf(w * 0.3, 0.035, d * 0.26, 0, -0.2, 0));
-      byId('groundbeef', m);
+    const BASE_Y = 0.012;
+    // steaks: one thick cut, the fat cap on one side (and on the T-bone, the bone)
+    for (const id of ['ribeye', 'wagyu', 'tbone']) {
+      const C = CUTS[id], m = tray(model(), id === 'wagyu');
+      m.add(cutSlab(C), 'steak', tf(0, BASE_Y, 0));
+      byId(id, film(m, BASE_Y + C.h * 1.15 + 0.004));
     }
-    // chicken breast fillets: two plump teardrops
+    // lamb chops: three small cuts, each with its fat rim and a cleaned rib bone
     {
-      const m = tray(model());
-      const fillet = organic(new THREE.SphereGeometry(1, 16, 8), v => { const t = (v.x + 1) / 2; v.set(v.x * 0.07, Math.max(v.y, -0.3) * 0.018 * (1.1 - t * 0.5), v.z * 0.03 * (1.15 - t * 0.65)); });
-      m.add(fillet, 'plain', tf(-0.002, 0.02, -0.026, 0, 0.25, 0)).add(fillet, 'plain', tf(0.006, 0.02, 0.028, 0, -0.2, 0));
-      m.add(sticker(), 'label', tf(w * 0.3, 0.036, d * 0.26, 0, -0.2, 0));
-      byId('chicken', m);
-    }
-    // lamb chops: three chops with a cap of fat and a cleaned bone
-    {
-      const m = tray(model());
+      const C = CUTS.lamb, m = tray(model()), chop = cutSlab(C);
       for (let i = 0; i < 3; i++) {
-        const x = (i - 1) * 0.058, rz = 0.18 * (i - 1);
-        m.add(slab(0.03, 0.026, 0.014, i + 2), 'steak', tf(x, 0.013, -0.012, 0, rz, 0));
-        m.add(slab(0.033, 0.029, 0.011, i + 2), 'fat', tf(x - 0.002, 0.013, -0.016, 0, rz, 0));
-        m.add(cyl(0.0045, 0.005, 0.05, 6), 'bone', tf(x + Math.sin(rz) * 0.03, 0.02, 0.03, Math.PI / 2, 0, rz));
+        const x = (i - 1) * 0.062, ry = 0.18 * (i - 1);
+        m.add(chop, 'steak', tf(x, BASE_Y, -0.022, 0, ry, 0));
+        m.add(cyl(0.0042, 0.0052, 0.06, 7).rotateX(Math.PI / 2).translate(0, 0, 0.052), 'bone', tf(x, BASE_Y + C.h * 0.5, -0.022, 0, ry, 0));
       }
-      m.add(sticker(), 'label', tf(w * 0.32, 0.03, d * 0.3, 0, -0.2, 0));
-      byId('lamb', m);
+      byId('lamb', film(m, BASE_Y + C.h * 1.15 + 0.004));
     }
+    // chicken breast: two plump fillets
+    {
+      const C = CUTS.chicken, m = tray(model()), f = cutSlab(C);
+      m.add(f, 'chick', tf(0.004, BASE_Y, -0.032, 0, 0.12, 0)).add(f, 'chick', tf(-0.002, BASE_Y, 0.032, 0, Math.PI + 0.1, 0));
+      byId('chicken', film(m, BASE_Y + C.h * 1.6 + 0.004));
+    }
+    // burgers: four patties, each on a square of waxed paper
+    {
+      const C = CUTS.burger, m = tray(model()), patty = cutSlab(C), paper = new THREE.PlaneGeometry(0.08, 0.068).rotateX(-Math.PI / 2);
+      for (let i = 0; i < 4; i++) {
+        const x = (i % 2 - 0.5) * 0.086, z = (Math.floor(i / 2) - 0.5) * 0.07;
+        m.add(paper, 'paper', tf(x, BASE_Y + 0.0006, z, 0, (i - 1.5) * 0.05, 0)).add(patty, 'mince', tf(x, BASE_Y + 0.001, z, 0, i * 1.3, 0));
+      }
+      byId('burgers', film(m, BASE_Y + C.h * 1.1 + 0.004));
+    }
+    // ground beef: a soft mound of mince
+    {
+      const m = tray(model());
+      m.add(planarUV(organic(new THREE.SphereGeometry(1, 22, 9, 0, Math.PI * 2, 0, Math.PI / 2), v => { v.set(v.x * w * 0.42, v.y * 0.026, v.z * d * 0.38); const k = 1 + wob(v.x * 150, v.y * 300, v.z * 150) * 0.06; v.x *= k; v.z *= k; v.y *= 1 + wob(v.z * 220, v.x * 220, 1) * 0.2; }), w * 0.9, d * 0.82), 'mince', tf(0, BASE_Y, 0));
+      byId('groundbeef', film(m, BASE_Y + 0.03));
+    }
+    // kebabs: six hand-shaped logs of spiced mince with parsley, on a dark tray
+    {
+      const m = tray(model(), true), L = 0.084, r = 0.0105;
+      const log = tube(curve3([[-L / 2, 0, 0], [0, 0.0008, 0.001], [L / 2, 0, 0]]), 18, t => r * Math.pow(Math.sin(Math.PI * clamp01(t)), 0.32) * (1 + 0.07 * Math.sin(t * Math.PI * 9)) + 0.0006, { radial: 10, flatY: 0.6 });
+      for (let i = 0; i < 6; i++) m.add(log, 'mince', tf((i % 2 - 0.5) * 0.094, BASE_Y + r * 0.62, (Math.floor(i / 2) - 1) * 0.044, 0, (i % 3 - 1) * 0.06, 0));
+      byId('kebabs', film(m, BASE_Y + r * 1.7 + 0.004));
+    }
+    // chicken skewers: marinated chunks with red and green pepper and onion on wooden sticks
+    {
+      const m = tray(model()), stick = cyl(0.0016, 0.0016, 0.19, 5).rotateZ(Math.PI / 2), tip = cyl(0.0001, 0.0016, 0.012, 5).rotateZ(-Math.PI / 2);
+      const chunks = [chunkGeo(0.021, 0.019, 0.02, 1), chunkGeo(0.02, 0.02, 0.021, 2)];
+      const pep = organic(new THREE.BoxGeometry(0.02, 0.018, 0.0035, 3, 1, 1), v => { v.z -= v.x * v.x * 10; }, true);
+      const onion = organic(new THREE.BoxGeometry(0.018, 0.017, 0.006, 3, 1, 1), v => { v.z -= v.x * v.x * 9; }, true);
+      for (let s = 0; s < 4; s++) {
+        const z = (s - 1.5) * 0.034, y = BASE_Y + 0.011;
+        m.add(stick, 'wood', tf(0, y, z)).add(tip, 'wood', tf(0.101, y, z));
+        ['c', 'r', 'c', 'o', 'c', 'g', 'c'].forEach((k, i) => {
+          const x = -0.066 + i * 0.022, rot = tf(x, y, z, (i * 1.7 + s) % 3 * 0.3, Math.PI / 2, (i + s) % 2 * 0.2);
+          if (k === 'c') m.add(chunks[(i + s) % 2], 'chunk', rot); else m.add(k === 'o' ? onion : pep, k === 'r' ? 'pepperR' : k === 'g' ? 'pepperG' : 'onion', rot);
+        });
+      }
+      byId('skewers', film(m, BASE_Y + 0.026));
+    }
+    // a generic cut for any other meat on a tray
+    put('slab', tray(model()).add(cutSlab(CUTS.ribeye), 'plain', tf(0, BASE_Y, 0)).add(sticker(), 'label', tf(w * 0.3, 0.04, d * 0.27, 0, -0.2, 0)));
     // BBQ ribs: a glazed rack with bone ends showing on one side
     {
       const m = tray(model(), true);
-      m.add(organic(softBox(w * 0.82, 0.024, d * 0.6, 0.01), v => { v.y += Math.max(0, v.y) * Math.cos(v.x * 95) * 0.25; }), 'plain', tf(0, 0.024, 0));
+      m.add(planarUV(organic(softBox(w * 0.82, 0.024, d * 0.6, 0.01), v => { v.y += Math.max(0, v.y) * Math.cos(v.x * 95) * 0.25; }), w * 0.82, d * 0.6), 'glaze', tf(0, 0.024, 0));
       for (let i = 0; i < 6; i++) m.add(cyl(0.0045, 0.0045, 0.016, 6), 'bone', tf(-w * 0.34 + i * w * 0.135, 0.022, d * 0.33, Math.PI / 2, 0, 0));
       m.add(sticker(), 'label', tf(w * 0.3, 0.039, -d * 0.24, 0, 0.2, 0));
       byId('ribs', m);
@@ -454,7 +549,7 @@ function build() {
       const m = tray(model());
       for (let i = 0; i < 3; i++) {
         const z = (i - 1) * 0.028;
-        m.add(tube(curve3([[-0.085, 0.022, z], [0, 0.023, z + 0.006], [0.085, 0.022, z]]), 18, t => 0.012 * Math.pow(Math.sin(Math.PI * clamp01(t)), 0.25) + 0.0008, { radial: 10 }), 'plain');
+        m.add(tube(curve3([[-0.085, 0.022, z], [0, 0.023, z + 0.006], [0.085, 0.022, z]]), 18, t => 0.012 * Math.pow(Math.sin(Math.PI * clamp01(t)), 0.25) + 0.0008, { radial: 10 }), 'sausage');
       }
       m.add(sticker(), 'label', tf(D.long.w * 0.3, 0.037, 0.03, 0, -0.2, 0));
       byId('sausages', m);
@@ -474,17 +569,21 @@ function build() {
     sm.add(new THREE.CircleGeometry(0.021, 16).rotateY(Math.PI / 2), 'cut', tf(L * 0.44, 0.022, 0));
     for (const x of [-0.04, 0.0, 0.04]) sm.add(new THREE.TorusGeometry(0.0214, 0.0012, 4, 16), 'string', tf(x, 0.022, 0, 0, Math.PI / 2, 0));
     byId('salami', sm);
-    // gouda wedge: yellow cut faces with holes, red wax rind on the round side
+    // cheeses: a gouda wedge in red wax, a blue cheese wedge with its natural rind, a block of orange cheddar and
+    // a ball of fresh mozzarella in a clear bag of brine
     {
-      const r = D.wedge.w * 0.95, h = D.wedge.h, th = Math.PI / 3.2, gm = model();
-      gm.add(new THREE.CylinderGeometry(r, r, h, 14, 1, true, -th / 2, th), 'rind', tf(0, h / 2, 0));
-      gm.add(new THREE.CircleGeometry(r, 14, -th / 2 - Math.PI / 2, th).rotateX(-Math.PI / 2), 'cheese', tf(0, h, 0));
-      gm.add(new THREE.CircleGeometry(r, 14, Math.PI / 2 - th / 2, th).rotateX(Math.PI / 2), 'cheese');
-      const quad = (a, b, c, d) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], 2)); g.computeVertexNormals(); return g; };
-      const end = (t) => [r * Math.sin(t), r * Math.cos(t)];
-      { const [ex, ez] = end(-th / 2); gm.add(quad([0, 0, 0], [ex, 0, ez], [ex, h, ez], [0, h, 0]), 'cheese'); }
-      { const [ex, ez] = end(th / 2); gm.add(quad([ex, 0, ez], [0, 0, 0], [0, h, 0], [ex, h, ez]), 'cheese'); }
-      const geo = put('wedge', gm); geo.translate(0, 0, -r * 0.5); geo.computeBoundingSphere();
+      const gouda = put('wedge', cheeseWedge(D.wedge.w * 0.95, D.wedge.h, Math.PI / 3.2)); turnCentre(gouda, Math.PI / 2 + Math.PI / 6.4 - 0.25);
+      byId('bluecheese', cheeseWedge(D.wedge.w * 0.85, D.wedge.h * 0.78, Math.PI / 3.6)); turnCentre(ID_GEO.bluecheese, Math.PI / 2 + Math.PI / 7.2 - 0.25);
+      const cb = model(), bw = 0.12, bh = 0.062, bd = 0.08;
+      cb.add(organic(softBox(bw, bh, bd, 0.004), v => { v.y += wob(v.x * 70, 2, v.z * 70) * 0.0008; }, true), 'cheese', tf(0, bh / 2, 0));
+      cb.add(new THREE.PlaneGeometry(0.05, 0.034).rotateX(-Math.PI / 2), 'label', tf(bw * 0.18, bh + 0.0008, bd * 0.12, 0, -0.15, 0));
+      byId('cheddar', cb);
+      const R = D.sphere.w / 2, mz = model();
+      mz.add(organic(new THREE.SphereGeometry(1, 18, 12), v => { v.set(v.x * R * 0.74, v.y * R * 0.66, v.z * R * 0.7); if (v.y > R * 0.52) { v.x *= 0.82; v.z *= 0.82; } }, true), 'mozz', tf(0, R * 0.72, 0));
+      mz.add(organic(new THREE.SphereGeometry(1, 16, 10), v => { v.set(v.x * R * 0.95, (v.y > 0 ? v.y * 1.05 : v.y * 0.85) * R * 0.88, v.z * R * 0.86); }), 'film', tf(0, R * 0.78, 0));
+      mz.add(softBox(R * 1.3, 0.014, 0.002, 0.001), 'film', tf(0, R * 1.66, 0));
+      mz.add(new THREE.PlaneGeometry(R * 1.1, R * 0.62), 'label', tf(0, R * 0.8, R * 0.86 + 0.0015));
+      byId('mozzarella', mz);
     }
     // rotisserie chicken: golden body, drumsticks with bone ends, wings
     {
@@ -587,7 +686,7 @@ const BRAND_STYLE = {
 const BRANDS = Object.keys(BRAND_STYLE);
 const BRAND_FOR = { pasta: 'Casa Bella', tomsauce: 'Casa Bella', olives: 'Casa Bella', salami: 'Casa Bella', truffle: 'Maple & Co', wine: 'Maple & Co', wagyu: 'Maple & Co', honey: 'Golden Fields', flour: 'Golden Fields', cereal: 'Golden Fields',
   bread: "Miller's", rolls: "Miller's", baguette: "Miller's", croissant: "Miller's", sugar: 'Pantry Pride', rice: 'Pantry Pride', beans: 'Pantry Pride', toiletpaper: 'CloudSoft', detergent: 'Brightwave', washpowder: 'Brightwave', bleach: 'Citrus Clean', dishsoap: 'Citrus Clean', shampoo: 'Silk & Shine', soap: 'Rosewood', water: 'Nordic Choice', fishsticks: 'Blue Harbor', sushi: 'Blue Harbor', milk: 'Valley Farms', butter: 'Valley Farms', cream: 'Valley Farms', eggs: 'Sunny Farm', yogurt: 'Sunny Farm',
-  salad: 'Daily Fresh', hummus: 'Daily Fresh', potsalad: 'Daily Fresh', kombucha: 'Green Leaf', veggies: 'Green Leaf', coffee: 'Maple & Co', chocolate: 'Maple & Co' };
+  salad: 'Daily Fresh', hummus: 'Daily Fresh', mozzarella: 'Casa Bella', bluecheese: 'Maple & Co', tbone: 'Maple & Co', cheddar: 'Valley Farms', skewers: 'Daily Fresh', kebabs: 'Sunny Farm', burgers: 'Pantry Pride', potsalad: 'Daily Fresh', kombucha: 'Green Leaf', veggies: 'Green Leaf', coffee: 'Maple & Co', chocolate: 'Maple & Co' };
 const DESCRIPTOR = { grocery: 'CLASSIC', fridge: 'KEEP REFRIGERATED', frozen: 'KEEP FROZEN  −18°C', produce: 'FRESH', meat: 'FRESH · BUTCHER CUT', deli: 'DELI SELECTION', household: 'HOME CARE', bakery: 'BAKED TODAY' };
 const SIZES = { box: '500 g', flatbox: '400 g', bag: '1 kg', can: '400 g', bottle: '1.5 L', jar: '350 g', carton: '1 L', tub: '150 g', slab: '500 g', wedge: '250 g', pack: '12 ROLLS', jug: '2 L', squeeze: '500 ml', pouch: '3 kg' };
 const SIZE_FOR = { toiletpaper: '12 ROLLS', soap: '4 × 100 g', cereal: '750 g', milk: '1 L · 3%', water: '1.5 L', detergent: '1.5 L · 30 WASHES', washpowder: '3 kg · 40 WASHES' };
@@ -663,9 +762,16 @@ const MOTIFS = {
   washpowder(g, w, h, r) { // a white flower and fresh laundry swirl on a sunburst
     g.fillStyle = 'rgba(255,212,0,0.85)'; for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; g.beginPath(); g.moveTo(w / 2, h * 0.6); g.lineTo(w / 2 + Math.cos(a) * 90, h * 0.6 + Math.sin(a) * 90); g.lineTo(w / 2 + Math.cos(a + 0.18) * 90, h * 0.6 + Math.sin(a + 0.18) * 90); g.fill(); }
     for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; ell(g, w / 2 + Math.cos(a) * 18, h * 0.6 + Math.sin(a) * 18, 16, 10, 0xffffff, a, 0.1); } ball(g, w / 2, h * 0.6, 9, 0xf2c21a); void r; },
+  burgers(g, w, h) { for (const [x, y] of [[0.36, 0.6], [0.63, 0.64]]) { ell(g, w * x, h * y + 7, 48, 18, 0xeee8da, 0, 0.05); ell(g, w * x, h * y, 40, 15, 0x9e2a22, 0, 0.25); g.fillStyle = 'rgba(245,215,205,0.75)'; for (let i = 0; i < 22; i++) g.fillRect(w * x - 32 + (i * 37) % 64, h * y - 9 + (i * 13) % 16, 3, 2); } },
+  skewers(g, w, h) { g.strokeStyle = '#c9a06a'; g.lineWidth = 3; g.beginPath(); g.moveTo(w * 0.1, h * 0.67); g.lineTo(w * 0.9, h * 0.57); g.stroke(); [0xe0a050, 0xc4231b, 0xe0a050, 0xf0e6d8, 0xe0a050, 0x2f7d23, 0xe0a050].forEach((c, i) => { const x = w * (0.2 + i * 0.1), y = h * (0.655 - i * 0.0125); if (c === 0xe0a050) ball(g, x, y, 15, c, 0.3); else ell(g, x, y, 6, 16, c, 0, 0.3); }); },
+  kebabs(g, w, h) { for (let i = 0; i < 3; i++) { g.save(); g.translate(w / 2, h * (0.5 + i * 0.1)); ell(g, 0, 0, 64, 12, 0x8a3324, 0, 0.3); g.fillStyle = '#3b7a29'; for (let k = 0; k < 13; k++) g.fillRect(-54 + k * 9, -5 + (k * 7) % 9, 3, 2); g.restore(); } },
+  tbone(g, w, h, r) { MOTIFS.steak(g, w, h, r, 0xa8322c); g.fillStyle = '#efe3cc'; g.fillRect(w * 0.53, h * 0.47, 7, h * 0.3); g.fillRect(w * 0.37, h * 0.44, w * 0.34, 8); },
+  bluecheese(g, w, h, r) { g.fillStyle = '#efe8d2'; g.beginPath(); g.moveTo(w * 0.2, h * 0.8); g.lineTo(w * 0.8, h * 0.8); g.lineTo(w * 0.66, h * 0.42); g.closePath(); g.fill(); g.strokeStyle = '#3f6273'; g.lineWidth = 2.5; for (let i = 0; i < 9; i++) { const x = w * (0.32 + r() * 0.36), y = h * (0.55 + r() * 0.2); g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 10, y - 6, x + 18 * r(), y + 8); g.stroke(); } g.fillStyle = '#cbbf9f'; g.fillRect(w * 0.2, h * 0.8, w * 0.6, 6); },
+  mozzarella(g, w, h) { ball(g, w * 0.42, h * 0.62, 34, 0xf7f5ee, 0.1); ball(g, w * 0.63, h * 0.67, 25, 0xf3f0e6, 0.1); ell(g, w * 0.56, h * 0.45, 16, 7, 0x3f8a2e, -0.5, 0.3); ell(g, w * 0.66, h * 0.47, 13, 6, 0x4a9a36, 0.4, 0.3); },
+  cheddar(g, w, h) { g.fillStyle = '#e8901f'; g.fillRect(w * 0.26, h * 0.5, w * 0.48, h * 0.26); g.fillStyle = '#f6ad44'; g.beginPath(); g.moveTo(w * 0.26, h * 0.5); g.lineTo(w * 0.36, h * 0.4); g.lineTo(w * 0.84, h * 0.4); g.lineTo(w * 0.74, h * 0.5); g.closePath(); g.fill(); g.fillStyle = '#c87512'; g.beginPath(); g.moveTo(w * 0.74, h * 0.5); g.lineTo(w * 0.84, h * 0.4); g.lineTo(w * 0.84, h * 0.66); g.lineTo(w * 0.74, h * 0.76); g.closePath(); g.fill(); },
   sushi(g, w, h) { for (let i = 0; i < 3; i++) { const x = w * 0.3 + i * 50, y = h * 0.64; ell(g, x, y, 22, 14, 0xf6f4ee, 0, 0.1); ell(g, x, y - 10, 22, 9, i === 1 ? 0xe8774a : 0xf08a6a, 0, 0.3); } },
 };
-const MOTIF_FOR = { detergent: 'washpowder', cheese: 'gouda', groundbeef: 'steak', ribeye: 'steak', wagyu: 'steak', lamb: 'steak', ribs: 'steak', chicken: 'steak', ham: 'steak', salami: 'steak', sausages: 'frozenmeat', potsalad: 'salad', roastchicken: 'roast', strawberry: 'yogurt' };
+const MOTIF_FOR = { detergent: 'washpowder', groundbeef: 'burgers', cheese: 'gouda', ribeye: 'steak', wagyu: 'steak', lamb: 'steak', ribs: 'steak', chicken: 'steak', ham: 'steak', salami: 'steak', sausages: 'frozenmeat', potsalad: 'salad', roastchicken: 'roast', strawberry: 'yogurt' };
 const MEAT_COL = { chicken: 0xe8b8a0, ham: 0xe8a0a0, lamb: 0xb04a3c, salami: 0x9a2a2a, wagyu: 0xc04a44 };
 
 const texCache = new Map();
@@ -906,25 +1012,187 @@ const bumpTex = (key, fn, rep) => { const t = paint(key, 128, 128, (u, v, o) => 
 const dimples = () => bumpTex('dimples', (u, v) => 0.6 - smooth(0.62, 0.8, vn(u * 48, v * 48, 41)) * 0.5 + vn(u * 160, v * 160, 42) * 0.1, 3);
 const pebbles = () => bumpTex('pebbles', (u, v) => 0.3 + smooth(0.35, 0.75, vn(u * 36, v * 36, 51)) * 0.5 + vn(u * 120, v * 120, 52) * 0.2, 3);
 // meat: marbled flesh (planar from above), mince, salami, cheese with holes
-const steakTex = (p) => paint('steak' + p.id, 128, 128, (u, v, o) => {
-  const b = rgb(p.color), wag = p.id === 'wagyu' ? 1 : 0, w = Math.abs(fb(u * 7 + 3, v * 7, 4, 61) - 0.5), w2 = Math.abs(fb(u * 15, v * 15 + 2, 3, 62) - 0.5);
-  const vein = (1 - smooth(0.0, 0.035 + wag * 0.05, w)) * 0.9 + (1 - smooth(0, 0.02 + wag * 0.04, w2)) * 0.6;
-  let c = mixc(b, [b[0] * 0.7, b[1] * 0.6, b[2] * 0.6], fb(u * 20, v * 20, 3, 63) * 0.6);
-  c = mixc(c, [0.95, 0.82, 0.8], clamp01(vein)); o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
-}, false);
-const minceTex = (p) => paint('mince' + p.id, 128, 128, (u, v, o) => {
-  const b = rgb(p.color), n = vn(u * 90, v * 90, 71), w = vn(u * 140, v * 140, 72);
-  let c = mixc([b[0] * 0.6, b[1] * 0.5, b[2] * 0.5], b, n); if (w > 0.78) c = mixc(c, [0.95, 0.8, 0.78], 0.7); o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
+// ---- the butcher and cheese counters: colour, relief (normal map) and wetness, painted per product
+const MC = { fat: rgb(0xf3ead8), fatY: rgb(0xe6d09c), silver: rgb(0xdcc9c3), bone: rgb(0xeee3cd), boneDark: rgb(0xcab590), marrow: rgb(0xa94a40),
+  minceDark: rgb(0x560c16), minceLight: rgb(0xa42a36), minceFat: rgb(0xeed2cc), parsley: rgb(0x3b7a29), onion: rgb(0xece4d2),
+  chickLight: rgb(0xf3b9a8), chickDark: rgb(0xd88473), chickWhite: rgb(0xf5e3dc), chickFat: rgb(0xf2dc9a) };
+const scl = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
+// T-bone: the stem of the T between the two muscles, the bar of the T (the vertebra) along the back
+function boneMask(C, x, z) {
+  const bx = C.rx * 0.12, zb = -C.rz * 0.64;
+  const stem = (1 - smooth(0.0048, 0.0058, Math.abs(x - bx))) * smooth(zb - 0.002, zb, z);
+  const bar = (1 - smooth(0.0058, 0.007, Math.abs(z - (zb - 0.006)))) * (1 - smooth(0.044, 0.05, Math.abs(x - bx)));
+  return { m: Math.max(stem, bar), spongy: bar * (1 - smooth(0.002, 0.0045, Math.abs(z - (zb - 0.006)))) };
+}
+const PAINT = {
+  // a steak or chop: muscle with bundles, fibre ends and marbling; a creamy fat cap on one side; a dark cut edge
+  steak(o, C, side, a, e, x, z, y) {
+    const sd = C.seed, base = rgb(C.base), dark = scl(base, 0.62), light = mixc(base, rgb(0xc4283c), 0.3), fatC = C.fatCol ? rgb(C.fatCol) : MC.fat;
+    const fw = winA(a, C.fat, 0.35), capT = C.cap * fw * (0.7 + 0.6 * fb(a * 2.2 + sd, 0.5, 2, 131));
+    let c, h, rough;
+    if (!side) {
+      if (e < capT) {                                                  // the fat cap
+        const t = e / capT, n = fb(x * 170 + sd, z * 170, 3, 132);
+        c = mixc(MC.fatY, fatC, clamp01(smooth(0, 0.7, t) * 0.8 + n * 0.2)); h = 0.55 + n * 0.35; rough = 0.55;
+        if (capT - e < 0.0012) { c = mixc(c, MC.silver, 0.55); h -= 0.3; }  // the thin skin between fat and meat
+      } else {
+        const bund = fb(x * 80 + sd, z * 80, 3, 133), grain = vn(x * 1500, z * 1500, 134), patch = fb(x * 28, z * 28 + sd, 2, 135);
+        c = scl(mixc(dark, light, clamp01(0.15 + bund * 0.55 + patch * 0.35)), 0.9 + grain * 0.16);
+        // marbling: a web of fat veins that thicken and thin out, finer threads between them, and small flecks.
+        // |noise - 0.5| is small along winding lines; the threshold sets how much of the face turns to fat (wagyu: a lace)
+        const M = C.marb, wv = 0.45 + 0.9 * fb(x * 24 + 9, z * 24 - sd, 2, 138);
+        const v1 = Math.abs(fb(x * 40 + sd, z * 40, 4, 136) - 0.5), v2 = Math.abs(fb(x * 100, z * 100 + sd, 3, 137) - 0.5);
+        const t1 = 0.0115 * Math.min(M, 1.15) * wv, t2 = 0.008 * Math.min(M, 1.4) * wv, t3 = 0.007 * Math.max(0, M - 0.8) * wv;
+        let marb = Math.max(1 - smooth(t1 * 0.55, t1, v1), (1 - smooth(t2 * 0.5, t2, v2)) * 0.85);
+        if (t3 > 0) marb = Math.max(marb, (1 - smooth(t3 * 0.5, t3, Math.abs(fb(x * 210 + 4, z * 210, 2, 148) - 0.5))) * 0.8);   // wagyu: a fine lace between the veins
+        marb = Math.max(marb, smooth(0.95 - 0.015 * M, 0.985 - 0.01 * M, vn(x * 300 + sd, z * 300, 139)) * 0.8);
+        if (C.kernel) {                                                 // ribeye: the eye of fat, and the seam round the cap
+          const kd = Math.hypot((x + C.rx * 0.16) / 0.013, (z + C.rz * 0.05) / 0.009) * (0.75 + fb(x * 110, z * 110, 2, 145) * 0.5);
+          marb = Math.max(marb, 1 - smooth(0.7, 1, kd));
+          const seam = Math.abs(Math.hypot(x + C.rx * 0.95, z + C.rz * 0.1) - C.rx * 0.72 + (fb(x * 60, z * 60, 2, 146) - 0.5) * 0.01);
+          const sw = 0.0012 + 0.0024 * fb(x * 45, z * 45 + 3, 2, 147);
+          marb = Math.max(marb, (1 - smooth(sw * 0.5, sw, seam)) * smooth(C.rx * 0.1, -C.rx * 0.05, x));
+        }
+        marb = clamp01(marb);
+        c = mixc(c, mixc(fatC, MC.fatY, 0.15 + 0.3 * (1 - marb)), marb * 0.95);
+        h = bund * 0.5 + grain * 0.18 + marb * 0.35; rough = 0.38 + marb * 0.12;
+        c = mixc(c, scl(c, 0.72), (1 - smooth(0, 0.0035, e)) * 0.45);   // the cut edge has darkened a little in the air
+      }
+    } else {                                                           // the sides: grain through the thickness, the fat cap as a band
+      const sa = a * (C.rx + C.rz) * 0.5, fatSide = smooth(0.0015, 0.0035, capT);
+      const fib = vn(sa * 1700, y * 70, 141) * 0.6 + vn(sa * 3400, y * 140, 142) * 0.4;
+      c = mixc(dark, light, 0.22 + fib * 0.4);
+      c = mixc(c, fatC, smooth(0.35, 0.8, 1 - Math.abs(fb(sa * 70 + sd, y * 260, 3, 143) - 0.5) / (0.004 + 0.006 * C.marb)) * Math.min(1, C.marb) * 0.8);
+      const n = fb(sa * 160, y * 700, 3, 144);
+      c = mixc(c, mixc(MC.fatY, fatC, 0.5 + n * 0.5), fatSide);
+      h = lerp(fib * 0.6, 0.5 + n * 0.3, fatSide); rough = lerp(0.42, 0.55, fatSide);
+      c = mixc(c, scl(c, 0.7), (1 - smooth(0, C.h * 0.25, y)) * 0.35);  // wetter and darker where it lies in the tray
+    }
+    if (C.bone) {                                                      // T-bone: ivory bone, spongy and reddish in the vertebra
+      const k = side ? 0.97 : 1, b = boneMask(C, x * k, z * k);
+      if (b.m > 0) {
+        const n = vn(x * 900 + y * 500, z * 900, 138);
+        const bc = mixc(mixc(MC.boneDark, MC.bone, 0.4 + n * 0.6), MC.marrow, b.spongy * (0.4 + 0.5 * vn(x * 1400, z * 1400 + y * 900, 139)));
+        c = mixc(c, bc, b.m); h = lerp(h, 0.9 + n * 0.3 - b.spongy * 0.4, b.m); rough = lerp(rough, 0.62, b.m);
+      }
+    }
+    o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; o[3] = h; o[4] = rough;
+  },
+  // chicken breast: pale pink, fine fibres running along the fillet, a translucent sheen, bits of yellow fat at the rim
+  chicken(o, C, side, a, e, x, z, y) {
+    const th = 0.35, al = side ? a * (C.rx + C.rz) * 0.5 : x * Math.cos(th) + z * Math.sin(th), ac = side ? y : -x * Math.sin(th) + z * Math.cos(th);
+    const fib = vn(al * 140, ac * 2400, 151) * 0.6 + vn(al * 280, ac * 4800, 152) * 0.4, patch = fb(x * 38 + 3, z * 38 + y * 50, 3, 153);
+    let c = mixc(MC.chickDark, MC.chickLight, clamp01(0.2 + patch * 0.65 + (fib - 0.5) * 0.3));
+    c = mixc(c, MC.chickWhite, smooth(0.66, 0.82, fb(x * 22 + 7, z * 22 + y * 40, 3, 154)) * 0.25);
+    if (!side) {
+      c = mixc(c, MC.chickFat, (1 - smooth(0, 0.0035, e)) * smooth(0.55, 0.72, fb(a * 3.2, 1.7, 2, 155)) * 0.75);
+      const t = Math.abs(z - C.rz * 0.35 - (x - C.rx * 0.2) * 0.12);   // the white sinew of the tenderloin
+      c = mixc(c, MC.chickWhite, (1 - smooth(0.0008, 0.0022, t)) * 0.7 * smooth(-C.rx * 0.2, C.rx * 0.1, x));
+    }
+    o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; o[3] = patch * 0.5 + fib * 0.35; o[4] = 0.32;
+  },
+  mince(o, C, side, a, e, x, z, y) { minceAt(o, side ? a * (C.rx + C.rz) * 0.5 : x, side ? y : z, 0, C.seed, 0.45); },
+};
+// ground meat: short worm-like strands from the grinder, specks of fat, dark crevices (with parsley and onion for kebabs)
+function minceAt(o, x, z, parsley = 0, sd = 0, fatAmt = 1) {
+  const w = fb(x * 40 + sd, z * 40, 2, 161) * 5;
+  const ridge = (1 - Math.abs(2 * vn(x * 330 + w, z * 330 - w, 162) - 1)) * 0.65 + (1 - Math.abs(2 * vn(x * 650 - w, z * 650 + w, 163) - 1)) * 0.35;
+  let c = mixc(MC.minceDark, MC.minceLight, smooth(0.3, 0.92, ridge));
+  const fat = smooth(0.72 + (1 - fatAmt) * 0.1, 0.86 + (1 - fatAmt) * 0.08, vn(x * 520 + sd, z * 520, 164)); c = mixc(c, MC.minceFat, fat * 0.85);
+  if (parsley) {
+    c = mixc(c, [c[0] * 0.86, c[1] * 0.74, c[2] * 0.58], 0.3 * parsley);                         // spices: browner
+    c = mixc(c, MC.parsley, smooth(0.8, 0.88, vn(x * 760 + 5, z * 760, 165)) * parsley);
+    c = mixc(c, MC.onion, smooth(0.86, 0.93, vn(x * 640, z * 640 + 9, 166)) * 0.7 * parsley);
+  }
+  o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; o[3] = ridge + fat * 0.3; o[4] = 0.5 - ridge * 0.12;
+}
+// the painting of one cut (see cutSlab for its uv)
+function cutMaps(id) {
+  const C = CUTS[id], P = PAINT[C.paint || 'steak'];
+  return bake('cut-' + id, 256, 256, (u, v, o) => {
+    if (v > 0.285) {
+      const x = (u - 0.5) * 2 * C.rx * CUT_K, z = ((Math.max(v, 0.3) - 0.3) / 0.7 - 0.5) * 2 * C.rz * CUT_K;
+      let a = Math.atan2(z / C.rz, x / C.rx); if (a < 0) a += Math.PI * 2;
+      const r = C.R(a), rr = Math.hypot(C.rx * r * Math.cos(a), C.rz * r * Math.sin(a)), s = Math.hypot(x / C.rx, z / C.rz) / r;
+      P(o, C, false, a, Math.max(0, (1 - s) * rr), x, z, C.h); toSRGB(o);
+    } else {
+      const a = u * Math.PI * 2, r = C.R(a);
+      P(o, C, true, a, 0, C.rx * r * Math.cos(a), C.rz * r * Math.sin(a), Math.min(1, v / 0.27) * C.h); toSRGB(o);
+    }
+  }, 2.6);
+}
+const minceMaps = (id) => id === 'kebabs'
+  ? bake('mince-kebabs', 256, 128, (u, v, o) => { minceAt(o, u * 0.084, v * 0.066, 1, 2); toSRGB(o); }, 3)   // the tube: along x around
+  : bake('mince-' + id, 256, 256, (u, v, o) => { minceAt(o, u * 0.18, v * 0.123, 0, 1); toSRGB(o); }, 3);
+// cheese: the paste of a cut face (u, v over the face), with the rind showing at its edges
+const CH = { gouda: rgb(0xf3cb52), goudaDeep: rgb(0xe2a932), goudaRind: rgb(0xe9c062), wax: rgb(0xb8231d), crystal: rgb(0xfbf1d2),
+  blue: rgb(0xf6edd2), vein: rgb(0x245a6c), vein2: rgb(0x4f8a84), pocket: rgb(0x173440), blueRind: rgb(0xcbbf9f),
+  ched: rgb(0xf09c27), chedDeep: rgb(0xd77f18), chedCrystal: rgb(0xfde6b8) };
+const PASTE = {
+  gouda: { W: 0.133, H: 0.08, fn(o, x, y, er, holes) {
+    let c = scl(mixc(CH.goudaDeep, CH.gouda, 0.5 + fb(x * 35, y * 35, 3, 171) * 0.5), 1), h = fb(x * 200, y * 200, 3, 173) * 0.4, rough = 0.62;
+    const grain = vn(x * 900, y * 900, 172); c = scl(c, 0.96 + grain * 0.07); h += grain * 0.25;
+    for (const [hx, hy, hr] of holes) { const d = Math.hypot(x - hx, (y - hy) * 1.15) / hr; if (d < 1) { const k = 1 - d * d; c = mixc(c, scl(CH.goudaDeep, 0.6 + (y - hy) / hr * 0.15), smooth(0, 0.35, k)); h -= k * 1.6; rough = 0.5; } }
+    if (vn(x * 1300, y * 1300, 174) > 0.93) { c = mixc(c, CH.crystal, 0.7); h += 0.3; }          // crystals of an aged gouda
+    c = mixc(c, CH.goudaRind, 1 - smooth(0.0018, 0.0034, er)); c = mixc(c, CH.wax, 1 - smooth(0.0008, 0.0014, er)); if (er < 0.0014) { rough = 0.35; h += 0.4; }
+    o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; o[3] = h; o[4] = rough;
+  }, holes: 9, hole: [0.0018, 0.0045] },
+  bluecheese: { W: 0.119, H: 0.062, fn(o, x, y, er) {
+    let c = mixc(CH.blue, scl(CH.blue, 0.92), fb(x * 30, y * 30, 3, 181));
+    const v1 = Math.abs(fb(x * 55 + 3, y * 55, 4, 182) - 0.5), v2 = Math.abs(fb(x * 110, y * 110 + 5, 3, 183) - 0.5);
+    // the mould grows along channels in the paste: a speckled blue-green there, and dark pockets
+    const chan = clamp01((1 - smooth(0.01, 0.05, v1)) + (1 - smooth(0.005, 0.03, v2)) * 0.7), speck = smooth(0.35, 0.65, vn(x * 420, y * 420, 188));
+    const vein = chan * (0.45 + 0.55 * speck), pocket = Math.max(smooth(0.8, 0.9, vn(x * 300, y * 300, 184)), chan * smooth(0.72, 0.85, vn(x * 650, y * 650, 189)));
+    c = mixc(c, mixc(CH.vein2, CH.vein, fb(x * 300, y * 300, 2, 185)), vein * 0.9); c = mixc(c, CH.pocket, pocket * 0.85);
+    const crumb = fb(x * 380, y * 380, 3, 186), crack = 1 - smooth(0, 0.02, Math.abs(fb(x * 90, y * 90, 3, 187) - 0.5));
+    c = mixc(c, scl(c, 0.9), crack * 0.2); c = mixc(c, CH.blueRind, 1 - smooth(0.002, 0.0032, er));
+    o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; o[3] = crumb * 0.45 - pocket * 0.9 - crack * 0.35 - vein * 0.15; o[4] = 0.75;
+  } },
+  cheddar: { W: 0.12, H: 0.08, fn(o, x, y) {
+    let c = mixc(CH.chedDeep, CH.ched, 0.5 + fb(x * 30, y * 30, 3, 191) * 0.5);
+    const crumb = fb(x * 420, y * 420, 3, 192), crack = (1 - smooth(0, 0.006, Math.abs(fb(x * 55, y * 55, 3, 193) - 0.5))) * smooth(0.45, 0.6, fb(x * 20, y * 20, 2, 190));
+    c = scl(c, 0.96 + crumb * 0.06); c = mixc(c, scl(c, 0.82), crack * 0.45);
+    if (vn(x * 1100, y * 1100, 194) > 0.95) c = mixc(c, CH.chedCrystal, 0.6);                 // crystals of a mature cheddar
+    o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; o[3] = crumb * 0.35 - crack * 0.6; o[4] = 0.66;
+  } },
+};
+function pasteMaps(id) {
+  const P = PASTE[id] || PASTE.gouda, r = rnd(seedOf(id) + 77), holes = [];
+  for (let i = 0; i < (P.holes || 0); i++) holes.push([0.012 + r() * (P.W - 0.024), 0.01 + r() * (P.H - 0.02), P.hole[0] + r() * (P.hole[1] - P.hole[0])]);
+  return bake('paste-' + id, 256, 256, (u, v, o) => { P.fn(o, u * P.W, v * P.H, Math.min((1 - v) * P.H, v * P.H, (1 - u) * P.W), holes); toSRGB(o); }, 2.4);
+}
+const blueRindTex = () => paint('bluerind', 128, 128, (u, v, o) => {
+  let c = mixc(CH.blueRind, scl(CH.blueRind, 0.82), fb(u * 9, v * 9, 3, 195));
+  c = mixc(c, CH.vein2, smooth(0.72, 0.86, vn(u * 60, v * 60, 196)) * 0.6); o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
 });
+const chunkTex = () => paint('chunk', 64, 64, (u, v, o) => {
+  let c = mixc(rgb(0xc0601f), rgb(0xe39a45), fb(u * 6, v * 6, 3, 197));
+  if (vn(u * 40, v * 40, 198) > 0.8) c = mixc(c, rgb(0x9c3318), 0.7); if (vn(u * 50 + 3, v * 50, 199) > 0.88) c = mixc(c, MC.parsley, 0.7);
+  o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
+});
+const mozzLines = () => bumpTex('mozz', (u, v) => 0.5 + Math.sin(v * 60 + fb(u * 4, v * 4, 2, 201) * 6) * 0.08 + vn(u * 40, v * 40, 202) * 0.1, 1);
 const salamiTex = () => paint('salamicut', 128, 128, (u, v, o) => {
   const f = vn(u * 26, v * 26, 81) > 0.72 || vn(u * 60, v * 60, 82) > 0.86; const c = f ? [0.93, 0.86, 0.82] : mixc(SAL.a, SAL.b, vn(u * 50, v * 50, 83));
   o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
 }, false);
-const cheeseTex = (p) => paint('cheese' + p.id, 128, 128, (u, v, o) => {
-  const b = rgb(p.color); let c = mixc(b, [b[0] * 1.05, b[1] * 1.0, b[2] * 0.8], fb(u * 10, v * 10, 3, 91));
-  for (const [x, y, r] of [[0.3, 0.35, 0.05], [0.62, 0.6, 0.07], [0.72, 0.25, 0.04], [0.42, 0.78, 0.035], [0.18, 0.7, 0.03]]) { const d = Math.hypot(u - x, v - y) / r; if (d < 1) c = mixc(c, [b[0] * 0.62, b[1] * 0.5, b[2] * 0.2], 1 - d * d * 0.5); }
+
+// BBQ ribs: a sticky mahogany glaze, charred at the edges of the bones, lighter where the sauce pooled
+const RB = { dark: rgb(0x3e1006), mid: rgb(0x7a240c), light: rgb(0xa8401a), char: rgb(0x1a0804) };
+const ribsTex = () => paint('ribs', 256, 128, (u, v, o) => {
+  const n = fb(u * 9, v * 5, 4, 191), bone = Math.abs(Math.sin(u * Math.PI * 6.2 + n * 0.8));
+  let c = mixc(RB.dark, RB.mid, smooth(0.25, 0.75, n) * (0.55 + bone * 0.45));
+  c = mixc(c, RB.light, smooth(0.62, 0.8, fb(u * 14 + 3, v * 9, 3, 192)) * 0.6);
+  c = mixc(c, RB.char, (smooth(0.68, 0.82, fb(u * 30, v * 22, 3, 193)) * 0.8 + (1 - smooth(0.05, 0.22, bone)) * 0.5) * 0.85);
   o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
-}, false);
+});
+// raw pork sausages: pink meat seen through the casing, specks of fat, darker twists at the ends
+const SG = { a: rgb(0xa4544a), b: rgb(0xc7806f), fat: rgb(0xeed6cc) };
+const sausageTex = () => paint('sausage', 256, 64, (u, v, o) => {
+  let c = mixc(SG.a, SG.b, fbU(v, u, 6, 22, 3, 195));
+  c = mixc(c, SG.fat, smooth(0.84, 0.93, vn(u * 190, v * 90, 196)) * 0.6);
+  const end = Math.min(u, 1 - u); c = scl(c, 0.78 + 0.22 * smooth(0, 0.08, end));
+  o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
+});
 
 // ---------------------------------------------------------------- materials
 const matCache = new Map();
@@ -942,6 +1210,11 @@ function shared(role) {
     fat: () => Ph({ color: 0xf1ddd0, roughness: 0.45, clearcoat: 0.3 }),
     bone: () => S({ color: 0xefe6d2, roughness: 0.6 }),
     rind: () => Ph({ color: 0xc0201e, roughness: 0.35, clearcoat: 0.6 }),
+    paper: () => S({ color: 0xf3efe6, roughness: 0.55 }),
+    wood: () => S({ color: 0xd8b98a, roughness: 0.75 }),
+    pepperR: () => Ph({ color: 0xc21d16, roughness: 0.22, clearcoat: 0.8 }),
+    pepperG: () => Ph({ color: 0x2f7d23, roughness: 0.22, clearcoat: 0.8 }),
+    onion: () => Ph({ color: 0xf1e9dd, roughness: 0.4, clearcoat: 0.4 }),
     string: () => S({ color: 0xe9e1cf, roughness: 0.95 }),
     rice: () => S({ color: 0xf6f3ea, roughness: 0.8 }),
     nori: () => S({ color: 0x1d2a1f, roughness: 0.6 }),
@@ -950,10 +1223,18 @@ function shared(role) {
     egg: () => S({ color: 0xead2b0, roughness: 0.6 }),
     pulp: () => S({ color: 0xb9ada0, roughness: 0.95 }),
     tomato: () => Ph({ color: 0xd8321f, roughness: 0.3, clearcoat: 0.7 }),
-    film: () => Ph({ color: 0xffffff, roughness: 0.1, transparent: true, opacity: 0.22, depthWrite: false, clearcoat: 1 }),
+    // cling film adds only its reflections: a white film, even a faint one, turns the red of the meat under it milky pink
+    film: () => Ph({ color: 0x000000, roughness: 0.14, specularIntensity: 0.5, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, clearcoat: 0.25, clearcoatRoughness: 0.08 }),
   }[role];
   SHARED[role] = m ? m() : S({ color: 0x9ca3af });
   return SHARED[role];
+}
+// AgX tone mapping (scene.js) pulls strong reds toward salmon pink. Raw meat and cheese get their colour back with a
+// saturation lift of the lit colour, just before tone mapping (works the same with or without the post-processing pass)
+function punch(m, k) {
+  m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+    { float l = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor.rgb = mix(vec3(l), gl_FragColor.rgb, ${k.toFixed(2)}); }`); };
+  m.customProgramCacheKey = () => 'punch' + k.toFixed(2); return m;
 }
 function brandAccent(p) { const b = BRAND_FOR[p.id] || BRANDS[seedOf(p.id) % BRANDS.length]; return new THREE.Color(BRAND_STYLE[b].accent); }
 function roleMat(r, p) {
@@ -972,9 +1253,17 @@ function roleMat(r, p) {
     case 'peel': return Ph({ color: p.color, bumpMap: dimples(), bumpScale: 2.5, roughness: 0.55, clearcoat: 0.25 });
     case 'potato': return S({ map: potatoTex(), bumpMap: pebbles(), bumpScale: 1.5, roughness: 0.9 });
     case 'avocado': return Ph({ color: p.color, bumpMap: pebbles(), bumpScale: 4, roughness: 0.6, clearcoat: 0.2 });
-    case 'steak': return Ph({ map: steakTex(p), roughness: 0.45, clearcoat: 0.35, clearcoatRoughness: 0.4 });
-    case 'mince': return S({ map: minceTex(p), roughness: 0.6, flatShading: true });
-    case 'cheese': return S({ map: cheeseTex(p), roughness: 0.6 });
+    case 'steak': case 'chick': case 'mince': {
+      const mp = r === 'chick' ? cutMaps('chicken') : r === 'steak' ? cutMaps(CUTS[p.id] ? p.id : 'ribeye') : p.id === 'burgers' ? cutMaps('burger') : minceMaps(p.id);
+      // raw meat is wet but not mirror-like: a soft sheen, so the deep red is not washed out by reflections
+      return punch(Ph({ map: mp.map, normalMap: mp.normalMap, roughnessMap: mp.roughnessMap, roughness: 1.25, clearcoat: r === 'chick' ? 0.25 : 0.12, clearcoatRoughness: 0.5, specularIntensity: 0.6 }), r === 'chick' ? 1.2 : 1.5); }
+    case 'cheese': { const mp = pasteMaps(p.id); return punch(S({ map: mp.map, normalMap: mp.normalMap, roughnessMap: mp.roughnessMap, roughness: 1 }), 1.25); }
+    case 'rind': if (p.id === 'bluecheese') return S({ map: blueRindTex(), bumpMap: pebbles(), bumpScale: 1.2, roughness: 0.9 });
+      return punch(Ph({ color: 0xa01420, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.3, bumpMap: dimples(), bumpScale: 0.3 }), 1.4);
+    case 'mozz': return Ph({ color: 0xf8f6ef, roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.35, bumpMap: mozzLines(), bumpScale: 0.6 });
+    case 'glaze': return punch(Ph({ map: ribsTex(), roughness: 0.34, clearcoat: 0.85, clearcoatRoughness: 0.28, bumpMap: dimples(), bumpScale: 0.6 }), 1.2);
+    case 'sausage': return punch(Ph({ map: sausageTex(), roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.3 }), 1.2);
+    case 'chunk': return punch(Ph({ map: chunkTex(), roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.3 }), 1.25);
     case 'cut': return S({ map: salamiTex(), roughness: 0.6 });
     case 'rolls': return Ph({ map: rollsTexture(), roughness: 0.2, clearcoat: 0.6 });
   }

@@ -104,11 +104,18 @@ export const PRODUCTS = [
   { id: 'lamb',        name: 'Lamb Chops',         cat: 'meat', cost: 5.00, price: 12.49, box: 6, shape: 'slab', color: 0xbe123c, life: 4, level: 6, icon: '🍖', unit: '400g' },
   { id: 'ribs',        name: 'BBQ Pork Ribs',      cat: 'meat', cost: 4.20, price: 9.99, box: 6, shape: 'slab', color: 0x9a3412, life: 4, level: 7, icon: '🍖', unit: '1kg' },
   { id: 'wagyu',       name: 'Wagyu Steak',        cat: 'meat', cost: 18.0, price: 39.99, box: 4, shape: 'slab', color: 0xf43f5e, life: 4, level: 9, icon: '🌟', unit: '250g' },
+  { id: 'burgers',     name: 'Beef Burgers',       cat: 'meat', cost: 2.60, price: 6.49, box: 8, shape: 'slab', color: 0xa3231f, life: 4, level: 4, icon: '🍔', unit: '4 × 125g' },
+  { id: 'skewers',     name: 'Chicken Skewers',    cat: 'meat', cost: 2.80, price: 6.99, box: 8, shape: 'slab', color: 0xe2a45a, life: 3, level: 5, icon: '🍢', unit: '4 pcs' },
+  { id: 'kebabs',      name: 'Lamb Kebabs',        cat: 'meat', cost: 3.00, price: 7.49, box: 8, shape: 'slab', color: 0x8f2a1e, life: 3, level: 6, icon: '🥙', unit: '6 pcs' },
+  { id: 'tbone',       name: 'T-Bone Steak',       cat: 'meat', cost: 7.50, price: 17.99, box: 6, shape: 'slab', color: 0x991b1b, life: 4, level: 7, icon: '🥩', unit: '450g' },
 
   // ---------------- Deli (served at counter) ----------------
   { id: 'ham',         name: 'Sliced Ham',         cat: 'deli', cost: 1.50, price: 3.99, box: 8, shape: 'slab',   color: 0xfda4af, life: 5, level: 5, icon: '🥓', unit: '200g' },
   { id: 'salami',      name: 'Italian Salami',     cat: 'deli', cost: 2.00, price: 4.99, box: 8, shape: 'long',   color: 0x9f1239, life: 8, level: 5, icon: '🍕', unit: '150g' },
   { id: 'gouda',       name: 'Aged Gouda',         cat: 'deli', cost: 2.40, price: 5.99, box: 8, shape: 'wedge',  color: 0xfacc15, life: 12, level: 5, icon: '🧀', unit: '250g' },
+  { id: 'cheddar',     name: 'Mature Cheddar',     cat: 'deli', cost: 2.20, price: 5.49, box: 8, shape: 'wedge',  color: 0xf09c27, life: 14, level: 5, icon: '🧀', unit: '300g' },
+  { id: 'mozzarella',  name: 'Fresh Mozzarella',   cat: 'deli', cost: 1.30, price: 3.49, box: 8, shape: 'sphere', color: 0xf7f5ee, life: 6, level: 5, icon: '🧀', unit: '125g' },
+  { id: 'bluecheese',  name: 'Blue Cheese',        cat: 'deli', cost: 2.80, price: 6.49, box: 8, shape: 'wedge',  color: 0xe9e2cc, life: 12, level: 6, icon: '🧀', unit: '200g' },
   { id: 'olives',      name: 'Marinated Olives',   cat: 'deli', cost: 1.40, price: 3.79, box: 8, shape: 'tub',    color: 0x4d7c0f, life: 10, level: 5, icon: '🫒', unit: '200g' },
   { id: 'potsalad',    name: 'Potato Salad',       cat: 'deli', cost: 1.10, price: 2.99, box: 8, shape: 'tub',    color: 0xfef08a, life: 4, level: 6, icon: '🥔', unit: '300g' },
   { id: 'hummus',      name: 'Fresh Hummus',       cat: 'deli', cost: 1.20, price: 3.29, box: 8, shape: 'tub',    color: 0xd6d3d1, life: 6, level: 6, icon: '🥙', unit: '250g' },

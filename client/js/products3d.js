@@ -220,6 +220,20 @@ const CUTS = {
   chicken: { rx: 0.066, rz: 0.031, h: 0.02, R: (a) => (1 - 0.3 * Math.cos(a)) * (1 + 0.03 * Math.sin(3 * a + 1)), dome: 0.6, paint: 'chicken', seed: 6 },
   burger: { rx: 0.035, rz: 0.035, h: 0.013, R: wav(3, 0.015, 0.02, 0.012), dome: 0.1, bev: 0.004, paint: 'mince', seed: 8 },
 };
+// the crimped end seal of a bag: a flat strip of film (y 0..h, centred on x) cut in a zig-zag along its top edge.
+// The fine pressed ridges are in its normal map: u runs in ridges (one per CRIMP metres), so the tile repeats.
+const BAG_SEAL = 0.085, CRIMP = 0.0022;
+function crimpSeal(w, h, tooth) {
+  const n = Math.round(w / tooth), pos = [], nor = [], uv = [], idx = [];
+  for (let i = 0; i <= 2 * n; i++) {
+    const x = (i / (2 * n) - 0.5) * w, top = h - (i % 2 ? tooth * 0.75 : 0);
+    pos.push(x, 0, 0, x, top, 0); nor.push(0, 0, 1, 0, 0, 1); uv.push(x / CRIMP, 0, x / CRIMP, top / h);
+  }
+  for (let i = 0; i < 2 * n; i++) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); return g;
+}
 // a soft window over an angle range [a0, a1] (a1 may pass 2π)
 const winA = (a, [a0, a1], soft = 0.3) => Math.max(...[a, a + Math.PI * 2].map(t => smooth(a0 - soft, a0, t) * (1 - smooth(a1, a1 + soft, t))));
 function cutSlab(C) {
@@ -281,19 +295,22 @@ function build() {
   const byId = (id, m) => put(id, m, ID_GEO, ID_MATS);
 
   // --- cartons and boxes: soft rounded edges
-  put('box', model().add(softBox(D.box.w, D.box.h, D.box.d, 0.011), ['side', 'side', 'top', 'top', 'label', 'label']));
-  put('flatbox', model().add(softBox(D.flatbox.w, D.flatbox.h, D.flatbox.d, 0.01), ['side', 'side', 'label', 'top', 'label', 'label']));
-  // pillow bag: bulged faces, crimped seals top and bottom
+  put('box', model().add(softBox(D.box.w, D.box.h, D.box.d, 0.011), ['side', 'side', 'top', 'top', 'label', 'back']));
+  put('flatbox', model().add(softBox(D.flatbox.w, D.flatbox.h, D.flatbox.d, 0.01), ['side', 'side', 'label', 'top', 'label', 'back']));
+  // pillow bag: a filled film tube, pinched shut at both ends into crimped seals with a zig-zag cut edge;
+  // the picture on the front, the nutrition panel on the back
   {
-    const bw = D.bag.w, bh = D.bag.h, bd = D.bag.d, bag = new THREE.BoxGeometry(bw, bh, bd, 8, 10, 2), pos = bag.attributes.position;
+    const bw = D.bag.w, bh = D.bag.h, bd = D.bag.d, sealH = BAG_SEAL * bh, bodyH = bh - 2 * sealH + 0.012;
+    const bag = new THREE.BoxGeometry(bw, bodyH, bd, 8, 10, 2), pos = bag.attributes.position;
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i) / (bw / 2), y = pos.getY(i) / (bh / 2), z = pos.getZ(i);
-      const bulge = (1 - x * x) * (1 - Math.pow(Math.abs(y), 4));
-      pos.setZ(i, z * (0.18 + 0.82 * bulge));
-      if (Math.abs(y) > 0.86) { pos.setX(i, pos.getX(i) * 1.03); pos.setZ(i, pos.getZ(i) * 0.25 + Math.sin(x * 40) * 0.0012); }
+      const x = pos.getX(i) / (bw / 2), y = pos.getY(i) / (bodyH / 2);
+      pos.setZ(i, pos.getZ(i) * Math.max(0.02, (0.12 + 0.88 * (1 - x * x)) * (1 - Math.pow(Math.abs(y), 3))));
+      pos.setX(i, pos.getX(i) * (1 - 0.05 * (1 - y * y)));   // the filled middle pulls the folded sides in a little
     }
     bag.computeVertexNormals();
-    put('bag', model().add(bag, ['side', 'side', 'top', 'top', 'label', 'label']));
+    const seal = crimpSeal(bw, sealH + 0.006, 0.0045);
+    put('bag', model().add(bag, ['side', 'side', 'top', 'top', 'label', 'back'])
+      .add(seal, 'seal', tf(0, bodyH / 2 - 0.006, 0)).add(seal, 'seal', tf(0, -bodyH / 2 + 0.006, 0, 0, 0, Math.PI)));
   }
   // --- cans: label band between rolled metal rims
   const canParts = (m, r, h) => m.add(band(r, r, 0.011, h - 0.013, 16, 2), 'label')
@@ -387,7 +404,7 @@ function build() {
       ppb.setZ(i, z * (0.45 + 0.55 * bulge));
     }
     pb.computeVertexNormals();
-    put('pouch', model().add(pb, ['side', 'side', 'top', 'top', 'label', 'label']));
+    put('pouch', model().add(pb, ['side', 'side', 'top', 'top', 'label', 'back']));
   }
 
   // --- produce
@@ -857,6 +874,140 @@ function sideTexture(p) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   sideCache.set(p.id, t); return t;
 }
+// ---- the back of a pack: a nutrition table per 100 g with %RI, the ingredients, how to store it and the barcode
+// (household packs: directions and warnings). Typical values, close to real products of each kind.
+//            kcal  fat   sat   carb  sugar fibre prot  salt
+const NUTRI = {
+  rice: [350, 0.6, 0.2, 78, 0.1, 1.3, 7.1, 0.01], chips: [536, 34, 3.1, 50, 0.6, 4.4, 6.5, 1.3], flour: [341, 1.4, 0.2, 71, 1.5, 3.1, 10, 0.01],
+  sugar: [400, 0, 0, 100, 100, 0, 0, 0], fries: [150, 5, 0.5, 23, 0.5, 2.3, 2.3, 0.1], veggies: [65, 0.5, 0.1, 9.5, 3.8, 3.6, 3.1, 0.05],
+  dumplings: [210, 6.5, 2.2, 29, 2.1, 1.6, 8.4, 1], cereal: [378, 0.9, 0.2, 84, 8, 3, 7, 1.1], pasta: [359, 1.5, 0.3, 72, 3.5, 3, 12.5, 0.01],
+  cookies: [488, 23, 12, 63, 34, 2.5, 5.6, 0.6], chocolate: [535, 30, 18, 57, 56, 2.1, 7.3, 0.24], truffle: [365, 2.2, 0.5, 70, 3.2, 3.5, 13, 0.05],
+  butter: [717, 81, 51, 0.6, 0.6, 0, 0.7, 1.5], eggs: [143, 9.9, 3.1, 0.7, 0.4, 0, 12.6, 0.36], cheese: [330, 26, 16, 1.5, 0.5, 0, 22, 1.8],
+  pizza: [250, 9.5, 4.2, 30, 3.5, 2, 10.5, 1.2], fishsticks: [210, 9, 0.9, 19, 1.5, 1, 13, 0.8], popsicles: [85, 0, 0, 21, 19, 0.3, 0.2, 0.01],
+  frozenmeat: [245, 18, 8, 3, 0.8, 0.5, 18, 1.1], sushi: [145, 2.5, 0.5, 25, 5, 0.6, 5.5, 1],
+};
+const NUTRI_CAT = { grocery: [380, 5, 1, 70, 10, 3, 9, 0.8], frozen: [180, 7, 2, 20, 3, 2, 9, 0.8], fridge: [200, 12, 7, 5, 4, 0, 15, 1], deli: [200, 10, 3, 15, 3, 1, 12, 1.2] };
+const INGREDIENTS = {
+  rice: 'Jasmine rice (100%).', chips: 'Potatoes, sunflower oil (34%), sea salt.', flour: 'Wheat flour, calcium carbonate, iron, niacin, thiamin.',
+  sugar: 'Sugar (100%).', fries: 'Potatoes (95%), sunflower oil, dextrose.', veggies: 'Peas (30%), carrots (30%), sweetcorn (20%), green beans (20%).',
+  dumplings: 'Wheat flour, pork (28%), cabbage, onion, water, soy sauce (soya, wheat), ginger, sesame oil.',
+  cereal: 'Maize (88%), sugar, barley malt extract, salt, niacin, iron, vitamin B6, riboflavin, thiamin, folic acid.',
+  pasta: 'Durum wheat semolina, water.', cookies: 'Wheat flour, chocolate chips (25%) (sugar, cocoa mass, cocoa butter), butter (milk), sugar, eggs, salt.',
+  chocolate: 'Sugar, cocoa butter, whole milk powder, cocoa mass, emulsifier (soya lecithin), vanilla.', truffle: 'Durum wheat semolina, eggs (20%), black summer truffle (1.5%), salt.',
+  butter: 'Cream (milk), salt (1.5%).', eggs: 'Free-range eggs.', cheese: 'Cheddar cheese (milk), salt, starter cultures, rennet.',
+  pizza: 'Wheat flour, tomato (24%), mozzarella (milk) (18%), water, olive oil, yeast, salt, basil, oregano.',
+  fishsticks: 'Alaska pollock (65%), breadcrumbs (wheat), sunflower oil, water, salt.', popsicles: 'Water, fruit juices from concentrate (30%), sugar, natural flavourings.',
+  frozenmeat: 'Beef (95%), salt, onion, black pepper.', sushi: 'Cooked rice (rice, rice vinegar, sugar), salmon (fish) (18%), cucumber, avocado, nori seaweed.',
+};
+const DIRECTIONS = {
+  washpowder: ['Normal soil: 75 ml per wash', 'Heavy soil or hard water: 110 ml', 'Hand wash: 35 ml in 5 L water', 'Washes well from 20 to 60 °C'],
+  soap: ['Lather with warm water', 'Rinse off well', 'For external use only'],
+};
+const NUT_ROWS = [['Energy', 0], ['Fat', 1], ['of which saturates', 2, 1], ['Carbohydrate', 3], ['of which sugars', 4, 1], ['Fibre', 5], ['Protein', 6], ['Salt', 7]];
+const RI = [2000, 70, 20, 260, 90, 0, 50, 6];
+const STORE_LINE = { frozen: 'Keep frozen at -18 °C. Do not refreeze once thawed.', fridge: 'Keep refrigerated at 0-5 °C. Once opened, use within 3 days.', deli: 'Keep refrigerated at 0-5 °C. Eat on the day of purchase.' };
+const fmtG = (v) => v === 0 ? '0 g' : v < 0.1 ? '<0.1 g' : (v < 10 ? v.toFixed(1) : Math.round(v)) + ' g';
+function wrapText(g, text, x, y, maxW, lh, maxLines = 9) {
+  let line = '', n = 0;
+  for (const w of text.split(' ')) {
+    const t = line ? line + ' ' + w : w;
+    if (g.measureText(t).width > maxW && line) { if (n + 1 >= maxLines) { g.fillText(line + '…', x, y + n * lh); return n + 1; } g.fillText(line, x, y + n * lh); n++; line = w; } else line = t;
+  }
+  if (line) { g.fillText(line, x, y + n * lh); n++; }
+  return n;
+}
+function barcode(g, x, y, w, h, seed) {
+  const r = rnd(seed), digits = Array.from({ length: 13 }, (_, i) => i === 0 ? 5 : Math.floor(r() * 10));
+  g.fillStyle = '#ffffff'; g.fillRect(x - 3, y - 3, w + 6, h + 13); g.fillStyle = '#111111';
+  for (let bx = x; bx < x + w - 2;) { const bw = 0.8 + Math.floor(r() * 3) * 0.8; g.fillRect(bx, y, bw, h - (bx < x + 3 || bx > x + w - 6 || Math.abs(bx - x - w / 2) < 1.5 ? 0 : 4)); bx += bw + 0.8 + Math.floor(r() * 2) * 0.8; }
+  g.font = '500 7px Barlow, Arial, sans-serif'; g.textAlign = 'center'; g.fillText(digits.join('').replace(/^(\d)(\d{6})(\d{6})$/, '$1 $2 $3'), x + w / 2, y + h + 5); g.textAlign = 'left';
+}
+function recycleMark(g, x, y, s, col) {
+  g.strokeStyle = col; g.fillStyle = col; g.lineWidth = s * 0.14;
+  for (let k = 0; k < 3; k++) {
+    const a0 = -Math.PI / 2 + k * Math.PI * 2 / 3, a1 = a0 + Math.PI * 2 / 3 - 0.55;
+    g.beginPath(); g.arc(x, y, s * 0.42, a0 + 0.25, a1); g.stroke();
+    const ax = x + Math.cos(a1) * s * 0.42, ay = y + Math.sin(a1) * s * 0.42, t = a1 + Math.PI / 2;
+    g.beginPath(); g.moveTo(ax + Math.cos(t) * s * 0.2, ay + Math.sin(t) * s * 0.2); g.lineTo(ax + Math.cos(a1) * s * 0.17, ay + Math.sin(a1) * s * 0.17); g.lineTo(ax - Math.cos(a1) * s * 0.17, ay - Math.sin(a1) * s * 0.17); g.closePath(); g.fill();
+  }
+}
+const backCache = new Map();
+function backTexture(p) {
+  if (backCache.has(p.id)) return backCache.get(p.id);
+  const dims = D[p.shape] || D.box, faceH = p.shape === 'bag' ? dims.h * (1 - 2 * BAG_SEAL) : dims.h;
+  const W = 256, H = Math.round(W * faceH / dims.w), K = 1.75, c = document.createElement('canvas'); c.width = Math.round(W * K); c.height = Math.round(H * K);
+  const g = c.getContext('2d'); g.scale(K, K);
+  const brand = BRAND_FOR[p.id] || BRANDS[seedOf(p.id) % BRANDS.length], S = BRAND_STYLE[brand];
+  g.fillStyle = S.layout === 'burst' ? '#0f8a4a' : S.bg; g.fillRect(0, 0, W, H);
+  const wide = W > H * 1.2, m = p.shape === 'bag' ? 15 : 7, ink = '#1b1b1b', soft = '#6b6b6b';
+  // brand strip
+  const sh = wide ? 18 : 24; g.fillStyle = S.accent; g.fillRect(0, m, W, sh);
+  g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `700 ${wide ? 12 : 15}px "Barlow Condensed", Arial, sans-serif`;
+  g.fillText(brand.toUpperCase() + '  ·  ' + p.name.toUpperCase(), W / 2, m + sh / 2 + 1, W - 16);
+  g.textBaseline = 'alphabetic';
+  // white panel(s)
+  const top = m + sh + 6, bottom = H - m - 2, panel = (x0, x1) => { g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect(x0, top, x1 - x0, bottom - top, 5); g.fill(); };
+  const colA = wide ? [7, W * 0.6] : [9, W - 9], colB = wide ? [W * 0.6 + 5, W - 7] : null;
+  panel(...colA); if (colB) panel(...colB);
+  let y = top + (wide ? 13 : 17);
+  const x0 = colA[0] + 7, x1 = colA[1] - 7, household = p.cat === 'household';
+  if (household) {
+    g.fillStyle = ink; g.textAlign = 'left'; g.font = `700 ${wide ? 11 : 14}px "Barlow Condensed", Arial, sans-serif`; g.fillText('DIRECTIONS', x0, y);
+    g.fillRect(x0, y + 4, x1 - x0, 1.5); y += wide ? 16 : 20;
+    g.font = `500 ${wide ? 8 : 10}px Barlow, Arial, sans-serif`;
+    (DIRECTIONS[p.id] || ['Use as directed', 'Store in a cool, dry place']).forEach((t, i) => {
+      g.fillStyle = S.accent; g.beginPath(); g.arc(x0 + 5, y - 3, 5, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.font = `700 8px Barlow, Arial, sans-serif`; g.fillText(String(i + 1), x0 + 5, y);
+      g.fillStyle = ink; g.textAlign = 'left'; g.font = `500 ${wide ? 8 : 10}px Barlow, Arial, sans-serif`; g.fillText(t, x0 + 14, y, x1 - x0 - 14); y += wide ? 12 : 15;
+    });
+    // warning: an orange diamond with an exclamation mark
+    y += 6; const dx = x0 + 9; g.fillStyle = '#ffffff'; g.strokeStyle = '#d71920'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(dx, y - 9); g.lineTo(dx + 9, y); g.lineTo(dx, y + 9); g.lineTo(dx - 9, y); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = ink; g.font = '900 11px Barlow, Arial, sans-serif'; g.textAlign = 'center'; g.fillText('!', dx, y + 4); g.textAlign = 'left';
+    g.font = `700 ${wide ? 8 : 9.5}px Barlow, Arial, sans-serif`; g.fillText('WARNING', dx + 14, y - 2);
+    g.font = `500 ${wide ? 7.5 : 8.5}px Barlow, Arial, sans-serif`; wrapText(g, 'Causes serious eye irritation. Keep out of reach of children. If swallowed, call a doctor.', dx + 14, y + 9, x1 - dx - 14, 10, 3);
+  } else {
+    const N = NUTRI[p.id] || NUTRI_CAT[p.cat] || NUTRI_CAT.grocery, rowH = wide ? 10.5 : Math.min(14, Math.max(11, (H - 215) / 8));
+    const fs = wide ? 7.5 : 9.5, cV = x1 - (wide ? 30 : 40), cR = x1;
+    g.fillStyle = ink; g.textAlign = 'left'; g.font = `700 ${wide ? 10.5 : 13.5}px "Barlow Condensed", Arial, sans-serif`; g.fillText('NUTRITION INFORMATION', x0, y);
+    g.fillRect(x0, y + 4, x1 - x0, 2); y += rowH + 2;
+    g.font = `600 ${fs - 0.5}px Barlow, Arial, sans-serif`; g.fillText('Typical values', x0, y); g.textAlign = 'right'; g.fillText('per 100 g', cV, y); g.fillText('%RI*', cR, y);
+    g.fillRect(x0, y + 3.5, x1 - x0, 1); y += rowH;
+    NUT_ROWS.forEach(([label, k, sub]) => {
+      g.textAlign = 'left'; g.font = `${sub ? 400 : 600} ${fs}px Barlow, Arial, sans-serif`; g.fillStyle = ink;
+      g.fillText(label, x0 + (sub ? 8 : 0), y, cV - x0 - (wide ? 46 : 62));
+      g.textAlign = 'right'; g.font = `500 ${fs}px Barlow, Arial, sans-serif`;
+      const v = k === 0 ? `${Math.round(N[0] * 4.184)} kJ / ${N[0]} kcal` : fmtG(N[k]);
+      g.fillText(v, cV, y); g.fillText(RI[k] ? Math.round(N[k] / RI[k] * 100) + '%' : '-', cR, y);
+      g.fillStyle = k === 0 ? ink : '#cfcfcf'; g.fillRect(x0, y + 3.5, x1 - x0, k === 0 ? 1.2 : 0.7); y += rowH;
+    });
+    g.fillStyle = soft; g.textAlign = 'left'; g.font = `400 ${wide ? 6 : 7}px Barlow, Arial, sans-serif`;
+    g.fillText('*Reference intake of an average adult (8400 kJ / 2000 kcal)', x0, y - 1, x1 - x0); y += wide ? 6 : 10;
+    // ingredients and storage: under the table, or in the second panel on a wide pack
+    let ix0 = x0, ix1 = x1;
+    if (colB) { ix0 = colB[0] + 6; ix1 = colB[1] - 6; y = top + 13; }
+    g.fillStyle = ink; g.font = `700 ${wide ? 8 : 9.5}px "Barlow Condensed", Arial, sans-serif`; g.fillText('INGREDIENTS', ix0, y); y += wide ? 9 : 11;
+    g.font = `400 ${wide ? 7 : 8.5}px Barlow, Arial, sans-serif`;
+    y += wrapText(g, INGREDIENTS[p.id] || 'See the front of the pack.', ix0, y, ix1 - ix0, wide ? 8.5 : 10.5, wide ? 6 : 4) * (wide ? 8.5 : 10.5) + 3;
+    g.font = `600 ${wide ? 6.5 : 8}px Barlow, Arial, sans-serif`;
+    y += wrapText(g, STORE_LINE[p.cat] || 'Store in a cool, dry place. Once opened, keep in an airtight container.', ix0, y, ix1 - ix0, wide ? 8 : 9.5, 3) * (wide ? 8 : 9.5);
+  }
+  // barcode, recycling mark and best-before box along the bottom
+  const bxR = (colB || colA)[1] - 7, bw = wide ? 56 : 72, bh = wide ? 18 : 24;
+  barcode(g, bxR - bw, bottom - bh - 14, bw, bh, seedOf(p.id) + 9);
+  const lx = (colB || colA)[0] + (wide ? 14 : 18), ly = bottom - (wide ? 16 : 22);
+  recycleMark(g, lx, ly, wide ? 16 : 20, '#3a8a3a');
+  g.fillStyle = soft; g.font = `600 ${wide ? 6.5 : 7.5}px Barlow, Arial, sans-serif`; g.textAlign = 'left';
+  g.fillText('Best before:', lx + (wide ? 12 : 16), ly - 2); g.fillText('see top of pack', lx + (wide ? 12 : 16), ly + 7);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  backCache.set(p.id, t); return t;
+}
+// the pressed ridges of a crimped seal: one ridge per tile (see crimpSeal), a slight shine on their crests
+const crimpMaps = () => bake('crimp', 16, 8, (u, v, o) => { const r = Math.sin(u * Math.PI) ** 2; o[0] = o[1] = o[2] = 0.86 + 0.14 * r; o[3] = r * 0.9; o[4] = 0.45 - r * 0.15; }, 4, true);
+function sealColour(p) {
+  const brand = BRAND_FOR[p.id] || BRANDS[seedOf(p.id) % BRANDS.length], S = BRAND_STYLE[brand];
+  return new THREE.Color(S.layout === 'burst' ? '#0f8a4a' : S.layout === 'band' ? S.accent : S.bg);
+}
 // the top of a toilet-roll pack: roll ends seen through the wrap
 let rollsTex = null;
 function rollsTexture() {
@@ -1241,6 +1392,8 @@ function roleMat(r, p) {
   const col = new THREE.Color(p.color), S = (o) => new THREE.MeshStandardMaterial(o), Ph = (o) => new THREE.MeshPhysicalMaterial(o);
   switch (r) {
     case 'label': { const glossy = ['bottle', 'jar', 'squeeze', 'jug', 'pack', 'can', 'tub', 'carton'].includes(p.shape); return Ph({ map: packagingTexture(p), roughness: glossy ? 0.3 : 0.5, clearcoat: glossy ? 0.7 : 0.25, clearcoatRoughness: 0.35 }); }
+    case 'back': return Ph({ map: backTexture(p), roughness: 0.5, clearcoat: p.shape === 'bag' ? 0.45 : 0.2, clearcoatRoughness: 0.35 });
+    case 'seal': { const cm = crimpMaps(); return Ph({ color: sealColour(p), map: cm.map, normalMap: cm.normalMap, roughnessMap: cm.roughnessMap, roughness: 1, metalness: p.id === 'chips' ? 0.35 : 0.05, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide }); }
     case 'side': return ['box', 'flatbox', 'bag', 'pouch', 'appliance'].includes(p.shape) ? S({ map: sideTexture(p), roughness: 0.55 }) : Ph({ color: p.color, roughness: 0.4, clearcoat: 0.4 });
     case 'top': return S({ color: col.clone().multiplyScalar(0.85), roughness: 0.55 });
     case 'plain': return Ph({ color: p.color, roughness: p.cat === 'meat' || p.cat === 'deli' ? 0.5 : 0.38, clearcoat: p.cat === 'produce' ? 0.6 : 0.25, clearcoatRoughness: 0.4 });

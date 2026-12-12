@@ -156,6 +156,25 @@ for (const cat of CATS) {
   }
 }
 
+// ------------------------------------------------------------------ packs: the front, then the back (nutrition table), and a crimped seal
+if (want('packs')) {
+  await clear();
+  const w = await E(() => {
+    const { THREE, D, P, root, geoOf } = window.__st;
+    let x = 0;
+    for (const id of ['chips', 'rice', 'fries', 'veggies', 'cereal', 'cookies', 'pizza', 'washpowder']) {
+      const p = D.PRODUCT_MAP[id], d = D.SHAPE_DIMS[p.shape], m = new THREE.Mesh(geoOf(p), P.productMaterials(p));
+      m.castShadow = m.receiveShadow = true; m.position.set(x + d.w / 2, 0, 0); m.userData.pack = true; root.add(m); x += d.w + 0.05;
+    }
+    root.position.set(-x / 2, 0, 0); return x;
+  });
+  const cam = { pos: [0, 0.42, w * 0.85], at: [0, 0.13, 0], fov: 32 };
+  await render(cam); await page.screenshot({ path: `${OUT}/${TAG}-packs-front.png` });
+  await E(() => window.__st.root.children.forEach(m => { m.rotation.y = Math.PI; }));
+  await render(cam); await page.screenshot({ path: `${OUT}/${TAG}-packs-back.png` });
+  await render({ pos: [-w / 2 + 0.06, 0.33, 0.3], at: [-w / 2 + 0.09, 0.17, 0], fov: 30 }); await page.screenshot({ path: `${OUT}/${TAG}-packs-close.png` });
+}
+
 // ------------------------------------------------------------------ stocked fixtures
 if (want('shelves')) {
   await clear();

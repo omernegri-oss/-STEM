@@ -19,18 +19,100 @@ const BASE = 1.2; // the body is modelled ~1.4 units tall and scaled up to game 
 // ------------------------------------------------------------------ shared materials and shapes
 const mats = new Map();
 function mat(color, o = {}) {
-  const key = [color, o.rough, o.metal, o.smooth, o.double, o.opacity, o.basic, o.emissive].join('|');
+  const key = [color, o.rough, o.metal, o.flat, o.double, o.opacity, o.basic, o.emissive, o.tex].join('|');
   let m = mats.get(key);
   if (!m) {
     m = o.basic ? new THREE.MeshBasicMaterial({ color })
-      : new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.78, metalness: o.metal ?? 0, flatShading: !o.smooth, emissive: o.emissive ?? 0 });
+      : new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? (o.tex === 'hair' || o.tex === 'curl' ? 0.62 : 0.8), metalness: o.metal ?? 0, flatShading: !!o.flat, emissive: o.emissive ?? 0 });
+    const t = !o.basic && o.tex && surface(o.tex);
+    if (t) { if (t.map) m.map = t.map; if (t.bump) { m.bumpMap = t.bump; m.bumpScale = t.scale; } }
     if (o.double) m.side = THREE.DoubleSide;
     if (o.opacity != null) { m.transparent = true; m.opacity = o.opacity; m.depthWrite = false; }
     mats.set(key, m);
   }
   return m;
 }
+
+// ------------------------------------------------------------------ surface textures (drawn once, shared by everyone)
+// cloth: a fine weave; knit: rows of stitches; hair: strands running from the crown down; curl: tight curls;
+// skin: a soft, barely-there grain. Greyscale, so the colour of each material shows through unchanged.
+const surfaces = new Map();
+function canvasTex(size, draw, rep) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d'); draw(g, size);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); t.anisotropy = 4;
+  return t;
+}
+function surface(kind) {
+  if (typeof document === 'undefined') return null;
+  if (surfaces.has(kind)) return surfaces.get(kind);
+  const r = rng(kind.length * 977 + 13);
+  let out = null;
+  if (kind === 'cloth') {
+    const bump = canvasTex(64, (g, n) => {
+      g.fillStyle = '#808080'; g.fillRect(0, 0, n, n);
+      for (let y = 0; y < n; y += 2) for (let x = 0; x < n; x += 2) {
+        const v = ((x + y) / 2) % 2 ? 150 : 105; const k = v + (r() - 0.5) * 30;
+        g.fillStyle = `rgb(${k},${k},${k})`; g.fillRect(x, y, 2, 2);
+      }
+    }, [10, 10]);
+    out = { bump, scale: 0.6 };
+  } else if (kind === 'knit') {
+    const bump = canvasTex(64, (g, n) => {
+      g.fillStyle = '#707070'; g.fillRect(0, 0, n, n);
+      for (let y = 0; y < n; y += 8) for (let x = 0; x < n; x += 8) { // little V stitches
+        g.strokeStyle = '#d8d8d8'; g.lineWidth = 2.5;
+        g.beginPath(); g.moveTo(x + 1, y + 1); g.lineTo(x + 4, y + 7); g.lineTo(x + 7, y + 1); g.stroke();
+      }
+    }, [12, 8]);
+    out = { bump, scale: 1.4 };
+  } else if (kind === 'hair' || kind === 'curl') {
+    const curl = kind === 'curl';
+    const draw = (g, n, alpha) => {
+      g.fillStyle = curl ? '#c8c8c8' : '#d2d2d2'; g.fillRect(0, 0, n, n);
+      if (curl) {
+        for (let i = 0; i < 420; i++) {
+          const x = r() * n, y = r() * n, rad = 2 + r() * 3.5, k = 120 + r() * 135 | 0;
+          g.strokeStyle = `rgba(${k},${k},${k},${alpha})`; g.lineWidth = 1.4;
+          g.beginPath(); g.arc(x, y, rad, r() * 6, r() * 6 + 4.2); g.stroke();
+        }
+      } else {
+        for (let i = 0; i < 520; i++) { // strands: long, gently wavy, lighter and darker
+          const x = r() * n, k = 110 + r() * 145 | 0, w = 0.6 + r() * 1.4, len = n * (0.3 + r() * 0.7), y0 = r() * n;
+          g.strokeStyle = `rgba(${k},${k},${k},${alpha})`; g.lineWidth = w;
+          g.beginPath(); g.moveTo(x, y0);
+          for (let y = 0; y <= len; y += 8) g.lineTo(x + Math.sin((y0 + y) * 0.05 + x) * 1.6, y0 + y);
+          g.stroke();
+        }
+      }
+    };
+    const map = canvasTex(128, (g, n) => draw(g, n, 0.55), curl ? [6, 6] : [5, 1]);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const bump = canvasTex(128, (g, n) => draw(g, n, 0.9), curl ? [6, 6] : [5, 1]);
+    out = { map, bump, scale: curl ? 2.2 : 1.6 };
+  } else if (kind === 'skin') {
+    const bump = canvasTex(64, (g, n) => {
+      g.fillStyle = '#808080'; g.fillRect(0, 0, n, n);
+      for (let i = 0; i < 500; i++) { const k = 110 + r() * 40 | 0; g.fillStyle = `rgb(${k},${k},${k})`; g.fillRect(r() * n, r() * n, 1.5, 1.5); }
+    }, [4, 4]);
+    out = { bump, scale: 0.25 };
+  }
+  surfaces.set(kind, out);
+  return out;
+}
+// while a character is being built: which colours are its skin, hair and clothes (they get those surfaces)
+let CUR = null;
+function autoTex(color, o) {
+  if (!CUR || o.tex || o.basic || o.opacity != null || color == null || color.isMaterial) return o;
+  if (color === CUR.skin) return { ...o, tex: 'skin' };
+  if (color === CUR.hair || color === CUR.beard) return { ...o, tex: CUR.curl ? 'curl' : 'hair' };
+  if (CUR.knit != null && color === CUR.knit) return { ...o, tex: 'knit' };
+  if (CUR.cloth.has(color)) return { ...o, tex: 'cloth' };
+  return o;
+}
 function add(parent, geo, color, p = [0, 0, 0], s = 1, r = [0, 0, 0], o = {}) {
+  o = autoTex(color, o);
   const m = new THREE.Mesh(geo, color && color.isMaterial ? color : mat(color, o));
   m.position.set(p[0], p[1], p[2]);
   if (typeof s === 'number') m.scale.setScalar(s); else m.scale.set(s[0], s[1], s[2]);
@@ -39,13 +121,15 @@ function add(parent, geo, color, p = [0, 0, 0], s = 1, r = [0, 0, 0], o = {}) {
   m.castShadow = o.shadow ?? true; m.receiveShadow = true;
   parent.add(m); return m;
 }
-const ball = (r, w = 12, h = 9) => new THREE.SphereGeometry(r, w, h);
-const dome = (r, cover = 0.5, w = 16, h = 8) => new THREE.SphereGeometry(r, w, h, 0, Math.PI * 2, 0, Math.PI * cover);
-const caps = (r, l, seg = 8) => new THREE.CapsuleGeometry(r, l, 3, seg);
-const cyl = (rt, rb, h, seg = 12, open = false, ts = 0, tl = Math.PI * 2) => new THREE.CylinderGeometry(rt, rb, h, seg, 1, open, ts, tl);
+// smooth, rounded shapes: more segments than a low-poly look (small details keep few, they are tiny on screen)
+const Q = 1.5, sg = n => n >= 8 ? Math.round(n * Q) : n;
+const ball = (r, w = 12, h = 9) => new THREE.SphereGeometry(r, sg(w), sg(h));
+const dome = (r, cover = 0.5, w = 16, h = 8) => new THREE.SphereGeometry(r, sg(w), sg(h), 0, Math.PI * 2, 0, Math.PI * cover);
+const caps = (r, l, seg = 8) => new THREE.CapsuleGeometry(r, l, 4, sg(seg));
+const cyl = (rt, rb, h, seg = 12, open = false, ts = 0, tl = Math.PI * 2) => new THREE.CylinderGeometry(rt, rb, h, sg(seg), 1, open, ts, tl);
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-const torus = (r, t, arc = Math.PI * 2, seg = 16) => new THREE.TorusGeometry(r, t, 6, seg, arc);
-const lathe = (pts, seg = 12, p0 = 0, pl = Math.PI * 2) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg, p0, pl);
+const torus = (r, t, arc = Math.PI * 2, seg = 16) => new THREE.TorusGeometry(r, t, 8, sg(seg), arc);
+const lathe = (pts, seg = 12, p0 = 0, pl = Math.PI * 2) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), sg(seg), p0, pl);
 const group = (parent, p = [0, 0, 0]) => { const g = new THREE.Group(); g.position.set(p[0], p[1], p[2]); parent.add(g); return g; };
 const joint = (parent, p) => { const g = group(parent, p); g.userData.joint = true; return g; };
 const mix = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t).getHex();
@@ -77,7 +161,7 @@ function slice(prof, y0, y1, grow) {
 
 // ------------------------------------------------------------------ palettes and shopper types
 const SKINS = [0xf7d5bd, 0xf0c39e, 0xe2a77c, 0xc98b5c, 0xa86c45, 0x87522f, 0x66391f];
-const HAIRS = [0x2a1b12, 0x4a2c18, 0x6b4423, 0x9a5b2a, 0xd9a54a, 0x15100c, 0xb4532a, 0x7a3e1d];
+const HAIRS = [0x2a1b12, 0x4a2c18, 0x6b4423, 0x9a5b2a, 0xd9a54a, 0x15100c, 0xb4532a, 0x7a3e1d, 0x8c3a1e, 0xe6d3a3, 0x3a2418];
 const GREY = 0xe2ded8;
 const TOPS = [0xf28b30, 0x2fbfad, 0xe4473d, 0x4b80c8, 0xf7c948, 0x8a63d2, 0x3f7a55, 0xff6fa8, 0x2e4374, 0x6cc3e8, 0xb294d9, 0x7bc96f, 0xf4f1ea];
 const BOTTOMS = [0x3e5d8f, 0x30405f, 0x4c6c9c, 0x2a2c33, 0x8a6b4f, 0xcbb27c, 0x4c515d, 0x473a86];
@@ -90,18 +174,18 @@ export function lookFor(kind, seed) {
   const r = rng(seed * 31 + 7), p = (arr) => arr[Math.floor(r() * arr.length)];
   const base = { kind, skin: p(SKINS), hair: p(HAIRS), shoes: p(SHOES), pants: p(BOTTOMS), shirt: p(TOPS), width: 0.95 + r() * 0.15, depth: 1 + r() * 0.12, scale: 0.97 + r() * 0.08 };
   const k = {
-    grandma: () => ({ female: true, elder: true, hair: GREY, brows: 0xc9c2b9, hairStyle: 'bun', shirt: p([0xb294d9, 0xe9a3b8, 0x8fc1d4, 0xd9c08a]), longSleeves: true,
+    grandma: () => ({ female: true, elder: true, hair: GREY, brows: 0xc9c2b9, hairStyle: p(['bun', 'bun', 'curly', 'pixie']), knit: true, shirt: p([0xb294d9, 0xe9a3b8, 0x8fc1d4, 0xd9c08a]), longSleeves: true,
       pants: p([0x7a4b8f, 0x5b6b8c, 0x8a5a4a]), skirt: true, legs: mix(base.skin, 0xc9a48a, 0.4), shoes: 0x70503b, glasses: { c: p([0xd14f7a, 0x6b4a3a, 0x3b6fb6]), r: 0.064 },
       blush: true, browTilt: -0.12, width: 1.08 + r() * 0.1, depth: 1.12, scale: 0.88 + r() * 0.05, extras: ['buttons', 'pearls'] }),
     grandpa: () => ({ elder: true, hair: GREY, brows: 0xf4f4f4, browW: 1.3, hairStyle: 'bald', hat: { type: 'flatcap', c: p([0x8c6c4e, 0x5e6b4a, 0x6d6f73]) },
       shirt: p([0x7d8f4e, 0x8a6b4f, 0x5b6b8c, 0xa35d4a]), longSleeves: true, pants: p([0x8a6b4f, 0x4c515d, 0x5b5348]), shoes: 0x3f2d23, beard: 'walrus', beardC: 0xf2f2f2,
       noseR: 0.046, noseC: mix(base.skin, 0xe07a64, 0.35), glasses: r() < 0.6 ? { c: 0x3b3b3b, r: 0.046 } : null, mouth: 'none', width: 1.1 + r() * 0.08, depth: 1.18, scale: 0.95,
       extras: ['buttons'], hand: 'cane' }),
-    teen: () => ({ hairStyle: 'spiky', hat: { type: 'headphones', c: p([0x25b3a5, 0xe8423a, 0xf4f4f2, 0x2a2c33]) }, longSleeves: true, pants: p([0x3e5d8f, 0x2a2c33]),
+    teen: () => ({ hairStyle: p(['spiky', 'quiff', 'mohawk', 'afro', 'locs', 'sidepart']), hair: r() < 0.3 ? p([0xe8679a, 0x2fa8a0, 0x7a5ad8, 0x3b6fd6]) : base.hair, hat: { type: 'headphones', c: p([0x25b3a5, 0xe8423a, 0xf4f4f2, 0x2a2c33]) }, longSleeves: true, pants: p([0x3e5d8f, 0x2a2c33]),
       shoes: 0xf4f4f2, sole: p([0xe04848, 0x2a2c33, 0x4b80c8]), width: 0.9, scale: 1 + r() * 0.06, mouth: 'flat', extras: ['hoodie'], hand: 'phone' }),
-    gym: () => ({ hairStyle: 'buzz', hat: { type: 'headband', c: p([0xffffff, 0xe4473d, 0x2fbfad]) }, buff: true, shirt: p([0xe4473d, 0x2a2c33, 0x4b80c8, 0xf7c948]), sleeves: 'none',
+    gym: () => ({ hairStyle: p(['buzz', 'buzz', 'topknot', 'short']), hat: { type: 'headband', c: p([0xffffff, 0xe4473d, 0x2fbfad]) }, buff: true, shirt: p([0xe4473d, 0x2a2c33, 0x4b80c8, 0xf7c948]), sleeves: 'none',
       arm: 0.09, shorts: true, pants: p([0x27365f, 0x2a2c33]), socks: 0xffffff, shoes: 0x3b3f48, sole: 0xf2f2f2, width: 1.15, scale: 1.04 + r() * 0.04, mouth: 'grin', browTilt: 0.12, hand: 'shaker' }),
-    business: () => { const f = r() < 0.6; return { female: f, hairStyle: f ? 'bob' : 'short', shirt: p([0x2e4374, 0x3a3f4a, 0x6b2f3a]), longSleeves: true, cuff: 0xffffff,
+    business: () => { const f = r() < 0.6; return { female: f, hairStyle: f ? p(['bob', 'bun', 'pixie', 'wavy']) : p(['short', 'sidepart', 'sidepart']), shirt: p([0x2e4374, 0x3a3f4a, 0x6b2f3a]), longSleeves: true, cuff: 0xffffff,
       pants: 0x4c515d, skirt: f, legs: f ? mix(base.skin, 0x2a2224, 0.55) : undefined, shoes: f ? 0xb3263a : 0x2a1d16, width: 0.95 + r() * 0.06, extras: ['blazer', f ? 'pendant' : 'tie'], hand: 'coffee' }; },
     hipster: () => ({ hair: p([0xb4532a, 0x6b4423, 0x2a1b12]), hairStyle: 'short', hat: { type: 'beanie', c: p([0xe1a43a, 0xc0392b, 0x2f5c40]) }, beard: 'full',
       shirt: p([0x3f7a55, 0xa63d40, 0x2e5c8a]), longSleeves: true, pants: 0x4c6c9c, cuffs: 0x7d9cc6, shoes: 0x7a4a2b, sole: 0xe9dcc4, glasses: { c: 0x1d1d1d, r: 0.052 },
@@ -109,13 +193,13 @@ export function lookFor(kind, seed) {
     tourist: () => ({ hairStyle: 'short', hat: { type: 'sunhat', c: 0xe8cd8a, band: p([0xd9534f, 0x2e4374]) }, noseC: mix(base.skin, 0xe9735f, 0.6), noseR: 0.042,
       shirt: p([0x2fbfad, 0xff8c42, 0x6cc3e8]), shorts: true, pants: 0xcbb27c, socks: 0xffffff, shoes: 0x8a5a3a, sole: 0x5a3a25, width: 1.18 + r() * 0.08, depth: 1.28,
       mouth: 'grin', blush: true, extras: ['flowers', 'camera'], hand: 'icecream' }),
-    runner: () => { const c = p([0xff5fa2, 0x2fbfad, 0xf28b30]); return { female: true, hairStyle: 'ponytail', tie: c, hat: { type: 'headband', c }, shirt: c, sleeves: 'none',
+    runner: () => { const c = p([0xff5fa2, 0x2fbfad, 0xf28b30]); return { female: true, hairStyle: p(['ponytail', 'ponytail', 'braids']), tie: c, hat: { type: 'headband', c }, shirt: c, sleeves: 'none',
       pants: p([0x473a86, 0x2a2c33]), shoes: p([0x9de05a, 0xf4f4f2]), sole: 0xffffff, width: 0.9, hand: 'bottle' }; },
-    parent: () => ({ hairStyle: 'short', beard: r() < 0.6 ? 'stubble' : null, width: 1.04, depth: 1.05, browTilt: -0.08, extras: ['baby'], hand: 'bag', baby: p(SKINS), babyHat: p([0xf7c948, 0x6cc3e8, 0xff6fa8]) }),
-    kid: () => ({ kid: true, hairStyle: p(['curly', 'short', 'ponytail']), shirt: p([0xf7c948, 0x7bc96f, 0xff6fa8, 0x6cc3e8]), stripe: p([0xf28b30, 0xffffff, 0x4b80c8]), shorts: true,
+    parent: () => ({ hairStyle: p(['short', 'quiff', 'sidepart', 'buzz']), beard: r() < 0.6 ? 'stubble' : null, width: 1.04, depth: 1.05, browTilt: -0.08, extras: ['baby'], hand: 'bag', baby: p(SKINS), babyHat: p([0xf7c948, 0x6cc3e8, 0xff6fa8]) }),
+    kid: () => ({ kid: true, hairStyle: p(['curly', 'short', 'ponytail', 'pigtails', 'afro', 'braids']), shirt: p([0xf7c948, 0x7bc96f, 0xff6fa8, 0x6cc3e8]), stripe: p([0xf28b30, 0xffffff, 0x4b80c8]), shorts: true,
       pants: p([0x3c6fd6, 0xe8423a, 0x2a2c33]), socks: 0xffffff, shoes: p([0xe8423a, 0x3c6fd6, 0x9de05a]), sole: 0xffffff, scale: 0.64 + r() * 0.08, headS: 1.18, mouth: 'grin',
       blush: true, extras: ['stripes'], hand: 'balloon', balloon: p([0x4aa8ff, 0xe8423a, 0xf7c948, 0x9b5de5]) }),
-    shopper: () => { const f = r() < 0.5; return { female: f, hairStyle: f ? p(['bob', 'long', 'ponytail', 'bun', 'curly']) : p(['short', 'short', 'buzz', 'curly', 'bald']),
+    shopper: () => { const f = r() < 0.5; return { female: f, hairStyle: f ? p(['bob', 'long', 'ponytail', 'bun', 'curly', 'wavy', 'braids', 'pixie', 'afro', 'locs']) : p(['short', 'short', 'buzz', 'curly', 'bald', 'quiff', 'sidepart', 'afro', 'topknot', 'locs']),
       longSleeves: r() < 0.4, skirt: f && r() < 0.3, width: 0.92 + r() * 0.28, depth: 1 + r() * 0.25, glasses: r() < 0.2 ? { c: 0x2a2c33, r: 0.05 } : null,
       beard: !f && r() < 0.3 ? p(['full', 'stubble', 'mustache']) : null, hat: r() < 0.15 ? { type: p(['beanie', 'cap']), c: p(TOPS) } : null,
       jacket: r() < 0.25 ? p([0x3a3f4a, 0x6b4a2a, 0x2f5c40, 0x2e4374]) : null, bag: r() < 0.3 ? p([0x2a2c33, 0x8a5a3a, 0xc8743a]) : null, blush: r() < 0.3,
@@ -161,6 +245,8 @@ function normalize(look) {
 export function makeCharacter(look) {
   const L = normalize(look);
   const g = new THREE.Group();
+  CUR = { skin: L.skin, hair: L.hair, beard: L.beardC, curl: L.hairStyle === 'curly' || L.hairStyle === 'afro', knit: L.knit ? (L.jacket ?? L.shirt) : null,
+    cloth: new Set([L.pants, L.shirt, L.jacket, L.sleeve, typeof L.skirt === 'number' ? L.skirt : null, L.apron, L.legs, L.cuffs, L.stripe].filter(c => c != null)) };
   const root = joint(g); root.scale.setScalar(L.scale ?? 1);
   const body = joint(root); body.scale.setScalar(BASE);
   const W = L.width, D = L.depth, prof = L.buff ? BUFF : SHIRT, skin = L.skin;
@@ -181,7 +267,7 @@ export function makeCharacter(look) {
     if (L.socks) add(knee, cyl(0.093, 0.093, 0.07, 10), L.socks, [0, -0.05, 0]);
     if (L.cuffs) add(knee, cyl(0.1, 0.1, 0.05, 10), L.cuffs, [0, -0.03, 0]);
     add(knee, ball(0.5, 10, 7), L.shoes, [0, -0.1, 0.045], [0.21, 0.14, 0.33]);
-    add(knee, box(0.19, 0.03, 0.31), L.sole ?? 0x3b3430, [0, -0.155, 0.045]);
+    add(knee, ball(0.5, 12, 6), L.sole ?? 0x3b3430, [0, -0.152, 0.045], [0.205, 0.045, 0.335]);
     P[sd < 0 ? 'legL' : 'legR'] = hip; P[sd < 0 ? 'kneeL' : 'kneeR'] = knee;
   }
 
@@ -195,13 +281,13 @@ export function makeCharacter(look) {
   const ar = L.arm ?? 0.068, sleeve = L.jacket ?? L.sleeve ?? L.shirt;
   for (const sd of [-1, 1]) {
     const sh = joint(torso, [sd * (R(0.3) * W + ar * 0.65), 0.465, 0]);
-    add(sh, ball(ar * 1.25, 10, 8), L.sleeves === 'none' ? skin : sleeve);
-    add(sh, caps(ar, 0.1), L.sleeves === 'long' ? sleeve : skin, [0, -0.09, 0]);
-    if (L.sleeves === 'short') add(sh, cyl(ar * 1.2, ar * 1.28, 0.11, 10), sleeve, [0, -0.05, 0]);
+    add(sh, ball(ar * 1.12, 10, 8), L.sleeves === 'none' ? skin : sleeve);
+    add(sh, caps(ar * 1.03, 0.1), L.sleeves === 'long' ? sleeve : skin, [0, -0.09, 0]);
+    if (L.sleeves === 'short') add(sh, cyl(ar * 1.14, ar * 1.2, 0.11, 10), sleeve, [0, -0.05, 0]);
     const el = joint(sh, [0, -0.18, 0]);
     const fore = L.sleeves === 'long' ? sleeve : skin;
-    add(el, ball(ar * 0.98, 10, 8), fore);
-    add(el, caps(ar * 0.94, 0.08), fore, [0, -0.07, 0]);
+    add(el, ball(ar * 0.99, 10, 8), fore);
+    add(el, caps(ar * 0.97, 0.08), fore, [0, -0.07, 0]);
     if (L.cuff && L.sleeves === 'long') add(el, cyl(ar * 1.05, ar * 1.05, 0.03, 10), L.cuff, [0, -0.115, 0]);
     const hand = group(el, [0, -0.175, 0]);
     add(hand, ball(0.5, 10, 8), L.gloves ?? skin, [0, 0, 0], [0.15, 0.165, 0.135]);
@@ -237,6 +323,7 @@ export function makeCharacter(look) {
   g.userData.arm = null;
   animateCharacter(g, 0, false, 'walk');
   mergeJoints(g);
+  CUR = null;
   return g;
 }
 
@@ -253,7 +340,7 @@ function face(f, L) {
     add(f, ball(0.5, 12, 8), dark, [sd * 0.085, 0.025, 0.211], [0.062, 0.086, 0.042], [0, 0, 0], { smooth: true, rough: 0.25, shadow: false });
     add(f, ball(0.0115, 6, 4), 0xffffff, [sd * 0.085 + 0.012, 0.047, 0.232], 1, [0, 0, 0], { basic: true, shadow: false });
     const bw = L.browW ?? 1;
-    add(f, box(0.072 * bw, 0.022 * bw, 0.022), L.brows ?? L.hair, [sd * 0.088, 0.1, 0.203], 1, [0, 0, sd * (L.browTilt ?? 0)], { shadow: false });
+    add(f, caps(0.012 * bw, 0.05 * bw, 6), L.brows ?? L.hair, [sd * 0.088, 0.1, 0.205], [1, 1, 0.8], [0, 0, Math.PI / 2 + sd * (L.browTilt ?? 0)], { shadow: false });
     add(f, ball(0.5, 8, 6), L.skin, [sd * 0.246, -0.005, 0], [0.06, 0.1, 0.08]); // ears
     if (L.blush) add(f, ball(0.5, 8, 6), 0xf29a8e, [sd * 0.14, -0.045, 0.188], [0.07, 0.038, 0.03], [0, 0, 0], { shadow: false });
   }
@@ -275,10 +362,12 @@ function face(f, L) {
 function hairCap(f, c, cover = 0.52, tilt = -0.6, r = 0.266) {
   return add(f, dome(r, cover), c, [0, 0.012, -0.012], [1, 0.97, 0.97], [tilt, 0, 0], { double: true });
 }
+const BIG_ON_TOP = new Set(['afro', 'quiff', 'topknot', 'mohawk', 'spiky']); // flattened under a hat
 function hair(f, L) {
-  const c = L.hair, s = L.hairStyle ?? 'short';
-  if (s === 'none') return;
+  const c = L.hair, s0 = L.hairStyle ?? 'short';
+  if (s0 === 'none') return;
   const covered = [].concat(L.hat ?? []).some(h => h.type !== 'headphones' && h.type !== 'headband'); // no fringe under a hat
+  const s = covered && BIG_ON_TOP.has(s0) ? 'short' : s0;
   if (s === 'bald') { // a fringe of hair around the back
     for (const sd of [-1, 1]) add(f, ball(0.5, 8, 6), c, [sd * 0.205, 0.03, -0.1], [0.1, 0.13, 0.17]);
     add(f, ball(0.5, 10, 6), c, [0, 0, -0.2], [0.3, 0.13, 0.12]);
@@ -295,21 +384,58 @@ function hair(f, L) {
     for (const [x, y, z] of pts) add(f, ball(0.085, 8, 6), c, [x * 0.25, y * 0.25 + 0.02, z * 0.24 - 0.01]);
     return;
   }
+  if (s === 'afro') { // a big round halo of curls, the face left clear
+    hairCap(f, c, 0.55, -0.55, 0.27);
+    add(f, ball(0.33, 14, 10), c, [0, 0.13, -0.1], [1.06, 0.92, 0.9]);
+    return;
+  }
   if (s === 'buzz') { hairCap(f, c, 0.5, -0.55, 0.256); return; }
+  if (s === 'mohawk') { // shaved sides, a crest from the forehead to the back
+    hairCap(f, mix(L.skin, c, 0.5), 0.5, -0.55, 0.254);
+    for (let i = 0; i < 5; i++) { const a = -0.55 + i * 0.42; add(f, ball(0.5, 8, 6), c, [0, Math.cos(a) * 0.27, Math.sin(a) * 0.27], [0.06, 0.16, 0.1], [a, 0, 0]); }
+    return;
+  }
   hairCap(f, c);
   if (s === 'bun') add(f, ball(0.105, 10, 8), c, [0, 0.21, -0.15]);
+  if (s === 'topknot') { add(f, ball(0.085, 10, 8), c, [0, 0.29, -0.05]); add(f, cyl(0.045, 0.05, 0.03, 8), shade(c, 0.6), [0, 0.225, -0.035]); }
   if (s === 'ponytail') {
     add(f, cyl(0.045, 0.045, 0.05, 8), L.tie ?? 0xe8577a, [0, 0.12, -0.255], 1, [1.1, 0, 0]);
     add(f, caps(0.065, 0.17, 8), c, [0, -0.02, -0.31], [1, 1, 0.9], [0.3, 0, 0]);
   }
-  if (s === 'bob' || s === 'long') {
-    const len = s === 'long' ? 0.38 : 0.26;
-    add(f, ball(0.5, 12, 8), c, [0, 0.02 - len * 0.45, -0.13], [0.52, len + 0.14, 0.3]);
-    for (const sd of [-1, 1]) add(f, ball(0.5, 10, 8), c, [sd * 0.205, 0.04 - len * 0.38, -0.04], [0.13, len + 0.02, 0.27]);
+  if (s === 'pigtails') for (const sd of [-1, 1]) { // two bunches tied above the ears
+    add(f, cyl(0.035, 0.035, 0.04, 8), L.tie ?? 0xf7c948, [sd * 0.245, 0.06, -0.06], 1, [0, 0, sd * 1.2]);
+    add(f, caps(0.06, 0.12, 8), c, [sd * 0.3, -0.04, -0.07], 1, [0, 0, sd * 0.45]);
+  }
+  if (s === 'braids') for (const sd of [-1, 1]) { // two plaits down the back
+    for (let i = 0; i < 5; i++) add(f, ball(0.5, 8, 6), c, [sd * (0.16 + i * 0.008), -0.06 - i * 0.07, -0.14 - i * 0.012], [0.085, 0.09, 0.085]);
+    add(f, ball(0.025, 6, 4), L.tie ?? 0xe8577a, [sd * 0.2, -0.4, -0.2]);
+  }
+  if (s === 'locs') { // locs hanging round the back and sides
+    for (let i = 0; i < 13; i++) {
+      const a = Math.PI * (0.38 + i / 12 * 1.24), x = Math.sin(a) * 0.235, z = Math.cos(a) * 0.235 - 0.02, len = 0.16 + (i % 3) * 0.04;
+      add(f, caps(0.028, len, 6), c, [x, -0.02 - len / 2, z], 1, [Math.cos(a) * -0.18, 0, Math.sin(a) * 0.18]);
+    }
+  }
+  if (s === 'bob' || s === 'long' || s === 'wavy') {
+    const len = s === 'bob' ? 0.26 : 0.38;
+    if (s === 'wavy') { // soft waves: the back falls in a few rounded layers
+      for (let i = 0; i < 4; i++) add(f, ball(0.5, 12, 8), c, [(i % 2 ? 0.02 : -0.02), 0.06 - i * 0.12, -0.14 - i * 0.012], [0.5 - i * 0.03, 0.18, 0.28]);
+      for (const sd of [-1, 1]) for (let i = 0; i < 3; i++) add(f, ball(0.5, 10, 8), c, [sd * (0.2 + (i % 2) * 0.012), 0.03 - i * 0.11, -0.07], [0.09, 0.14, 0.2]);
+    } else {
+      add(f, ball(0.5, 12, 8), c, [0, 0.02 - len * 0.45, -0.13], [0.52, len + 0.14, 0.3]);
+      for (const sd of [-1, 1]) add(f, ball(0.5, 10, 8), c, [sd * 0.205, 0.04 - len * 0.38, -0.04], [0.13, len + 0.02, 0.27]);
+    }
     if (!covered) add(f, ball(0.5, 10, 6), c, [-0.06, 0.155, 0.16], [0.3, 0.1, 0.16], [0.45, 0, 0.4]);
   }
   if (covered) return;
   if (s === 'short') add(f, ball(0.5, 10, 6), c, [0.05, 0.16, 0.15], [0.32, 0.09, 0.15], [0.55, 0, -0.25]);
+  if (s === 'quiff') add(f, ball(0.5, 12, 8), c, [0, 0.215, 0.1], [0.36, 0.17, 0.27], [0.45, 0, 0]); // swept up and back
+  if (s === 'sidepart') add(f, ball(0.5, 12, 8), c, [-0.06, 0.17, 0.145], [0.36, 0.1, 0.19], [0.5, 0, 0.32]); // a side-swept fringe
+  if (s === 'pixie') {
+    add(f, ball(0.5, 10, 6), c, [0.06, 0.135, 0.17], [0.3, 0.09, 0.13], [0.6, 0, -0.5]);
+    for (const sd of [-1, 1]) add(f, ball(0.5, 8, 6), c, [sd * 0.215, -0.01, 0.05], [0.07, 0.14, 0.1]);
+  }
+  if (s === 'pigtails' || s === 'braids' || s === 'locs') add(f, ball(0.5, 10, 6), c, [0, 0.17, 0.15], [0.34, 0.08, 0.14], [0.55, 0, 0]); // a short fringe
   if (s === 'spiky') for (const i of [-1, 0, 1]) add(f, new THREE.ConeGeometry(0.06, 0.15, 6), c, [i * 0.085, 0.17, 0.15], 1, [1.85, 0, -i * 0.35]);
 }
 
@@ -318,8 +444,8 @@ function hat(f, h) {
   const c = h.c;
   switch (h.type) {
     case 'beanie':
-      add(f, dome(0.278, 0.5), c, [0, 0.1, -0.02], [1, 1.12, 1], [-0.28, 0, 0]);
-      add(f, cyl(0.282, 0.282, 0.085, 16), h.band ?? shade(c, 0.85), [0, 0.11, -0.02], [1, 1, 0.98], [-0.28, 0, 0]);
+      add(f, dome(0.278, 0.5), c, [0, 0.1, -0.02], [1, 1.12, 1], [-0.28, 0, 0], { tex: 'knit' });
+      add(f, cyl(0.282, 0.282, 0.085, 16), h.band ?? shade(c, 0.85), [0, 0.11, -0.02], [1, 1, 0.98], [-0.28, 0, 0], { tex: 'knit' });
       if (h.pom) add(f, ball(0.07, 8, 6), h.pom, [0, 0.41, -0.11]);
       break;
     case 'flatcap':
@@ -566,7 +692,7 @@ function mergeJoints(g) {
   for (const [j, meshes] of owner) {
     const inv = new THREE.Matrix4().copy(j.matrixWorld).invert(), buckets = new Map();
     for (const m of meshes) {
-      const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      const geo = m.geometry.clone();
       for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
       if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
       geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
@@ -577,6 +703,7 @@ function mergeJoints(g) {
       m.geometry.dispose(); m.removeFromParent();
     }
     for (const b of buckets.values()) {
+      if (b.geos.some(x => !x.index)) b.geos = b.geos.map(x => { if (!x.index) return x; const n = x.toNonIndexed(); x.dispose(); return n; });
       const merged = mergeGeometries(b.geos, false); b.geos.forEach(x => x.dispose());
       const mesh = new THREE.Mesh(merged, b.mat);
       mesh.castShadow = b.shadow; mesh.receiveShadow = true; mesh.userData.charGeo = true;

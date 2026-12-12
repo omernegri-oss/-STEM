@@ -142,6 +142,22 @@ for (let k = 0; k < 4; k++) {
   }, k);
   await page.screenshot({ path: `${OUT}/${TAG}-walk-${k}.png`, clip: { x: 500, y: 150, width: 600, height: 650 } });
 }
+// every haircut, head and shoulders, in two rows of shots
+const STYLES = ['short', 'buzz', 'quiff', 'sidepart', 'afro', 'curly', 'locs', 'topknot', 'mohawk', 'spiky', 'bob', 'long', 'wavy', 'ponytail', 'bun', 'pixie', 'pigtails', 'braids', 'bald'];
+await E((STYLES) => {
+  const { scene, M, actors } = window.__studio;
+  actors.applySnapshot({ P: [], C: [], S: [], G: [], WK: [] }, 999, null);
+  if (window.__walker) { scene.remove(window.__walker); window.__walker = null; }
+  window.__hair = STYLES.map((st, i) => {
+    const l = M.lookFor('shopper', 40 + i * 7); l.hairStyle = st; l.hat = null; l.glasses = null; l.beard = null; l.jacket = null; l.bag = null;
+    const c = M.makeCharacter(l); c.position.set((i % 10 - 4.5) * 0.78, 0, Math.floor(i / 10) * -40); c.rotation.y = 0.35; scene.add(c); return c;
+  });
+}, STYLES);
+for (const [k, z] of [['a', 0], ['b', -40]]) {
+  await E((z) => { const { renderer, scene, camera } = window.__studio; camera.position.set(0, 1.5, z + 5.4); camera.fov = 46; camera.updateProjectionMatrix(); camera.lookAt(0, 1.25, z); renderer.render(scene, camera); }, z);
+  await page.screenshot({ path: `${OUT}/${TAG}-hair-${k}.png` });
+}
+await E(() => { const { scene } = window.__studio; for (const c of window.__hair) scene.remove(c); });
 console.log('studio errors:', errs.length ? errs : 'none');
 await E(() => { document.querySelector('canvas[style*="99999"]').remove(); });
 

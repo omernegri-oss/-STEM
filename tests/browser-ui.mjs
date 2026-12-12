@@ -124,5 +124,21 @@ await page.screenshot({ path: `${OUT}/74-bills.png` });
 await tap('[data-act="paybill"]');
 await waitFor(() => window.__G.meta.bills.every(b => b.paid));
 console.log('bill paid ✓');
+
+// --- feedback from Settings: typing does not move the player, Send needs a kind and some text (tests never send)
+await page.keyboard.press('Escape'); await sleep(200);
+await page.click('#h-settings'); await sleep(200); await page.click('#set-feedback'); await sleep(200);
+assert.ok(await E(() => !document.getElementById('feedback').classList.contains('hidden') && document.getElementById('settings').classList.contains('hidden')));
+const before = await E(() => [window.__dbg.me.x, window.__dbg.me.z]);
+await page.click('#fb-text'); await page.keyboard.type('www sss the shelves are hard to see at night');
+assert.ok(await E(() => document.getElementById('fb-send').disabled), 'Send waits for a kind');
+await page.click('#fb-kind [data-k="idea"]'); assert.ok(await E(() => !document.getElementById('fb-send').disabled));
+const after = await E(() => [window.__dbg.me.x, window.__dbg.me.z]);
+assert.ok(Math.hypot(after[0] - before[0], after[1] - before[1]) < 0.05, 'typing in the box does not walk');
+await page.screenshot({ path: `${OUT}/75-feedback.png` });
+await page.click('#fb-send');
+await waitFor(() => /Thank you/.test(document.getElementById('fb-msg').textContent));
+await waitFor(() => document.getElementById('feedback').classList.contains('hidden'), 4000);
+console.log('feedback ✓');
 console.log('errors:', errors.length ? errors.join('\n') : 'none');
 await browser.close(); srv.close(); process.exit(errors.length ? 1 : 0);

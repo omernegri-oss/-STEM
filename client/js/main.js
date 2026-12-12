@@ -8,7 +8,7 @@ import { Net } from './net.js';
 import { OnlineHost, OnlineNet, localServerSocket, onlineAvailable } from './online.js';
 import { createScene } from './scene.js';
 import { prewarmTextures } from './textures.js';
-import { initTelemetry, reportBug, telemetryAllowed, setTelemetry } from './telemetry.js';
+import { initTelemetry, reportBug, telemetryAllowed, setTelemetry, sendFeedback } from './telemetry.js';
 import { checkForUpdate } from './updates.js';
 import { initTouch } from './touch.js';
 import { Traffic } from './traffic.js';
@@ -176,6 +176,27 @@ $('set-sfx').oninput = (e) => { initAudio(); settings.sfxVol = e.target.value / 
 $('set-sfx').onchange = () => play('click');
 $('set-music').oninput = (e) => { initAudio(); settings.musicVol = e.target.value / 100; saveSettings(); applySettings(); syncSettings(); };
 $('set-close').onclick = () => toggleSettings(false);
+// feedback: a bug, a complaint, a request or an idea, sent to the developer's private page (no answer comes back)
+let fbKind = '';
+const fbCheck = () => { const n = $('fb-text').value.trim().length; $('fb-count').textContent = `${$('fb-text').value.length} / 600`; $('fb-send').disabled = !fbKind || n < 2; };
+const fbNote = (t, cls = '') => { $('fb-msg').textContent = t; $('fb-msg').className = 'note ' + cls; };
+function toggleFeedback(on) {
+  $('feedback').classList.toggle('hidden', !on);
+  if (on) { toggleSettings(false); if (document.pointerLockElement) document.exitPointerLock(); fbNote(fbKind ? '' : 'Choose what it is about, then write.'); fbCheck(); setTimeout(() => $('fb-text').focus(), 50); }
+}
+$('fb-kind').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; fbKind = b.dataset.k; document.querySelectorAll('#fb-kind button').forEach(x => x.classList.toggle('sel', x === b)); fbNote(''); fbCheck(); };
+$('fb-text').oninput = fbCheck;
+$('fb-cancel').onclick = () => toggleFeedback(false);
+$('m-feedback').onclick = () => toggleFeedback(true);
+$('set-feedback').onclick = () => toggleFeedback(true);
+$('fb-send').onclick = async () => {
+  $('fb-send').disabled = true; fbNote('Sending…');
+  const r = await sendFeedback(fbKind, $('fb-text').value.trim());
+  if (r === 'sent' || r === 'test') {
+    $('fb-text').value = ''; fbCheck(); fbNote('Thank you! The developer will read it.', 'ok'); play('click');
+    setTimeout(() => { if ($('fb-msg').classList.contains('ok')) toggleFeedback(false); }, 1600);
+  } else { fbNote(r === 'busy' ? 'You sent a lot this hour. Please try again later.' : 'Could not send (no connection?). Please try again.', 'bad'); fbCheck(); }
+};
 // cheat mode: the code is typed once in Settings and kept in this browser only. The CHEAT button then shows
 // on this computer alone; the game checks the code again for every cheat, so nobody else can use it.
 const cheatCode = () => { try { const c = localStorage.getItem('st_cheat') || ''; return sha256(c) === CHEAT_HASH ? c : ''; } catch { return ''; } };
@@ -475,6 +496,7 @@ addEventListener('keydown', (e) => {
   if (k === '?' || k === 'f1') { toggleHelp(); e.preventDefault(); return; }
   if (k === 'escape') {
     if (!$('settings').classList.contains('hidden')) { toggleSettings(false); return; }
+    if (!$('feedback').classList.contains('hidden')) { toggleFeedback(false); return; }
     if (!$('help').classList.contains('hidden')) { toggleHelp(false); return; }
     if (ui.panel) { ui.closePanel(); return; }
     return; // build mode handles its own escape

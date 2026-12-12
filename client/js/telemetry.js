@@ -1,6 +1,8 @@
 // Anonymous usage statistics and error reports, so the developer can see how many people play and what breaks.
-// What is sent: a random id made in this browser (no name, no account), web or app, the build, whether you are in a
-// store, and JavaScript errors (message and stack trace). Nothing else. Players can turn it off in Settings.
+// What is sent: a random id made in this browser (no name, no account), web or app, the kind of device (phone, tablet
+// or computer, and its system), the build, whether you are in a store, and JavaScript errors (message and stack
+// trace). Nothing else. Players can turn it off in Settings. Feedback (the in-game button) is sent only when the
+// player writes it and presses Send.
 import { BUILD } from './version.js';
 
 // the stats service (api/t.js + stats/ in the repository, hosted on Vercel). Empty = nothing is ever sent.
@@ -20,12 +22,27 @@ function uid() {
   } catch { return null; }
 }
 const platform = () => (window.desktopApp ? 'app' : 'web');
+// the kind of device and its system (an iPad says it is a Mac: it is the Mac with a touch screen)
+const UA = navigator.userAgent || '', ipad = /Macintosh/.test(UA) && navigator.maxTouchPoints > 1;
+const device = () => window.desktopApp ? 'app' : /iPad|Tablet/i.test(UA) || ipad || (/Android/i.test(UA) && !/Mobile/i.test(UA)) ? 'tablet' : /Mobi|iPhone|Android/i.test(UA) ? 'phone' : 'pc';
+const system = () => /Windows/.test(UA) ? 'win' : /iPhone|iPad|iPod/.test(UA) || ipad ? 'ios' : /Android/.test(UA) ? 'android' : /CrOS/.test(UA) ? 'chromeos' : /Mac OS X|Macintosh/.test(UA) ? 'mac' : /Linux/.test(UA) ? 'linux' : 'other';
 const version = () => (window.desktopApp ? `app ${window.desktopApp.info?.version || ''} ${BUILD}`.trim() : BUILD).slice(0, 16);
 
 function send(obj) {
   const u = uid(); if (!u || !enabled()) return;
   // text/plain keeps this a "simple" request: no CORS preflight
-  try { fetch(STATS_URL, { method: 'POST', body: JSON.stringify({ ...obj, u, p: platform(), v: version() }), headers: { 'content-type': 'text/plain' }, keepalive: true, mode: 'cors', credentials: 'omit' }).catch(() => {}); } catch {}
+  try { fetch(STATS_URL, { method: 'POST', body: JSON.stringify({ ...obj, u, p: platform(), v: version(), d: device(), o: system() }), headers: { 'content-type': 'text/plain' }, keepalive: true, mode: 'cors', credentials: 'omit' }).catch(() => {}); } catch {}
+}
+// feedback from the in-game button: a bug, a complaint, a request or an idea. It goes to the developer's private
+// page; nobody answers back. Resolves to 'sent', 'busy' (too many in an hour), 'offline' or 'test'.
+export const FEEDBACK_KINDS = ['bug', 'complaint', 'request', 'idea', 'other'];
+export async function sendFeedback(kind, text) {
+  if (!STATS_URL || window.ST_NO_ONLINE || navigator.webdriver) return 'test';
+  const u = uid() || 'anon' + Math.random().toString(36).slice(2, 10);
+  try {
+    const r = await fetch(STATS_URL, { method: 'POST', body: JSON.stringify({ t: 'fb', k: kind, m: String(text).slice(0, 600), u, p: platform(), v: version(), d: device(), o: system(), w: state().where }), headers: { 'content-type': 'text/plain' }, mode: 'cors', credentials: 'omit' });
+    return r.ok ? 'sent' : r.status === 429 ? 'busy' : 'offline';
+  } catch { return 'offline'; }
 }
 
 let state = () => ({ inStore: false, where: 'menu' });

@@ -51,7 +51,7 @@
           <p id="dl-started" class="dl-started" hidden>Your download has started (about 130 MB). It appears in your browser's downloads: press <b>Ctrl+J</b>, or <b>⌘+⇧+J</b> on a Mac. On Windows, open <b>Supermarket-windows-setup.exe</b>: it installs the game and puts a shortcut on your desktop (if Windows warns about an unknown app, click <b>More info</b>, then <b>Run anyway</b>). Nothing happening? <a id="dl-page" target="_blank" rel="noopener">Open the downloads page</a>.</p>
           <p class="note">Your stores are saved on your computer. You can still play with friends on the website.</p>
         </div>
-        <div class="menu-actions row"><button id="m-settings" class="btn">Settings</button></div>
+        <div class="menu-actions row"><button id="m-settings" class="btn">Settings</button><button id="m-feedback" class="btn">💬 Feedback</button></div>
         <div class="menu-actions row desk-only" hidden><button id="m-fullscreen" class="btn">⛶ Fullscreen (F11)</button><button id="m-quit" class="btn">⏻ Quit game</button></div>
         <p class="help">WASD move · Mouse drag rotate camera · <b>E</b> interact · <b>Q</b> drop / move a shelf · <b>B</b> build · <b>O</b> order stock</p>
       </div>
@@ -181,14 +181,24 @@
       <label class="set-check"><input type="checkbox" id="set-auto" /> Lower the quality automatically when the game runs slowly</label>
       <label class="set-check"><input type="checkbox" id="set-fps" /> Show frames per second</label>
       <label class="set-check"><input type="checkbox" id="set-stats" /> Send anonymous usage statistics and error reports</label>
-      <p class="note">Helps fix bugs. Only a random id, web or app, the game version and error messages are sent: no name, no account, nothing personal.</p>
+      <p class="note">Helps fix bugs. Only a random id, web or app, the kind of device (phone, tablet or computer), the game version and error messages are sent: no name, no account, nothing personal.</p>
       <div class="set-row"><label for="set-sens">Mouse sensitivity</label><input type="range" id="set-sens" min="0.3" max="3" step="0.1" /><b id="set-sens-v"></b></div>
       <div class="set-row"><label for="set-sfx">Sound effects</label><input type="range" id="set-sfx" min="0" max="100" step="5" /><b id="set-sfx-v"></b></div>
       <div class="set-row"><label for="set-music">Music</label><input type="range" id="set-music" min="0" max="100" step="5" /><b id="set-music-v"></b></div>
       <div class="set-row"><label>Music style</label><div id="set-mstyle" class="seg"><button data-ms="lounge">Lounge</button><button data-ms="upbeat">Upbeat</button><button data-ms="calm">Calm</button></div></div>
       <div class="set-row"><label for="set-cheat">Code</label><input type="password" id="set-cheat" maxlength="40" autocomplete="off" placeholder="Optional" /><button class="btn small" id="set-cheat-ok">OK</button></div>
       <p class="note" id="set-cheat-msg"></p>
+      <div class="set-row"><label>Feedback</label><button class="btn small" id="set-feedback">💬 Report a problem or send an idea</button></div>
       <div style="text-align:center;margin-top:14px"><button class="btn primary" id="set-close">Done</button></div>
+    </div></div>
+    <!-- feedback: goes to the developer's private page (api/t.js); nobody answers back -->
+    <div id="feedback" class="overlay hidden"><div class="ov-card fb-card">
+      <h2>Feedback</h2>
+      <p>Found a bug, something annoying, or have an idea? Tell the developer. You don't need a name, and no one will answer back.</p>
+      <div id="fb-kind" class="seg"><button data-k="bug">🐞 Bug</button><button data-k="complaint">😠 Complaint</button><button data-k="request">🙏 Request</button><button data-k="idea">💡 Idea</button></div>
+      <textarea id="fb-text" maxlength="600" rows="5" dir="auto" placeholder="Write here, in any language…"></textarea>
+      <div class="fb-foot"><span id="fb-msg" class="note"></span><span id="fb-count" class="note">0 / 600</span></div>
+      <div class="fb-actions"><button class="btn" id="fb-cancel">Cancel</button><button class="btn primary" id="fb-send" disabled>Send</button></div>
     </div></div>
     <div id="cheat" class="overlay hidden"><div class="ov-card cheat-card">
       <h2>Cheat mode</h2>

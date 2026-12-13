@@ -80,6 +80,7 @@ export function updateStaff(game, dt, dMin) {
       moveTo(game, st, s.doorX + 1, s.d - 0.5, 0);
     }
     if (!st.present) continue;
+    st.anim = null;
     if (st.stunT > 0) { st.stunT -= dt; st.moving = false; continue; }
     if (st.state === 'goHome') { if (step(game, st, dt)) { st.present = false; st.state = 'idle'; } continue; }
     switch (st.role) {
@@ -120,6 +121,7 @@ function cashier(game, st, dt) {
   if (isPlayerAt(game, f)) return;
   const c = game.customerAtRegister(f);
   if (!c) return;
+  st.anim = c.scanned < c.basket.length ? 'scan' : 'pay'; // what the hands are doing, for the animation
   st.timer += dt * eff(game, st) * (f.upg ? 1.5 : 1);
   if (c.scanned < c.basket.length) {
     if (st.timer >= 0.85) { st.timer = 0; c.scanned++; game.sound('beep', f.x, f.z); }
@@ -401,14 +403,33 @@ function guard(game, st, dt) {
   } else { st.state = 'working'; st.moving = false; st.route = null; st.rot = Math.PI; }
 }
 
+// Off duty for a moment: wander to a random free spot now and then, never right on top of someone else.
 function idle(game, st, dt) {
   st.state = 'idle';
   if (st.route && st.route.length) { step(game, st, dt); return; }
   st.moving = false;
-  if (Math.random() < 0.004) {
-    const x = Math.floor(Math.random() * game.s.w), z = Math.floor(Math.random() * (game.s.d - 1));
-    if (!game.grid.isBlocked(x, z)) moveTo(game, st, x + 0.5, z + 0.5, 0);
+  const crowded = tooClose(game, st, 0.65);
+  st.waitIdle = (st.waitIdle || 0) + dt;
+  if (crowded ? st.waitIdle > 0.6 : Math.random() < 0.004) {
+    st.waitIdle = 0;
+    for (let tries = 0; tries < 8; tries++) {
+      // somewhere nearby when just making room, anywhere in the store otherwise
+      const x = crowded ? Math.floor(st.x + (Math.random() * 5 - 2.5)) : Math.floor(Math.random() * game.s.w);
+      const z = crowded ? Math.floor(st.z + (Math.random() * 5 - 2.5)) : Math.floor(Math.random() * (game.s.d - 1));
+      if (x < 0 || z < 0 || x >= game.s.w || z >= game.s.d - 1 || game.grid.isBlocked(x, z)) continue;
+      const px = x + 0.2 + Math.random() * 0.6, pz = z + 0.2 + Math.random() * 0.6;
+      if (tooClose(game, { ...st, x: px, z: pz }, 0.8)) continue;
+      if (moveTo(game, st, px, pz, 0)) break;
+    }
   }
+}
+function tooClose(game, st, r) {
+  const fl = st.floor || 0;
+  const near = o => o !== st && (o.floor || 0) === fl && Math.abs(o.x - st.x) < r && Math.abs(o.z - st.z) < r && Math.hypot(o.x - st.x, o.z - st.z) < r;
+  for (const o of game.s.staff) if (o.present && o.id !== st.id && near(o)) return true;
+  for (const o of game.customers) if (near(o)) return true;
+  for (const o of game.players.values()) if (near(o)) return true;
+  return false;
 }
 
 export { clamp };

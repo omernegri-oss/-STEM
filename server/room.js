@@ -179,7 +179,7 @@ export class Room {
     const C = g.customers.map(c => [c.id, r2(c.x), r2(c.z), r2(c.rot), c.moving ? 1 : 0, REACTIONS.has(c.thought) ? c.thought : '',
       c.basket.slice(0, 8).map(b => b.pid), c.seed, (c.cart && c.z < s.d + 2.2 ? 1 : 0) | (c.vip ? 2 : 0) | (c.mood < 25 ? 4 : 0) | (c.paid ? 8 : 0) | (c.stunT > 0 ? 16 : 0) | (c.stealing && !c.caught ? 32 : 0), c.floor || 0]);
     const S = s.staff.filter(st => st.present).map(st => [st.id, r2(st.x), r2(st.z), r2(st.rot), st.moving ? 1 : 0, st.role,
-      st.carry ? carryCode(st.carry) : '', st.seed, REACTIONS.has(st.thought) ? st.thought : '', st.task && st.task.stage ? st.task.stage : st.state, st.floor || 0, st.stunT > 0 ? 1 : 0]);
+      st.carry ? carryCode(st.carry) : '', st.seed, REACTIONS.has(st.thought) ? st.thought : '', st.anim || (st.task && st.task.stage ? st.task.stage : st.state), st.floor || 0, st.stunT > 0 ? 1 : 0]);
     const K = [], N = [];
     for (const f of s.furniture) {
       const kind = f.type === 'checkout' || f.type === 'selfcheckout' ? 'k' : (f.type === 'butcher' || f.type === 'deli') ? 'n' : null;

@@ -863,10 +863,70 @@ function mergeJoints(g) {
 
 // ------------------------------------------------------------------ animation
 // pose: 'walk' | 'carry' | 'truck' | 'work' | 'cart' | 'basket' | 'wave' | 'point' | 'thumbs' | 'shrug' | 'clap' | 'nod' | 'clean' | 'mop'
+//       jobs (workPose): 'scan' | 'pay' | 'till' | 'stock' | 'take' | 'chop' | 'slice' | 'clean' | 'guard'
 // userData.rag = { k, t } (set by the game while someone is knocked down) makes the limbs go floppy.
 // A bouncy waddle: short quick steps, the body rolls side to side and squashes a little on every step,
 // the arms follow a beat late (a soft spring), the head wobbles.
 const RIGHT_ONLY = new Set(['wave', 'point', 'thumbs', 'nod', 'basket', 'walk']);
+// two-bone leg: thigh LEG_A, shin to the sole LEG_B (model units). Returns [hip, knee] rotations that put the sole at
+// (z forward, y up) from the hip joint, knee bending forwards.
+const LEG_A = 0.13, LEG_B = 0.1745;
+function legIK(z, y) {
+  const d = Math.max(0.05, Math.min(Math.hypot(z, y), (LEG_A + LEG_B) * 0.999));
+  const al = Math.atan2(z, -y);
+  const g = Math.acos(Math.max(-1, Math.min(1, (LEG_A * LEG_A + d * d - LEG_B * LEG_B) / (2 * LEG_A * d))));
+  const k = Math.acos(Math.max(-1, Math.min(1, (LEG_A * LEG_A + LEG_B * LEG_B - d * d) / (2 * LEG_A * LEG_B))));
+  return [-(al + g), Math.PI - k];
+}
+// Arm targets ([shoulder forward, elbow bend, shoulder out] left and right) and body bend for the jobs people do.
+// t is a clock in seconds; seed staggers people doing the same job so they don't move in step.
+const smooth = x => x * x * (3 - 2 * x);
+function workPose(pose, t, seed) {
+  const TAU = Math.PI * 2;
+  switch (pose) {
+    case 'scan': { // pick an item off the belt on the right, pass it over the scanner, drop it to the left
+      const c = ((t + seed) / 0.85) % 1, a = Math.cos(c * TAU), dip = Math.max(0, Math.sin(c * TAU));
+      return { l: [-0.95, -1.15 + Math.max(0, Math.sin(t * 9)) * 0.08, 0.12], r: [-1.05 - dip * 0.18, -0.75 + dip * 0.2, 0.1 + 0.45 * a],
+        lean: 0.12, twist: -0.12 * a, headX: 0.32, headY: -0.3 * a };
+    }
+    case 'pay': { // hands the receipt over the counter
+      const c = Math.min(1, ((t + seed) % 2.2) / 0.6);
+      return { l: [-0.95, -1.15, 0.12], r: [-0.9 - 0.55 * smooth(c), -0.9 + 0.7 * smooth(c), 0.05], lean: 0.08, headX: 0.05 };
+    }
+    case 'till': { // waiting at the counter: hands resting on it, now and then a tap on the screen
+      const tap = Math.max(0, Math.sin((t + seed) * 1.3)) ** 8;
+      return { l: [-0.85, -1.05, 0.12], r: [-0.85 - tap * 0.35, -1.05 + tap * 0.3, 0.1], lean: 0.06 };
+    }
+    case 'stock': { // the box on the floor beside them (actors.js), the right hand putting items on the shelf, high and low
+      const n = Math.floor((t + seed) / 0.7), c = ((t + seed) / 0.7) % 1;
+      const lvl = Math.floor(Math.abs(Math.sin(n * 12.9898 + seed * 78.233)) * 43758.5453) % 3; // 0 low, 1 middle, 2 top shelf
+      const out = c < 0.45 ? smooth(c / 0.45) : c < 0.6 ? 1 : 1 - smooth((c - 0.6) / 0.4);
+      const reachF = [-0.95, -1.45, -2.35][lvl], reachE = [-0.15, -0.2, -0.1][lvl];
+      return { l: [-0.3 - 0.25 * out, -0.55, 0.1], r: [-0.7 + (reachF + 0.7) * out, -1.0 + (reachE + 1.0) * out, 0.06 - 0.12 * (1 - out)],
+        lean: [0.42, 0.14, -0.06][lvl] * (0.4 + 0.6 * out), crouch: lvl === 0 ? 0.055 * out : 0, headX: [0.45, 0.12, -0.35][lvl] * out };
+    }
+    case 'take': { // bending into a fridge (or clearing out-of-date stock): both hands reach in and come back
+      const c = ((t + seed) / 1.1) % 1, out = Math.sin(c * Math.PI);
+      return { l: [-1.0 - 0.35 * out, -0.6 + 0.4 * out, 0.06], r: [-1.0 - 0.35 * out, -0.6 + 0.4 * out, 0.06], lean: 0.22 + 0.16 * out, crouch: 0.012 * out, headX: 0.35 };
+    }
+    case 'chop': { // butcher: the left hand holds the meat, the right brings the cleaver down
+      const c = ((t + seed) / 0.6) % 1, hit = c < 0.18 ? smooth(c / 0.18) : 1 - smooth((c - 0.18) / 0.82);
+      return { l: [-0.8, -1.1, -0.1], r: [-1.35 + 0.55 * hit, -1.25 + 0.75 * hit, 0.12], lean: 0.2, headX: 0.45, headY: 0.05 };
+    }
+    case 'slice': { // deli: steady saw strokes through the cheese or ham
+      const s = Math.sin((t + seed) * TAU * 1.5);
+      return { l: [-0.8, -1.1, -0.1], r: [-0.95 - 0.22 * s, -1.0 + 0.32 * s, 0.14], lean: 0.18, headX: 0.42, twist: 0.04 * s };
+    }
+    case 'clean': { // mopping: both hands on the handle, the body turns and the mop swings side to side
+      const s = Math.sin((t + seed) * TAU * 0.9);
+      return { l: [-0.72, -0.6, -0.08 + 0.12 * s], r: [-0.55, -0.45, 0.05 - 0.12 * s], lean: 0.16, twist: 0.28 * s, headX: 0.3, headY: 0.15 * s, mop: s };
+    }
+    case 'guard': { // standing guard: hands behind the back, looking around the shop
+      return { l: [0.45, -0.55, 0.1], r: [0.45, -0.55, 0.1], lean: -0.03, headY: Math.sin((t + seed) * 0.4) * 0.45 };
+    }
+  }
+  return null;
+}
 export function animateCharacter(ch, dt, moving, pose, speed = 1) {
   const P = ch.userData.parts; if (!P) return;
   const u = ch.userData;
@@ -875,19 +935,56 @@ export function animateCharacter(ch, dt, moving, pose, speed = 1) {
   const kk = dt > 0 ? 1 - Math.exp(-dt * 8) : 1;
   const v = moving ? (u.vel ?? 1.6 * speed) : 0;
   u.walkW ??= moving ? 1 : 0; u.rate ??= 1.6;
-  u.walkW += ((moving ? Math.min(1, 0.4 + v * 0.45) : 0) - u.walkW) * kk;
+  u.walkW += ((moving ? 1 : 0) - u.walkW) * kk;
+  const amp = Math.min(1, 0.4 + v * 0.45); // slow walkers swing their arms less
   u.rate += ((moving ? Math.max(4.5, Math.min(16, v * 6.8)) : u.walkW > 0.08 ? u.rate : 1.6) - u.rate) * kk;
   u.phase += dt * u.rate;
-  const W = u.walkW, ph = u.phase, sw = Math.sin(ph) * W, step = Math.abs(Math.sin(ph));
+  const W = u.walkW, ph = u.phase;
 
-  P.legL.rotation.x = sw * 0.6; P.legR.rotation.x = -sw * 0.6;
-  P.kneeL.rotation.x = W * (0.1 + 0.8 * Math.max(0, Math.sin(ph + 1.9)));
-  P.kneeR.rotation.x = W * (0.1 + 0.8 * Math.max(0, Math.sin(ph + 1.9 + Math.PI)));
-  P.hips.position.y = u.hipY + step * 0.035 * W + Math.sin(ph) * 0.003 * (1 - W);
-  P.hips.rotation.z = Math.sin(ph) * 0.07 * W;
-  P.torso.rotation.y = Math.sin(ph) * 0.1 * W;
+  // ---- jobs: each pose has its own rhythm on a clock of its own (u.wt, seconds), plus how much the body bends
+  u.wt = (u.wt || 0) + dt;
+  const job = workPose(pose, u.wt, u.seedT ??= Math.random() * 10);
+  u.crouch = (u.crouch || 0) + ((job ? job.crouch || 0 : 0) - (u.crouch || 0)) * kk;
+
+  // ---- legs with planted feet. A foot that carries the weight stays put on the floor (it slides back under the
+  // body exactly as fast as the body moves), then lifts and swings forward in an arc. The knees bend to reach the
+  // floor (two-bone IK), so the hips dip as the stride opens. Short quick steps when walking; runners take longer
+  // strides and spend part of each step with both feet in the air.
+  const ms = BASE * (P.root.scale.x || 1); // model units -> metres
+  const vg = moving ? v : 0;
+  if (vg > 0.05) u.cad = Math.max(1.4, Math.min(3.2, vg / 0.75)); // strides per second
+  u.cad ??= 1.6;
+  if (W > 0.02) u.gp = ((u.gp ?? (u.phase / (Math.PI * 2))) + dt * u.cad) % 1;
+  u.gp ??= 0;
+  const S = Math.max(vg, 0.3) / u.cad;                    // metres per stride (two steps)
+  const duty = Math.max(0.22, Math.min(0.62, 0.45 / S));  // share of the stride a foot is on the floor
+  const sweep = S * duty / ms, half = sweep / 2;          // how far the planted foot travels under the hip
+  const lift = (0.05 + 0.03 * Math.min(1, vg / 4)) * W;
+  const reach = LEG_A + LEG_B;
+  const feet = [0, 0.5].map(off => {
+    const f = (u.gp + off) % 1;
+    if (f < duty) return { z: (half - sweep * (f / duty)) * W, y: 0, down: true };
+    const t = (f - duty) / (1 - duty), e = t * t * (3 - 2 * t);
+    return { z: (-half + sweep * e) * W, y: lift * Math.sin(Math.PI * t), down: false };
+  });
+  // the hips sit as high as the planted leg(s) allow; in a running leap they float a little higher
+  let hipH = u.hipY - u.crouch;
+  for (const ft of feet) if (ft.down) hipH = Math.min(hipH, Math.sqrt(Math.max(0, (reach * 0.985) ** 2 - ft.z * ft.z)));
+  if (!feet[0].down && !feet[1].down) hipH = Math.min(u.hipY - u.crouch, Math.sqrt(Math.max(0, (reach * 0.985) ** 2 - half * half * W * W))) + 0.012 * W;
+  u.hipH = u.hipH == null || dt === 0 ? hipH : u.hipH + (hipH - u.hipH) * Math.min(1, dt * 30);
+  for (const [i, ft] of feet.entries()) {
+    const [hx, kx] = legIK(ft.z, ft.y - u.hipH);
+    (i ? P.legR : P.legL).rotation.x = hx; (i ? P.kneeR : P.kneeL).rotation.x = kx;
+  }
+  // which leg is ahead drives the arm swing, the hip roll and the twist of the body (opposite arm to leg)
+  const sw = Math.max(-1, Math.min(1, (feet[1].z - feet[0].z) / (sweep || 1))) * W * amp, step = Math.abs(sw);
+  P.hips.position.y = u.hipH + Math.sin(ph) * 0.003 * (1 - W);
+  P.hips.rotation.z = sw * 0.06;
+  P.legL.rotation.z = P.legR.rotation.z = -sw * 0.06; // the hips roll, the feet stay where they are
+  P.legL.rotation.y = P.legR.rotation.y = 0;
+  P.torso.rotation.y = sw * 0.1 + (job ? job.twist || 0 : 0);
   // lean into the walk a little more the faster someone goes (a guard running after a thief leans in)
-  P.torso.rotation.x = pose === 'cart' ? 0.15 : pose === 'carry' ? -0.05 : W * (0.04 + Math.min(0.12, v * 0.025));
+  P.torso.rotation.x = job && job.lean != null ? job.lean : pose === 'cart' ? 0.15 : pose === 'carry' ? -0.05 : W * (0.04 + Math.min(0.12, v * 0.025));
   const sq = 1 - (1 - step) * 0.05 * W + Math.sin(ph * 1.3) * 0.01 * (1 - W); // squash on each footfall, breathing when still
   P.torso.scale.set(1 + (1 - sq) * 0.5, sq, 1 + (1 - sq) * 0.5);
 
@@ -900,13 +997,13 @@ export function animateCharacter(ch, dt, moving, pose, speed = 1) {
     case 'mop': l = [-0.75, -0.55, 0.05]; r = [-0.6, -0.45, 0.08]; break; // holding the mop, not mopping
     case 'cart': l = r = [-1.75, -0.2, 0]; break;
     case 'work': { const w = Math.sin(ph * 5) * 0.2; l = [-0.9 + w, -0.9, 0.15]; r = [-0.9 - w, -0.9, 0.15]; break; }
-    case 'clean': { const w = Math.sin(ph * 6) * 0.35; l = r = [-0.7 + w, -0.5, 0.1]; break; }
     case 'basket': r = [-0.05, -0.1, 0.28]; break;
     case 'wave': r = [0, 0, 2.5]; rez = 0.4 + Math.sin(ph * 6) * 0.35; break;
     case 'point': r = [-1.5, -0.05, 0.05]; break;
     case 'thumbs': r = [-1.0, -1.2, 0.2]; break;
     case 'shrug': l = r = [-0.3, -1.3, 0.6]; break;
     case 'clap': { const c = Math.abs(Math.sin(ph * 8)) * 0.3; l = r = [-1.2, -0.8, -0.35 + c]; break; }
+    default: if (job) { l = job.l; r = job.r; }
   }
   if (u.holdL && RIGHT_ONLY.has(pose)) l = [u.holdL[0] + (pose === 'walk' ? Math.sin(ph) * 0.08 * W : 0), u.holdL[1], u.holdL[2]];
   // knocked down: arms flung out and flopping, legs loose
@@ -925,8 +1022,9 @@ export function animateCharacter(ch, dt, moving, pose, speed = 1) {
   P.armL.rotation.set(a[0], 0, -a[2]); P.elbowL.rotation.set(a[1], 0, 0);
   P.armR.rotation.set(a[3], 0, a[5]); P.elbowR.rotation.set(a[4], 0, a[6]);
 
-  P.head.rotation.x = pose === 'work' || pose === 'clean' ? 0.25 : pose === 'nod' ? Math.abs(Math.sin(ph * 4)) * 0.35 : pose === 'shrug' ? -0.1 : u.holdL === ARM_HOLD.phone ? 0.3 : 0;
-  P.head.rotation.y = (1 - W) * Math.sin(ph * 0.35) * 0.25;
+  u.mopSway = job && job.mop != null ? job.mop : 0;
+  P.head.rotation.x = job && job.headX != null ? job.headX : pose === 'work' || pose === 'clean' ? 0.25 : pose === 'nod' ? Math.abs(Math.sin(ph * 4)) * 0.35 : pose === 'shrug' ? -0.1 : u.holdL === ARM_HOLD.phone ? 0.3 : 0;
+  P.head.rotation.y = job && job.headY != null ? job.headY : (1 - W) * Math.sin(ph * 0.35) * 0.25;
   P.head.rotation.z = W * Math.sin(ph) * 0.06 + (pose === 'shrug' ? 0.15 : 0);
   if (rk > 0) { P.head.rotation.x = -0.35 * rk; P.head.rotation.y = 0; P.head.rotation.z = 0.2 * rk; }
 }

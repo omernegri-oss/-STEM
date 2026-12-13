@@ -20,20 +20,22 @@ function* others(game, e) {
   for (const o of game.players.values()) if (o !== e && (o.floor || 0) === f) yield o;
 }
 
-// a sideways nudge away from whoever is just ahead (0 when the way is clear)
+// a sideways nudge away from whoever is just ahead (0 when the way is clear), and how close the nearest person
+// straight ahead is (to slow down behind them instead of walking through them)
 function sidestep(game, e, ux, uz) {
-  let sx = 0, sz = 0;
+  let sx = 0, sz = 0, block = Infinity;
   for (const o of others(game, e)) {
     const dx = o.x - e.x, dz = o.z - e.z;
     if (Math.abs(dx) > LOOK || Math.abs(dz) > LOOK) continue;
     const d = Math.hypot(dx, dz); if (d < 0.01 || d > LOOK) continue;
-    const ahead = (dx * ux + dz * uz) / d; if (ahead < 0.25) continue;
+    const fwd = dx * ux + dz * uz, ahead = fwd / d; if (ahead < 0.25) continue;
     // keep right of them; if they are already on that side, go round the other way
     const side = dx * -uz + dz * ux, s = side > 0.12 ? -1 : 1;
-    const w = (1 - d / LOOK) * ahead * 0.9;
+    const w = (1 - d / LOOK) * ahead * 1.1;
     sx += -uz * s * w; sz += ux * s * w;
+    if (Math.abs(side) < 0.42) block = Math.min(block, fwd);
   }
-  return [sx, sz];
+  return [sx, sz, block];
 }
 
 // Walk along a list of [x, z, floor] waypoints at speed `sp`. Returns true once the list is empty.
@@ -57,13 +59,16 @@ export function stepAlong(game, e, list, sp, dt) {
   // step aside for people ahead, but not on the last stretch (queues and counters need the exact spot)
   const g = game.gridOf(e.floor || 0);
   if (d + (list.length > 1 ? 1 : 0) > 0.9) {
-    const [sx, sz] = sidestep(game, e, ux, uz);
+    const [sx, sz, block] = sidestep(game, e, ux, uz);
+    let turned = false;
     if (sx || sz) {
       let ax = ux + sx, az = uz + sz; const l = Math.hypot(ax, az) || 1; ax /= l; az /= l;
       const nx = e.x + ax * step, nz = e.z + az * step;
       const inside = nz < game.s.d || (e.floor || 0) > 0;
-      if (ax * ux + az * uz > 0.3 && (!inside || !g.isBlocked(Math.floor(nx), Math.floor(nz)))) { ux = ax; uz = az; }
+      if (ax * ux + az * uz > 0.3 && (!inside || !g.isBlocked(Math.floor(nx), Math.floor(nz)))) { ux = ax; uz = az; turned = true; }
     }
+    // no room to step round (a shelf on that side): ease off behind them rather than walk through them
+    if (!turned && block < 0.75) { const k = Math.max(0.2, (block - 0.3) / 0.45); step *= k; e.v *= Math.max(0.5, k); }
   }
   e.x += ux * step; e.z += uz * step;
   e.rot = turnToward(e.rot || 0, Math.atan2(ux, uz), TURN * dt);

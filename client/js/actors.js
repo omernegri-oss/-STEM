@@ -380,6 +380,8 @@ export class Actors {
     const now = performance.now();
     // the frame time handed in is capped for the animations; movement uses the real time that passed
     const rdt = this.lastUpd != null ? Math.min(1, Math.max(0, (now - this.lastUpd) / 1000)) : dt; this.lastUpd = now;
+    // the walk cycle runs on the same real time as the movement, so the planted feet keep up even at a low frame rate
+    const adt = Math.min(0.25, rdt);
     if (this.latestSt != null) { // the playback clock runs in real time and is nudged to stay a little behind the newest update
       const target = this.latestSt - this.delay();
       this.clock = this.clock == null ? target : this.clock + rdt * 1000;
@@ -393,7 +395,7 @@ export class Actors {
       this.place(e);
       const carrying = e.carryList && e.carryList.length;
       const pose = e.station ? 'work' : e.cartOn ? 'cart' : carrying > 1 ? 'truck' : carrying ? 'carry' : (e.gesture && !e.moving) ? GESTURES[e.gesture] || 'walk' : 'walk';
-      animateCharacter(e.obj, dt, e.walking ?? e.moving, pose, 1.1);
+      animateCharacter(e.obj, adt, e.walking ?? e.moving, pose, 1.1);
       if (e.swingT > 0) { e.swingT -= dt; const P = e.obj.userData.parts; P.armR.rotation.x = -1.6 - Math.sin((0.3 - e.swingT) / 0.3 * Math.PI) * 0.6; P.armR.rotation.z = 0.2; }
       else if (e.baton && !carrying) { const P = e.obj.userData.parts; P.armR.rotation.x = -0.45; P.elbowR.rotation.x = -0.7; } // baton held ready
       if (e.stun) { const P = e.obj.userData.parts; P.head.rotation.z = Math.sin(performance.now() / 150) * 0.15; }
@@ -402,23 +404,28 @@ export class Actors {
     for (const e of this.walkers.values()) {
       this.follow(e, now, rdt, k);
       this.place(e);
-      animateCharacter(e.obj, dt, e.walking ?? e.moving, 'walk', 0.9);
+      animateCharacter(e.obj, adt, e.walking ?? e.moving, 'walk', 0.9);
     }
     for (const e of this.customers.values()) {
       this.follow(e, now, rdt, k);
       this.place(e);
-      animateCharacter(e.obj, dt, e.walking ?? e.moving, e.cart ? 'cart' : 'basket', 0.85);
+      animateCharacter(e.obj, adt, e.walking ?? e.moving, e.cart ? 'cart' : 'basket', 0.85);
       if (e.upset) { const P = e.obj.userData.parts; P.head.rotation.y = Math.sin(performance.now() / 110) * 0.35; }
     }
     for (const e of this.staff.values()) {
       this.follow(e, now, rdt, k);
       this.place(e);
-      const pose = e.carryPid ? 'carry' : (e.state === 'working' && !e.moving) || ['stocking', 'clearing', 'cutting', 'taking'].includes(e.state) ? 'work' : e.state === 'cleaning' ? 'clean' : e.mop ? 'mop' : 'walk';
-      animateCharacter(e.obj, dt, e.walking ?? e.moving, pose, 1);
+      const sst = e.state, still = !(e.walking ?? e.moving);
+      const pose = sst === 'stocking' ? 'stock' : sst === 'clearing' || sst === 'taking' ? 'take' : sst === 'cutting' ? (e.role === 'deli' ? 'slice' : 'chop')
+        : sst === 'scan' || sst === 'pay' ? sst : e.carryPid ? 'carry' : sst === 'cleaning' ? 'clean'
+        : sst === 'working' && still ? (e.role === 'guard' ? 'guard' : e.role === 'stocker' ? 'walk' : 'till') : e.mop ? 'mop' : 'walk';
+      animateCharacter(e.obj, adt, e.walking ?? e.moving, pose, 1);
+      // stocking: the box is put down on the floor by their left foot while they fill the shelf
+      if (pose === 'stock') e.carry.position.set(0.4, -0.7, 0.05); else if (e.carry.position.y) e.carry.position.set(0, 0, 0);
       if (e.mop) { // the handle keeps leaning forward to the floor whatever the arm does
         const P = e.obj.userData.parts;
         e.mop.rotation.x = -0.62 - P.armR.rotation.x - P.elbowR.rotation.x - P.torso.rotation.x;
-        e.mop.rotation.z = e.state === 'cleaning' ? Math.sin(performance.now() / 90) * 0.25 : 0;
+        e.mop.rotation.z = (e.obj.userData.mopSway || 0) * 0.3;
       }
     }
     for (const e of this.pigeons.values()) {

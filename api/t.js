@@ -12,7 +12,7 @@
 // one small JSON document in Vercel Blob: players (first day, last day, platform, device), unique players per day,
 // sessions per day, play time per day, the most players online at once, itch.io snapshots, bugs and feedback.
 // No names, no IP addresses: a player is a random id made by their browser.
-import { put, head, del } from '@vercel/blob';
+import { put, head, del, BlobNotFoundError } from '@vercel/blob';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { loginPage, dashboardPage } from '../admin/pages.mjs';
 
@@ -28,8 +28,13 @@ const KEY_HASH = process.env.ADMIN_KEY ? sha(process.env.ADMIN_KEY) : '0a5107ebc
 // where the data file lives: a path nobody can work out from this code (it depends on the storage token). Older
 // versions kept it at a path made from the key's hash; it is moved on the first save.
 const TOKEN = process.env.BLOB_READ_WRITE_TOKEN || '';
-const PATH = () => `${sha('stats-file|' + TOKEN).slice(0, 32)}/data.json`;
+// Test links (Vercel preview deployments) keep their own copy: it starts from the live numbers, but a test link never
+// writes to or removes the live file, so trying things there cannot change what the live dashboard shows.
+const PREVIEW = process.env.VERCEL_ENV === 'preview';
+const LIVE_PATH = () => `${sha('stats-file|' + TOKEN).slice(0, 32)}/data.json`;
+const PATH = () => (PREVIEW ? `${sha('stats-file|preview|' + TOKEN).slice(0, 32)}/data.json` : LIVE_PATH());
 const OLD_PATH = () => `${KEY_HASH.slice(0, 20)}/data.json`;
+const blob = () => globalThis.__statsBlob || { put, head, del }; // tests put a stand-in for Vercel Blob here
 
 const M = (globalThis.__stats ||= { live: new Map(), doc: null, loadedAt: 0, flushedAt: 0, dirty: false, soft: false, lock: Promise.resolve(), bugWrites: 0, bugHour: 0, lastHb: 0, pruned: 0, fbHour: 0, fbAll: 0, fbBy: new Map(), itch: null, loginHour: 0, loginFails: 0, secret: randomBytes(32).toString('hex'), oldUrl: '' });
 const empty = () => ({ v: 3, since: '', users: {}, daily: {}, sess: {}, ssIds: {}, bugs: {}, play: {}, peak: {}, peakAll: [0, '', 0], fb: {}, itch: {} });
@@ -58,27 +63,36 @@ function deviceOf(m, ua, p) {
 }
 
 // ------------------------------------------------------------------ storage
+// null only when the file does not exist. Any other failure (no connection, storage down) throws: a save then waits
+// until the numbers can be read again, so a half-empty copy in memory is never written over the real ones.
 async function readAt(path) {
-  try {
-    const h = await head(path);
-    const r = await fetch(`${h.url}?t=${Date.now()}`, { cache: 'no-store' });
-    if (r.ok) return { doc: await r.json(), url: h.url };
-  } catch { /* not created yet */ }
-  return null;
+  let h;
+  try { h = await blob().head(path); } catch (e) { if (e instanceof BlobNotFoundError) return null; throw e; }
+  const r = await fetch(`${h.url}?t=${Date.now()}`, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`could not read the saved numbers (${r.status})`);
+  return { doc: await r.json(), url: h.url };
 }
 async function readRemote() {
   if (!TOKEN) return null;
   const now = await readAt(PATH());
-  if (now) return now.doc;
-  const old = await readAt(OLD_PATH()); // moved to the new path by the next save
-  if (old) { M.oldUrl = old.url; M.dirty = true; return old.doc; }
-  return null;
+  if (PREVIEW) { // a test link: its own file, or the first copy of the live numbers (read only)
+    if (now) return now.doc;
+    const live = (await readAt(LIVE_PATH())) || (await readAt(OLD_PATH()));
+    if (live) { live.doc.copiedAt ||= Date.now(); M.dirty = true; return live.doc; }
+    return null;
+  }
+  // the file older versions used: moved here by the next save. It is checked every time, because an instance of the
+  // older version may still be running for a moment after an update and write it again.
+  const old = await readAt(OLD_PATH());
+  if (old) { M.oldUrl = old.url; M.dirty = true; return now ? merge(now.doc, old.doc) : old.doc; }
+  return now ? now.doc : null;
 }
 // union of two documents (another instance may have written since we last read)
 function merge(a, b) {
   fill(a); if (!b) return a;
   fill(b);
   if (b.since && b.since < a.since) a.since = b.since;
+  if (b.copiedAt && !a.copiedAt) a.copiedAt = b.copiedAt;
   for (const [u, [first, last, p, n, dev, os]] of Object.entries(b.users || {})) {
     const x = a.users[u];
     if (!x) a.users[u] = [first, last, p, n, dev, os];
@@ -101,8 +115,9 @@ function merge(a, b) {
 }
 async function load(force = false) {
   if (M.doc && !force && Date.now() - M.loadedAt < 10 * 60000) return M.doc;
-  const remote = await readRemote();
-  M.doc = merge(M.doc || fill(empty()), remote); M.loadedAt = Date.now();
+  let remote = null, ok = true;
+  try { remote = await readRemote(); M.readErr = ''; } catch (e) { ok = false; M.readErr = String((e && e.message) || e).slice(0, 200); console.error('read failed', M.readErr); }
+  M.doc = merge(M.doc || fill(empty()), remote); if (ok) M.loadedAt = Date.now(); // after a failure: tried again next time
   return M.doc;
 }
 // Storage writes are limited (Vercel Blob counts every one), heartbeats are frequent. New players and bugs are written
@@ -122,8 +137,8 @@ function flushSoon(now = false, leaving = false) {
       const yesterday = daysAgo(1); for (const [s, d] of Object.entries(M.doc.ssIds)) if (d < yesterday) delete M.doc.ssIds[s];
       const bugs = Object.entries(M.doc.bugs).sort((a, b) => (a[1].last < b[1].last ? 1 : -1)); for (const [h] of bugs.slice(200)) delete M.doc.bugs[h];
       const fbs = Object.entries(M.doc.fb).sort((a, b) => b[1].at - a[1].at); for (const [id] of fbs.slice(300)) delete M.doc.fb[id];
-      await put(PATH(), JSON.stringify(M.doc), { access: 'public', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json', cacheControlMaxAge: 60 });
-      if (M.oldUrl) { const u = M.oldUrl; M.oldUrl = ''; await del(u).catch(() => {}); } // moved: remove the old copy
+      await blob().put(PATH(), JSON.stringify(M.doc), { access: 'public', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json', cacheControlMaxAge: 60 });
+      if (M.oldUrl) { const u = M.oldUrl; M.oldUrl = ''; await blob().del(u).catch(() => {}); } // moved: remove the old copy
       M.flushErr = '';
     } catch (e) { M.dirty = true; M.flushedAt = 0; M.flushErr = String((e && e.message) || e).slice(0, 200); console.error('flush failed', M.flushErr); }
   });
@@ -338,7 +353,7 @@ async function stats(req, res) {
     players: { today: nToday, week: nWeek, month: nMonth, all, newToday, newWeek, newMonth, returning, web, app },
     sessions, daily, bugs, play, peak, devices, os, itch, feedback,
     feedbackCounts: Object.fromEntries(STATUSES.map(s => [s, feedback.filter(f => f.st === s).length])),
-    lastHeartbeat: M.lastHb || null, saved: !M.dirty, storage: !!TOKEN, storageError: M.flushErr || '' });
+    lastHeartbeat: M.lastHb || null, saved: !M.dirty, storage: !!TOKEN, storageError: M.flushErr || M.readErr || '', preview: PREVIEW, copiedAt: doc.copiedAt || null });
 }
 
 export default async function handler(req, res) {
@@ -351,7 +366,7 @@ export default async function handler(req, res) {
     if (req.method === 'OPTIONS') return res.status(204).end();
     if (req.method === 'POST') return await ingest(req, res);
     // a public health check (no numbers): is the service up, is storage connected
-    if (req.method === 'GET' && req.query.health !== undefined) return res.status(200).json({ ok: true, storage: !!TOKEN, storageError: M.flushErr || '', key: process.env.ADMIN_KEY ? 'env' : 'built-in', itch: !!process.env.ITCH_API_KEY });
+    if (req.method === 'GET' && req.query.health !== undefined) return res.status(200).json({ ok: true, storage: !!TOKEN, storageError: M.flushErr || M.readErr || '', key: process.env.ADMIN_KEY ? 'env' : 'built-in', itch: !!process.env.ITCH_API_KEY, preview: PREVIEW });
     // the old dashboard asked here with ?key=: it moved to /admin
     if (req.method === 'GET') return res.status(401).json({ ok: false, error: 'the dashboard moved to /admin' });
     res.status(405).end();

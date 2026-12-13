@@ -219,6 +219,7 @@ function render() {
   const d = D;
   $('meta').innerHTML = 'Times are Israel time (' + esc(d.tz) + ') · Collecting since <b>' + esc(day(d.since)) + '</b> · Updated ' + esc(clock(d.now));
   const warn = [];
+  if (d.preview) warn.push('<div class="banner warn"><b>Test link.</b> These numbers are a copy of the live ones' + (d.copiedAt ? ' taken on ' + esc(when(d.copiedAt)) : '') + ', plus whatever happens on this test link. Nothing done here reaches the live site or its dashboard.</div>');
   if (!d.storage) warn.push('<div class="banner bad">Storage is not connected: the numbers are kept only until the service restarts. Connect a Vercel Blob store (see the setup instructions).</div>');
   else if (d.storageError) warn.push('<div class="banner warn">The last save failed: ' + esc(d.storageError) + '. It is tried again automatically.</div>');
   $('banner').innerHTML = warn.join('');

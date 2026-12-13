@@ -62,12 +62,17 @@ The dashboard is part of the Vercel project that already serves the web version 
    made from the key and the storage token.
 5. **Deploy**: Vercel builds every push. Pushes to `main` update the live site; other branches get a test link
    (preview), which also builds the version from before the current upgrade at `/old/` for comparison.
+   A test link's dashboard works on its own copy of the numbers: it starts from the live ones (the date of the copy is
+   shown at the top) and adds what happens on that test link (the game there reports to the test link itself). It never
+   writes to or removes the live file, so nothing done on a test link shows on the live dashboard.
 6. After changing environment variables, redeploy (*Deployments → newest → Redeploy*).
 
 Check: `https://<site>/api/t?health` answers `{"ok":true,"storage":true,"key":"env","itch":true}` (no numbers).
 
 ## Tests
 
+- `node tests/stats-storage.test.mjs`: where the numbers are kept (with a stand-in for Vercel Blob): the move from the
+  older file, a test link's separate copy, and that nothing is saved over the real numbers while they cannot be read.
 - `node tests/stats-api.test.mjs`: counting, sessions, feedback limits, signing in, the cookie, what is refused
   without it, statuses, itch.io (with a stand-in for itch.io).
 - `npm run test:admin` (builds the static site, then runs `tests/browser-admin.mjs`): in a browser, the link signs in and leaves

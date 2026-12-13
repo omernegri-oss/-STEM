@@ -13,7 +13,9 @@ export const telemetryAllowed = () => !off();
 export function setTelemetry(on) { try { localStorage.setItem('st_stats', on ? '1' : '0'); } catch {} if (on) beat(); }
 // never from automated tests, and never when there is no service (the dashboard's own test points the game at a
 // stand-in service with ST_STATS_URL)
-const URL_ = () => window.ST_STATS_URL || STATS_URL;
+// a copy of the game on Vercel (the live site or a test link) reports to its own server, so plays on a test link stay
+// on that test link's dashboard; everywhere else (GitHub Pages, itch.io, the desktop app) to the live site
+const URL_ = () => window.ST_STATS_URL || (/\.vercel\.app$/.test(location.hostname) ? location.origin + '/api/t' : STATS_URL);
 const enabled = () => !!URL_() && (!!window.ST_STATS_URL || (!window.ST_NO_ONLINE && !navigator.webdriver)) && !off();
 // this start of the game (a page load, a start of the app): the dashboard counts sessions with it
 let SESSION = ''; try { SESSION = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join(''); } catch {}

@@ -17,7 +17,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await (await browser.newContext({ viewport: { width: 1600, height: 900 } })).newPage();
 const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
-await page.addInitScript(() => { window.ST_NO_ONLINE = true; localStorage.setItem('st_seen_help', '1'); localStorage.setItem('st_gfx', 'high'); localStorage.setItem('st_cam', 'tps'); });
+await page.addInitScript((gfx) => { window.ST_NO_ONLINE = true; localStorage.setItem('st_seen_help', '1'); localStorage.setItem('st_gfx', gfx); localStorage.setItem('st_gfx_auto', '0'); localStorage.setItem('st_cam', 'tps'); }, process.env.GFX || 'high'); // GFX=low: how products look on low graphics
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const E = (fn, a) => page.evaluate(fn, a);
 const waitFor = async (fn, ms = 90000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await E(fn)) return; await sleep(250); } throw new Error('timeout ' + fn); };

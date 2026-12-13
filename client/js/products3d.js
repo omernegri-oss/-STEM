@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SHAPE_DIMS } from '/shared/data.js';
+import { detailed } from './detail.js';
 
 const V3 = THREE.Vector3, V2 = THREE.Vector2;
 const D = SHAPE_DIMS;
@@ -1469,8 +1470,6 @@ PRODUCT_GEOS.long = ID_GEO.bananas; SHAPE_MATS.long = ID_MATS.bananas;
 // One material array per product, indexed like the groups of unitGeo(p).
 export function productMaterials(p) {
   let arr = matCache.get(p.id);
-  if (arr) return arr;
-  arr = rolesOf(p).map(r => roleMat(r, p));
-  matCache.set(p.id, arr);
-  return arr;
+  if (!arr) { arr = rolesOf(p).map(r => roleMat(r, p)); matCache.set(p.id, arr); }
+  return detailed(arr); // on low graphics: the same colours and pictures without the fine surface detail
 }

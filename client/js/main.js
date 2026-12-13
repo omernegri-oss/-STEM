@@ -24,6 +24,7 @@ import { UI, esc } from './ui.js';
 import { initAudio, play, audio, setVolumes, setMusicStyle } from './audio.js';
 import { svg, setIcon, ROLE_ICON } from './icons.js';
 import { warmShaders } from './warmup.js';
+import { setSimpleDetail } from './detail.js';
 
 const $ = (id) => document.getElementById(id);
 const G = { me: null, code: '', world: null, meta: null, snap: null, players: [], started: false, host: false };
@@ -52,6 +53,7 @@ let gfx = gfxChoice || 'medium';
 if (/[?&]low/.test(location.search)) gfx = 'low';
 else if (!gfxChoice && (matchMedia('(pointer: coarse)').matches || (navigator.deviceMemory && navigator.deviceMemory <= 4))) gfx = 'low';
 let gfxAuto = true; try { gfxAuto = localStorage.getItem('st_gfx_auto') !== '0'; } catch {}
+setSimpleDetail(gfx === 'low'); // before any product or person is built
 const S = createScene(canvas, { quality: gfx });
 prewarmTextures();
 const world = new World(S.scene);
@@ -128,7 +130,7 @@ canvas.addEventListener('webglcontextlost', (e) => {
 // step the graphics down one level when the game runs too slowly on this device (can be turned off in Settings)
 let perfT = 0, perfN = 0, slowWindows = 0, fpsNow = 0;
 function setGfx(level, byPlayer) {
-  gfx = level; S.setQuality(level);
+  gfx = level; setSimpleDetail(level === 'low', S.scene); S.setQuality(level);
   if (byPlayer) gfxChoice = level;
   try { localStorage.setItem('st_gfx', level); } catch {}
   syncSettings();

@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SKIN_TONES, HAIR_COLOURS, CLOTH, INKS, cleanSkin, hasPrint } from '/shared/skin.js';
 import { drawPrint, randomPrint } from './prints.js';
+import { detailed } from './detail.js';
 
 const BASE = 1.2; // the body is modelled ~1.4 units tall and scaled up to game size
 
@@ -32,7 +33,7 @@ function mat(color, o = {}) {
     if (o.opacity != null) { m.transparent = true; m.opacity = o.opacity; m.depthWrite = false; }
     mats.set(key, m);
   }
-  return m;
+  return detailed(m); // on low graphics: the same colour without the fabric and hair texture
 }
 
 // ------------------------------------------------------------------ surface textures (drawn once, shared by everyone)
@@ -598,7 +599,7 @@ const hexCss = (h) => '#' + new THREE.Color(h).getHexString();
 const PATTERN_REPEAT = { stripes: [1, 4], checks: [7, 4.5], dots: [9, 5.5], zigzag: [8, 5], camo: [2.5, 1.6] };
 function patternMat(base, kind, ink) {
   const key = `${base}|${kind}|${ink}`;
-  if (patMats.has(key)) return patMats.get(key);
+  if (patMats.has(key)) return detailed(patMats.get(key));
   const n = 128, c = document.createElement('canvas'); c.width = c.height = n;
   const g = c.getContext('2d'), B = hexCss(base), I = hexCss(ink);
   g.fillStyle = B; g.fillRect(0, 0, n, n); g.fillStyle = I; g.strokeStyle = I;
@@ -623,7 +624,7 @@ function patternMat(base, kind, ink) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, map, roughness: 0.82 });
   const cloth = surface('cloth'); if (cloth?.bump) { m.bumpMap = cloth.bump; m.bumpScale = cloth.scale; }
   patMats.set(key, m);
-  return m;
+  return detailed(m);
 }
 // texture v by height (y0..y1) instead of along the outline, so the pattern is not squeezed on the shoulders
 function heightUV(geo, y0, y1) {

@@ -264,11 +264,11 @@ function wheelParts(r, w, style) {
   const key = r + '|' + w + '|' + style; if (wheelCache.has(key)) return wheelCache.get(key);
   const rr = r * (style === 'steel' ? 0.6 : 0.64);
   const prof = [[rr * 0.97, -w / 2], [r - 0.05, -w / 2], [r - 0.012, -w / 2 + 0.03], [r, -w / 2 + 0.065], [r, w / 2 - 0.065], [r - 0.012, w / 2 - 0.03], [r - 0.05, w / 2], [rr * 0.97, w / 2]];
-  const tyre = new THREE.LatheGeometry(prof.map(([a, b]) => new THREE.Vector2(a, b)), 30).rotateX(Math.PI / 2);
+  const tyre = new THREE.LatheGeometry(prof.map(([a, b]) => new THREE.Vector2(a, b)), 22).rotateX(Math.PI / 2);
   const parts = [];
-  const lip = new THREE.TorusGeometry(rr, 0.02, 6, 30).translate(0, 0, w * 0.36); parts.push(lip);
-  parts.push(new THREE.CylinderGeometry(rr, rr, w * 0.7, 26, 1, true).rotateX(Math.PI / 2));
-  const dark = [new THREE.CircleGeometry(rr, 26).translate(0, 0, w * 0.05)];
+  const lip = new THREE.TorusGeometry(rr, 0.02, 4, 20).translate(0, 0, w * 0.36); parts.push(lip);
+  parts.push(new THREE.CylinderGeometry(rr, rr, w * 0.7, 18, 1, true).rotateX(Math.PI / 2));
+  const dark = [new THREE.CircleGeometry(rr, 18).translate(0, 0, w * 0.05)];
   if (style === 'steel') {
     parts.push(new THREE.CircleGeometry(rr * 0.98, 28).translate(0, 0, w * 0.22));
     parts.push(new THREE.CylinderGeometry(rr * 0.42, rr * 0.46, 0.08, 20).rotateX(Math.PI / 2).translate(0, 0, w * 0.25));
@@ -280,7 +280,7 @@ function wheelParts(r, w, style) {
       parts.push(new THREE.BoxGeometry(rr * 0.9, 0.055, 0.04).translate(rr * 0.5, 0, w * 0.3).rotateZ(a));
       parts.push(new THREE.BoxGeometry(rr * 0.85, 0.03, 0.035).translate(rr * 0.52, 0, w * 0.29).rotateZ(a + 0.16));
     }
-    parts.push(new THREE.CylinderGeometry(0.075, 0.085, 0.07, 16).rotateX(Math.PI / 2).translate(0, 0, w * 0.32));
+    parts.push(new THREE.CylinderGeometry(0.075, 0.085, 0.07, 12).rotateX(Math.PI / 2).translate(0, 0, w * 0.32));
     parts.push(new THREE.CylinderGeometry(0.035, 0.035, 0.02, 12).rotateX(Math.PI / 2).translate(0, 0, w * 0.37));
   }
   for (const g of parts) for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);

@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FURNITURE, CATEGORIES, PRODUCT_MAP, slotRegions } from '/shared/data.js';
 import { PRODUCT_GEOS, productMaterials, packagingTexture } from './products3d.js';
 import { surfaceMaps, pbrShared } from './textures.js';
+import { tillScreen, customerDisplay, terminalFace, scannerGlass, dashboardScreen, keyboardTop, cardboardSide, cardboardTop } from './screens.js';
 import { releasePrint } from './people.js';
 
 // shared plain materials by colour
@@ -190,6 +191,11 @@ export function makeFurniture(type, f = {}) {
         B(g, W - 0.08, 0.008, 0.017, cc, 0, y + 0.005, 0.276, { shadow: false });
       }
       B(g, W - 0.06, 0.022, 0.56, 0, 0, h - 0.011, -0.01, { material: steel });
+      // end panels with a rolled front edge, as on real gondola runs
+      for (const sx of [-1, 1]) {
+        B(g, 0.02, h - 0.02, 0.58, 0, sx * (W / 2 - 0.01), h / 2 - 0.0, -0.0, { material: mat(0xd9dde2, { metal: 0.45, rough: 0.38 }) });
+        C(g, 0.014, 0.014, h - 0.02, 0, sx * (W / 2 - 0.01), h / 2, 0.29, { material: steel, seg: 8 });
+      }
       B(g, W, 0.2, 0.035, 0xffffff, 0, h + 0.1, -0.29, { material: mat(0xf8fafc, { rough: 0.4 }) });
       B(g, W, 0.025, 0.04, cc, 0, h + 0.01, -0.29, { shadow: false });
       const lbl = makeLabel(type === 'endcap' ? 'SPECIAL OFFER' : CATEGORIES[def.cat].name, 0.07, { bg: null, color: '#334155', size: 32 }, 0.6);
@@ -241,20 +247,30 @@ export function makeFurniture(type, f = {}) {
       break;
     }
     case 'freezer': {
-      // island chest freezer with sliding glass lids
-      const white = mat(0xf8fafc, { rough: 0.35 }), trim = mat(0x9ca3af, { metal: 0.85, rough: 0.25 });
-      B(g, W, 0.72, 0.92, 0, 0, 0.36, 0, { material: white });
-      B(g, W - 0.08, 0.04, 0.84, 0xbfdbfe, 0, 0.3, 0, { material: mat(0xbfdbfe, { emissive: 0x93c5fd, ei: 0.4 }) });
-      B(g, W, 0.12, 0.94, 0, 0, 0.06, 0, { material: mat(0x374151, { metal: 0.4 }) });
-      for (const z of [-0.46, 0.46]) B(g, W, 0.08, 0.03, 0, 0, 0.76, z, { material: trim });
-      for (const x of [-W / 2 + 0.015, W / 2 - 0.015, 0]) B(g, 0.03, 0.08, 0.94, 0, x, 0.76, 0, { material: trim });
+      // island chest freezer: an open tub (so the food inside shows through the sliding glass lids), white
+      // outside, icy liner inside with a low divider, stainless rails and a coloured band along the front
+      const white = mat(0xf4f6f8, { rough: 0.32 }), trim = mat(0xb8bec6, { metal: 0.85, rough: 0.22 });
+      const liner = mat(0xe3edf7, { rough: 0.6, emissive: 0xbfdcff, ei: 0.18 }), wall = 0.05, top = 0.78;
+      B(g, W - 0.06, 0.1, 0.86, 0, 0, 0.05, 0, { material: mat(0x2f343a, { metal: 0.3, rough: 0.5 }) }); // recessed plinth
+      for (const sz of [-1, 1]) B(g, W, top - 0.1, wall, 0, 0, 0.1 + (top - 0.1) / 2, sz * (0.46 - wall / 2), { material: white });
+      for (const sx of [-1, 1]) B(g, wall, top - 0.1, 0.92, 0, sx * (W / 2 - wall / 2), 0.1 + (top - 0.1) / 2, 0, { material: white });
+      B(g, W - 2 * wall, 0.2, 0.92 - 2 * wall, 0, 0, 0.2, 0, { material: white }); // the floor of the well is at 0.3
+      B(g, W - 2 * wall - 0.01, 0.012, 0.92 - 2 * wall - 0.01, 0, 0, 0.306, 0, { material: liner, shadow: false });
+      for (const sz of [-1, 1]) B(g, W - 2 * wall - 0.01, top - 0.32, 0.008, 0, 0, 0.3 + (top - 0.32) / 2, sz * (0.46 - wall - 0.005), { material: liner, shadow: false });
+      for (const sx of [-1, 1]) B(g, 0.008, top - 0.32, 0.92 - 2 * wall - 0.01, 0, sx * (W / 2 - wall - 0.005), 0.3 + (top - 0.32) / 2, 0, { material: liner, shadow: false });
+      B(g, 0.02, 0.14, 0.82, 0, 0, 0.37, 0, { material: mat(0xd6dde6, { metal: 0.6, rough: 0.3 }) }); // divider between the two halves
+      B(g, W - 0.12, 0.004, 0.012, 0, 0, 0.33, 0.005, { material: trim, shadow: false }); // wire between front and back rows
+      for (const z of [-0.46, 0.46]) B(g, W, 0.05, 0.03, 0, 0, top + 0.02, z, { material: trim });
+      for (const x of [-W / 2 + 0.015, W / 2 - 0.015, 0]) B(g, 0.03, 0.05, 0.94, 0, x, top + 0.02, 0, { material: trim });
       B(g, W - 0.04, 0.16, 0.01, cc, 0, 0.56, 0.466, { shadow: false });
+      B(g, W + 0.01, 0.035, 0.05, 0, 0, 0.42, 0.47, { material: mat(0x9aa1a9, { metal: 0.7, rough: 0.3 }) }); // bumper rail
       const lid = new THREE.Group(); g.add(lid); g.userData.lid = lid;
-      B(lid, W / 2 - 0.04, 0.02, 0.88, 0, -W / 4, 0.8, 0, { material: mat(0xdbeafe, { opacity: 0.2, rough: 0.02 }), shadow: false });
-      B(g, W / 2 - 0.04, 0.02, 0.88, 0, W / 4, 0.79, 0, { material: mat(0xdbeafe, { opacity: 0.2, rough: 0.02 }), shadow: false });
-      const led = B(g, 0.08, 0.04, 0.02, 0x22c55e, W / 2 - 0.15, 0.4, 0.465, { emissive: 0x22c55e });
+      B(lid, W / 2 - 0.04, 0.012, 0.88, 0, -W / 4, top + 0.055, 0, { material: mat(0xdbeafe, { opacity: 0.18, rough: 0.02 }), shadow: false });
+      B(lid, 0.03, 0.025, 0.86, 0, -0.05, top + 0.07, 0, { material: trim, shadow: false }); // lid handle
+      B(g, W / 2 - 0.04, 0.012, 0.88, 0, W / 4, top + 0.045, 0, { material: mat(0xdbeafe, { opacity: 0.18, rough: 0.02 }), shadow: false });
+      const led = B(g, 0.08, 0.04, 0.02, 0x22c55e, W / 2 - 0.15, 0.25, 0.465, { emissive: 0x22c55e });
       g.userData.led = led;
-      const lbl = makeLabel('Frozen', 0.07, { bg: null, color: '#fff', size: 30 }, 0.3);
+      const lbl = makeLabel('FROZEN', 0.07, { bg: null, color: '#fff', size: 30, font: 'Barlow Condensed', weight: 700 }, 0.3);
       lbl.position.set(-W / 2 + 0.22, 0.56, 0.473); g.add(lbl);
       break;
     }
@@ -368,19 +384,42 @@ export function makeFurniture(type, f = {}) {
       break;
     }
     case 'computer': {
-      const woodM = pbrShared('wood', 'desk', 1.2, { color: 0xc8b8a0 });
-      B(g, 1.8, 0.05, 0.7, 0, 0, 0.76, 0, { material: woodM });
-      for (const x of [-0.85, 0.85]) for (const z of [-0.3, 0.3]) B(g, 0.05, 0.75, 0.05, 0x2b2f33, x, 0.37, z, { metal: 0.6, rough: 0.4 });
-      B(g, 1.7, 0.4, 0.04, 0, 0, 0.55, -0.32, { material: woodM });
-      // monitor facing the front (+z)
-      C(g, 0.1, 0.14, 0.03, 0x1e293b, -0.2, 0.8, -0.15); B(g, 0.05, 0.3, 0.05, 0x1e293b, -0.2, 0.95, -0.17);
-      B(g, 0.85, 0.52, 0.05, 0x111827, -0.2, 1.3, -0.15);
-      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.45), new THREE.MeshBasicMaterial({ map: textTexture('StoreOS', { size: 40, bg: '#1d2b26', color: '#e9efe9', pad: 30, radius: 2, font: 'Barlow', weight: 600 }).tex }));
-      scr.position.set(-0.2, 1.3, -0.12); g.add(scr); g.userData.screen = scr;
-      B(g, 0.5, 0.02, 0.16, 0x334155, -0.2, 0.79, 0.12);
-      B(g, 0.07, 0.02, 0.1, 0x334155, 0.2, 0.79, 0.12);
-      B(g, 0.3, 0.14, 0.26, 0xe5e7eb, 0.6, 0.85, -0.1); // printer
-      B(g, 0.16, 0.06, 0.1, 0x1e293b, 0.65, 0.8, 0.18); // phone
+      // office desk: wood top on a steel frame, a monitor running StoreOS, keyboard and mouse, the PC under the
+      // desk, a printer with paper, a desk phone, a mug and a pile of delivery notes
+      const woodM = pbrShared('wood', 'desk', 1.2, { color: 0xc8b8a0 }), frame = mat(0x2b2f33, { metal: 0.6, rough: 0.4 });
+      const dark = mat(0x1c1f23, { rough: 0.45 }), light = mat(0xe8eaec, { rough: 0.45 });
+      B(g, 1.8, 0.04, 0.72, 0, 0, 0.77, 0, { material: woodM });
+      for (const x of [-0.84, 0.84]) {
+        for (const z of [-0.3, 0.3]) B(g, 0.05, 0.73, 0.05, 0, x, 0.38, z, { material: frame });
+        B(g, 0.06, 0.03, 0.68, 0, x, 0.015, 0, { material: frame });
+        B(g, 0.04, 0.05, 0.6, 0, x, 0.72, 0, { material: frame });
+      }
+      B(g, 1.64, 0.36, 0.015, 0, 0, 0.53, -0.31, { material: frame });
+      // monitor on a stand, facing the front (+z)
+      B(g, 0.26, 0.014, 0.18, 0, -0.2, 0.797, -0.17, { material: dark });
+      B(g, 0.05, 0.34, 0.03, 0, -0.2, 0.96, -0.2, { material: dark });
+      B(g, 0.86, 0.51, 0.03, 0, -0.2, 1.3, -0.17, { material: dark });
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.46), new THREE.MeshBasicMaterial({ map: dashboardScreen() }));
+      scr.position.set(-0.2, 1.305, -0.154); g.add(scr); g.userData.screen = scr;
+      // keyboard, mouse on its pad
+      B(g, 0.44, 0.018, 0.15, 0, -0.2, 0.799, 0.12, { material: dark });
+      const kb = new THREE.Mesh(new THREE.PlaneGeometry(0.43, 0.14).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: keyboardTop(), roughness: 0.6 }));
+      kb.position.set(-0.2, 0.809, 0.12); g.add(kb);
+      B(g, 0.22, 0.004, 0.18, 0, 0.17, 0.792, 0.13, { material: mat(0x334155, { rough: 0.9 }) });
+      S(g, 0.03, 0x2a2d31, 0.17, 0.8, 0.13).scale.set(0.75, 0.45, 1.2);
+      // the PC under the desk with its power light
+      B(g, 0.2, 0.44, 0.44, 0, 0.62, 0.22, -0.04, { material: dark });
+      B(g, 0.012, 0.012, 0.005, 0, 0.62, 0.38, 0.182, { material: mat(0x38bdf8, { emissive: 0x38bdf8, ei: 2 }), shadow: false });
+      // printer with a sheet in the tray
+      B(g, 0.36, 0.15, 0.3, 0, 0.6, 0.865, -0.14, { material: light });
+      B(g, 0.28, 0.01, 0.04, 0, 0.6, 0.9, 0.012, { material: dark });
+      B(g, 0.21, 0.004, 0.12, 0, 0.6, 0.85, 0.06, { material: mat(0xffffff, { rough: 0.8 }) }).rotation.x = 0.12;
+      // desk phone, mug, paperwork
+      B(g, 0.17, 0.04, 0.15, 0, 0.32, 0.81, -0.2, { material: dark }).rotation.x = -0.15;
+      C(g, 0.022, 0.022, 0.19, 0, 0.32, 0.84, -0.24, { material: dark, seg: 8 }).rotation.z = Math.PI / 2;
+      C(g, 0.04, 0.036, 0.095, 0, 0.36, 0.838, 0.16, { material: mat(0xf1f1ee, { rough: 0.3 }), seg: 14 });
+      const notes = B(g, 0.21, 0.025, 0.3, 0, -0.72, 0.803, 0.05, { material: mat(0xfafaf7, { rough: 0.85 }) }); notes.rotation.y = 0.2;
+      B(g, 0.21, 0.004, 0.3, 0, -0.7, 0.818, 0.04, { material: mat(0xfff7d6, { rough: 0.85 }) }).rotation.y = -0.1;
       break;
     }
     case 'flowerpot': {
@@ -402,41 +441,61 @@ export function makeFurniture(type, f = {}) {
       break;
     }
     case 'checkout': {
-      // checkout lane: conveyor belt -> flatbed scanner -> bagging area, POS facing the cashier (-z)
-      const body = mat(0xe5e7eb, { rough: 0.5 }), wood = mat(0x9a6b3f, { rough: 0.6 }), steel = mat(0xcbd5e1, { metal: 0.8, rough: 0.25 });
-      B(g, W, 0.84, 0.66, 0, 0, 0.42, 0, { material: body });
-      B(g, W - 0.04, 0.5, 0.01, 0, 0, 0.45, 0.335, { material: wood });
+      // checkout lane: conveyor belt (rollers at both ends) -> scanner (laser glass flat and upright) -> bagging
+      // well. The till faces the cashier (-z); the customer display and the card terminal face the shopper (+z).
+      const body = mat(0xe9ebee, { rough: 0.45 }), panel = mat(0x2f3439, { rough: 0.5, metal: 0.2 }), steel = mat(0xcbd5e1, { metal: 0.85, rough: 0.22 });
+      const black = mat(0x16181b, { rough: 0.4 });
+      B(g, W - 0.04, 0.08, 0.6, 0, 0, 0.04, 0, { material: panel });
+      B(g, W, 0.76, 0.66, 0, 0, 0.46, 0, { material: body });
+      B(g, W - 0.06, 0.5, 0.012, 0, 0, 0.47, 0.336, { material: panel });
+      B(g, W - 0.06, 0.02, 0.014, 0, 0, 0.75, 0.337, { material: mat(0x14b8a6, { emissive: 0x0f766e, ei: 0.5 }), shadow: false });
       B(g, W, 0.04, 0.72, 0, 0, 0.86, 0, { material: steel });
       const belt = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.025, 0.42), beltMat()); belt.position.set(-0.42, 0.89, 0.06); belt.receiveShadow = true; g.add(belt);
       g.userData.belt = belt;
-      for (const z of [-0.17, 0.29]) B(g, 1.08, 0.04, 0.03, 0, -0.42, 0.9, z, { material: steel });
-      B(g, 0.32, 0.03, 0.03, 0x111827, -0.7, 0.92, 0.06, { material: mat(0x111827) }); // divider bar
-      // flatbed scanner + tower
-      B(g, 0.28, 0.02, 0.3, 0x111827, 0.27, 0.885, 0.06, { material: mat(0x0f172a, { rough: 0.05, metal: 0.3 }) });
-      B(g, 0.2, 0.004, 0.02, 0xef4444, 0.27, 0.897, 0.06, { material: mat(0xef4444, { emissive: 0xef4444, ei: 2 }), shadow: false });
-      B(g, 0.28, 0.2, 0.05, 0x1f2937, 0.27, 0.98, -0.11, { material: mat(0x1f2937) });
-      B(g, 0.22, 0.12, 0.005, 0x0f172a, 0.27, 0.98, -0.083, { material: mat(0x0f172a, { rough: 0.05 }) });
-      // bagging area with bags
+      for (const x of [-0.955, 0.115]) C(g, 0.016, 0.016, 0.42, 0, x, 0.889, 0.06, { material: steel, seg: 10 }).rotation.x = Math.PI / 2;
+      for (const z of [-0.17, 0.29]) B(g, 1.1, 0.045, 0.025, 0, -0.42, 0.905, z, { material: steel });
+      C(g, 0.018, 0.018, 0.34, 0, -0.75, 0.925, 0.06, { material: mat(0x111827, { rough: 0.3 }), seg: 8 }).rotation.x = Math.PI / 2; // divider bar
+      // scanner: flat window in the counter and an upright one behind it, both showing the red laser lines
+      const glass = new THREE.MeshBasicMaterial({ map: scannerGlass() });
+      B(g, 0.3, 0.012, 0.32, 0, 0.27, 0.882, 0.06, { material: black });
+      const flat = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.26).rotateX(-Math.PI / 2), glass); flat.position.set(0.27, 0.889, 0.06); g.add(flat);
+      B(g, 0.3, 0.22, 0.06, 0, 0.27, 0.98, -0.12, { material: black });
+      const up = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.14), glass); up.position.set(0.27, 0.99, -0.089); g.add(up);
+      // bagging well with a bag rack
       B(g, 0.52, 0.02, 0.62, 0, 0.72, 0.87, 0.0, { material: steel });
-      for (const x of [0.6, 0.85]) { const bag = B(g, 0.2, 0.26, 0.14, 0xf8fafc, x, 1.01, 0.12, { material: mat(0xf8fafc, { opacity: 0.85, rough: 0.6 }) }); bag.castShadow = false; }
-      // POS: monitor facing cashier, customer display, receipt printer, card terminal
-      C(g, 0.02, 0.02, 0.25, 0, 0.62, 1.0, -0.22, { material: steel });
-      const scr = B(g, 0.32, 0.22, 0.03, 0x0ea5e9, 0.62, 1.2, -0.24, { emissive: 0x0ea5e9, ei: 0.7 }); scr.rotation.y = Math.PI; scr.rotation.x = 0.2;
+      for (const x of [0.66, 0.98]) C(g, 0.012, 0.012, 0.36, 0, x, 1.06, -0.05, { material: steel, seg: 8 });
+      C(g, 0.01, 0.01, 0.33, 0, 0.82, 1.235, -0.05, { material: steel, seg: 8 }).rotation.z = Math.PI / 2;
+      for (const x of [0.74, 0.92]) { const bag = B(g, 0.16, 0.3, 0.12, 0xf8fafc, x, 1.03, -0.02, { material: mat(0xf8fafc, { opacity: 0.85, rough: 0.6 }) }); bag.castShadow = false; }
+      // till: monitor on a pole, facing the cashier, slightly tilted back
+      C(g, 0.02, 0.02, 0.28, 0, 0.62, 1.02, -0.22, { material: steel, seg: 10 });
+      B(g, 0.14, 0.012, 0.12, 0, 0.62, 0.885, -0.22, { material: black });
+      const till = new THREE.Group(); till.position.set(0.62, 1.22, -0.24); till.rotation.set(-0.22, Math.PI, 0, 'YXZ'); g.add(till);
+      B(till, 0.37, 0.26, 0.035, 0, 0, 0, -0.018, { material: black });
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.215), new THREE.MeshBasicMaterial({ map: tillScreen() })); scr.position.z = 0.001; till.add(scr);
       g.userData.screen = scr;
-      B(g, 0.34, 0.24, 0.02, 0x111827, 0.62, 1.2, -0.23, { material: mat(0x111827) }).rotation.x = -0.2;
-      B(g, 0.16, 0.1, 0.03, 0x22c55e, 0.62, 1.32, -0.2, { emissive: 0x16a34a, ei: 0.5 });
-      B(g, 0.14, 0.1, 0.16, 0x374151, 0.9, 0.93, -0.22, { material: mat(0x374151) });
-      B(g, 0.08, 0.005, 0.05, 0xffffff, 0.9, 0.985, -0.16, { shadow: false });
-      C(g, 0.015, 0.015, 0.12, 0, 0.9, 0.94, 0.2, { material: steel });
-      B(g, 0.09, 0.14, 0.03, 0x111827, 0.9, 1.06, 0.2, { material: mat(0x111827) }).rotation.x = -0.4;
-      B(g, 0.07, 0.05, 0.005, 0x38bdf8, 0.9, 1.08, 0.217, { emissive: 0x38bdf8, ei: 0.8, shadow: false }).rotation.x = -0.4;
-      // cash drawer and lane light
-      B(g, 0.4, 0.1, 0.05, 0x1f2937, 0.62, 0.78, -0.335, { material: mat(0x1f2937) });
+      // customer display on the back of the pole
+      const cd = new THREE.Group(); cd.position.set(0.62, 1.41, -0.21); cd.rotation.set(-0.15, 0, 0, 'YXZ'); g.add(cd);
+      B(cd, 0.2, 0.1, 0.03, 0, 0, 0, -0.016, { material: black });
+      const cds = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.085), new THREE.MeshBasicMaterial({ map: customerDisplay() })); cds.position.z = 0.001; cd.add(cds);
+      // card terminal on a swivel stand, tilted up towards the shopper
+      C(g, 0.035, 0.045, 0.02, 0, 0.58, 0.89, 0.24, { material: black, seg: 14 });
+      C(g, 0.012, 0.012, 0.09, 0, 0.58, 0.94, 0.24, { material: steel, seg: 8 });
+      const pin = new THREE.Group(); pin.position.set(0.58, 1.03, 0.24); pin.rotation.set(-0.55, 0, 0, 'YXZ'); g.add(pin);
+      B(pin, 0.09, 0.17, 0.03, 0, 0, 0, -0.015, { material: black });
+      const pf = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 0.15), new THREE.MeshBasicMaterial({ map: terminalFace() })); pf.position.z = 0.001; pin.add(pf);
+      B(pin, 0.07, 0.012, 0.025, 0, 0, 0.085, -0.02, { material: mat(0x3b4048) }); // card slot lip
+      // receipt printer with a curl of paper, the cash drawer, the lane light
+      B(g, 0.15, 0.11, 0.17, 0, 0.92, 0.935, -0.2, { material: black });
+      B(g, 0.07, 0.11, 0.003, 0, 0.92, 1.04, -0.13, { material: mat(0xffffff, { rough: 0.8 }), shadow: false }).rotation.x = 0.35;
+      B(g, 0.42, 0.11, 0.05, 0, 0.62, 0.78, -0.335, { material: mat(0x1f2937) });
+      B(g, 0.16, 0.012, 0.012, 0, 0.62, 0.78, -0.362, { material: steel, shadow: false });
       C(g, 0.025, 0.025, 1.3, 0, -W / 2 + 0.06, 1.5, -0.28, { material: steel });
       const lamp = B(g, 0.22, 0.22, 0.06, 0x22c55e, -W / 2 + 0.06, 2.2, -0.28, { emissive: 0x22c55e, ei: 0.25 });
       g.userData.lamp = lamp;
+      const num = makeLabel('1', 0.13, { bg: null, color: '#ffffff', size: 60, font: 'Barlow Condensed', weight: 700 }, 0.13); num.position.set(-W / 2 + 0.06, 2.2, -0.245); g.add(num);
       // cashier stool
       C(g, 0.17, 0.17, 0.05, 0x1f2937, -0.4, 0.68, -0.85, { material: mat(0x1f2937) }); C(g, 0.025, 0.025, 0.66, 0, -0.4, 0.34, -0.85, { material: steel });
+      C(g, 0.2, 0.22, 0.03, 0, -0.4, 0.015, -0.85, { material: steel, seg: 16 });
       staffMat(g, -0.5);
       break;
     }
@@ -611,11 +670,23 @@ export function rng(seed) {
 // ------------------------------------------------------------------ props
 export function productTexture(p) { return packagingTexture(p); }
 export function productMaterial(p) { return productMaterials(p); }
+// delivery cartons: printed cardboard sides (handling marks, hand-hole, barcode sticker) and a taped top
+let cbSideM = null, cbTopM = null;
+function cardboard() {
+  cbSideM ||= new THREE.MeshStandardMaterial({ map: cardboardSide(), roughness: 0.92 });
+  cbTopM ||= new THREE.MeshStandardMaterial({ map: cardboardTop(), roughness: 0.85 });
+  return [cbSideM, cbTopM];
+}
+function carton(g, w, h, d) {
+  const [side, top] = cardboard();
+  B(g, w, h, d, 0, 0, h / 2, 0, { material: side });
+  const t = new THREE.Mesh(cachedGeo(`cbtop${w},${d}`, () => new THREE.PlaneGeometry(d, w).rotateX(-Math.PI / 2).rotateY(Math.PI / 2)), top);
+  t.position.y = h + 0.002; t.receiveShadow = true; g.add(t);
+}
 export function makeFBox(type) {
   const def = FURNITURE[type];
   const g = new THREE.Group();
-  B(g, 0.95, 0.5, 0.75, 0xb98b55, 0, 0.25, 0);
-  B(g, 0.1, 0.005, 0.76, 0xe7d3a8, 0, 0.502, 0, { shadow: false });
+  carton(g, 0.95, 0.5, 0.75);
   const lbl = makeLabel(def.icon + ' ' + def.name, 0.12, { bg: '#ffffff', color: '#1e293b', size: 34 }, 0.85);
   lbl.position.set(0, 0.3, 0.38); g.add(lbl);
   const l2 = lbl.clone(); l2.rotation.y = Math.PI; l2.position.z = -0.38; g.add(l2);
@@ -625,8 +696,7 @@ export function makeFBox(type) {
 const boxLabelMats = new Map();
 export function makeBox(pid, color) {
   const g = new THREE.Group();
-  B(g, 0.5, 0.36, 0.42, 0xc8a26b, 0, 0.18, 0);
-  B(g, 0.08, 0.005, 0.43, 0xe7d3a8, 0, 0.362, 0, { shadow: false });
+  carton(g, 0.5, 0.36, 0.42);
   const p = PRODUCT_MAP[pid];
   const lm = p ? (boxLabelMats.get(pid) || boxLabelMats.set(pid, new THREE.MeshStandardMaterial({ map: productTexture(p), roughness: 0.6 })).get(pid)) : mat(color);
   for (const [z, ry] of [[0.212, 0], [-0.212, Math.PI]]) { const l = new THREE.Mesh(cachedGeo('boxlabel', () => new THREE.PlaneGeometry(0.26, 0.26)), lm); l.position.set(0, 0.19, z); l.rotation.y = ry; g.add(l); }

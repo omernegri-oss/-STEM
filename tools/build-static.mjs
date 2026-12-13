@@ -14,7 +14,7 @@ copyDir(path.join(ROOT, 'shared'), path.join(OUT, 'shared'));
 for (const f of ['room.js', 'game.js', 'customers.js', 'staff.js', 'steer.js']) copy(path.join(ROOT, 'server', f), path.join(OUT, 'server', f));
 // bundle three.js and the add-ons the game uses, so the site is fully self-contained
 copy(path.join(ROOT, 'node_modules/three/build/three.module.min.js'), path.join(OUT, 'vendor/three.module.js'));
-for (const d of ['utils', 'environments', 'postprocessing', 'shaders', 'math']) copyDir(path.join(ROOT, 'node_modules/three/examples/jsm', d), path.join(OUT, 'addons', d));
+for (const d of ['utils', 'environments', 'postprocessing', 'shaders', 'math', 'geometries']) copyDir(path.join(ROOT, 'node_modules/three/examples/jsm', d), path.join(OUT, 'addons', d));
 // the WebRTC helper used for online play
 copy(path.join(ROOT, 'node_modules/peerjs/dist/peerjs.min.js'), path.join(OUT, 'lib/peerjs.min.js'));
 let html = fs.readFileSync(path.join(OUT, 'index.html'), 'utf8');

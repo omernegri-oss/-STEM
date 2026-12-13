@@ -1414,11 +1414,17 @@ function shared(role) {
   return SHARED[role];
 }
 // AgX tone mapping (scene.js) pulls strong reds toward salmon pink. Raw meat and cheese get their colour back with a
-// saturation lift of the lit colour, just before tone mapping (works the same with or without the post-processing pass)
+// saturation lift of the lit colour, just before tone mapping (works the same with or without the post-processing pass).
+// The amount is a uniform, not part of the shader's code: every amount shares one shader program (each different
+// code is a program of its own, prepared while the game runs: a stall the first time it is seen).
 function punch(m, k) {
-  m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
-    { float l = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor.rgb = mix(vec3(l), gl_FragColor.rgb, ${k.toFixed(2)}); }`); };
-  m.customProgramCacheKey = () => 'punch' + k.toFixed(2); return m;
+  const amount = { value: k };
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uPunch = amount;
+    sh.fragmentShader = 'uniform float uPunch;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+    { float l = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor.rgb = mix(vec3(l), gl_FragColor.rgb, uPunch); }`);
+  };
+  m.customProgramCacheKey = () => 'punch'; m.userData.punch = amount; return m;
 }
 function brandAccent(p) { const b = BRAND_FOR[p.id] || BRANDS[seedOf(p.id) % BRANDS.length]; return new THREE.Color(BRAND_STYLE[b].accent); }
 function roleMat(r, p) {

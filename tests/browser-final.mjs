@@ -88,7 +88,9 @@ rooms.delete(code); // what the server does with an empty store after a while
 assert.ok(persistence.exists(code)); ok('the store was saved to disk');
 const back = await newPage('Alice again');
 await back.fill('#m-name', 'Alice'); await back.fill('#m-code', code); await back.click('#m-join');
-await waitFor(back, () => window.__G && window.__G.meta && window.__G.meta.name, 60000);
+await waitFor(back, () => !document.getElementById('lobby').classList.contains('hidden'), 60000);
+await back.click('#l-start'); // a saved store opens in the lobby; the host starts it
+await waitFor(back, () => window.__G && window.__G.meta && window.__G.meta.name && window.__G.world, 60000);
 const after = await back.evaluate(() => ({ day: window.__G.meta.day, cash: Math.round(window.__G.meta.cash), name: window.__G.meta.name, fixtures: window.__G.world.furniture.length, level: window.__G.meta.level, phase: window.__G.meta.phase }));
 console.log('before', JSON.stringify(before), 'after', JSON.stringify(after));
 for (const k of ['day', 'cash', 'name', 'fixtures', 'level']) assert.equal(after[k], before[k], k);

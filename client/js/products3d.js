@@ -1441,7 +1441,8 @@ function roleMat(r, p) {
     case 'cap': return Ph({ color: col.clone().lerp(new THREE.Color(0xffffff), 0.3), roughness: 0.35, clearcoat: 0.4 });
     case 'lid': return S({ color: brandAccent(p), metalness: 0.6, roughness: 0.32 });
     case 'crust': { const mp = breadMaps(p.shape), o = { map: mp.map, normalMap: mp.normalMap, roughnessMap: mp.roughnessMap, roughness: 1 };
-      return p.shape === 'crescent' ? Ph({ ...o, clearcoat: 0.45, clearcoatRoughness: 0.5, normalScale: new V2(1.2, 1.2) }) : S({ ...o, normalScale: new V2(1.1, 1.1) }); }
+      // the same colour lift as meat: tone mapping turns golden-brown crust salmon pink (no extra shader: cheese and meat use these)
+      return punch(p.shape === 'crescent' ? Ph({ ...o, clearcoat: 0.45, clearcoatRoughness: 0.5, normalScale: new V2(1.2, 1.2) }) : S({ ...o, normalScale: new V2(1.1, 1.1) }), 1.35); }
     case 'apple': return Ph({ map: appleTex(p.color), roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.3 });
     case 'peel': return Ph({ color: p.color, bumpMap: dimples(), bumpScale: 2.5, roughness: 0.55, clearcoat: 0.25 });
     case 'potato': return S({ map: potatoTex(), bumpMap: pebbles(), bumpScale: 1.5, roughness: 0.9 });

@@ -61,6 +61,7 @@ const world = new World(S.scene);
 const actors = new Actors(S.scene);
 const traffic = new Traffic(S.scene); // cars on the road and birds over the street
 const fx = new FX(S.scene);
+fx.cars = () => traffic.cars; // the delivery truck keeps its distance behind cars
 // paint the product pictures and prepare the drawing programs in the background while the menu is open
 setTimeout(() => prewarm(S.renderer, S.camera, S.scene, actors), 700);
 const input = new Input(canvas);
@@ -323,7 +324,7 @@ if (onlineJoin) setTimeout(async () => {
 for (const [id, ic] of [['h-sfx', 'speaker'], ['h-music', 'music'], ['h-settings', 'settings'], ['h-help', 'help'], ['h-exit', 'exit']]) setIcon($(id), ic, 16);
 setIcon(document.querySelector('[data-speed="0"]'), 'pause', 14);
 for (const [p, ic] of [['build', 'layout'], ['inventory', 'box'], ['finance', 'chart'], ['stats', 'award']]) setIcon(document.querySelector(`#dock [data-panel="${p}"] i`), ic, 22);
-window.__dbg = { net, me, rig, ui, world, S, fx, actors, inspector, inspectProduct, warmState };
+window.__dbg = { net, me, rig, ui, world, S, fx, actors, inspector, inspectProduct, warmState, traffic };
 const build = new BuildMode({ scene: S.scene, camera: S.camera, world, net, G, ui, rig });
 window.__dbg.build = build;
 if (/[?&]bench\b/.test(location.search)) import('./bench.js'); // benchmark mode: measures a busy store on this computer
@@ -467,7 +468,7 @@ net.on('fx', (m) => {
     case 'float': break; // money shows in the top bar (no floating numbers in the world)
     case 'levelup': ui.system(`Store level ${m.level}. New products and fixtures are available on the computer.`); play('levelup'); break;
     case 'report': ui.showReport(m.report); break;
-    case 'delivery': ui.system(`Delivery from ${m.name} is at the loading zone.`); fx.truck(m.x, m.z, m.supplier); setTimeout(() => play('honk', m.x, m.z), 2200); break;
+    case 'delivery': ui.system(`Delivery from ${m.name} is at the loading zone.`); fx.truck(m.x, m.z, m.supplier); setTimeout(() => play('honk', m.x, m.z), 4200); break;
     case 'stocked': {
       const e = world.furn.get(m.id); if (!e) break;
       const src = m.by > 0 ? actors.players.get(m.by) : actors.staff.get(-m.by);
@@ -688,9 +689,8 @@ function frame(now) {
   actors.setBrand(G.world ? G.world.brand : 'berry');
   S.setBlackout(!!G.meta && (G.meta.events || []).some(e => e.type === 'blackout' && !e.done) && (G.snap ? G.snap.phase : G.meta.phase) !== 'report');
   const lighting = S.updateLighting(G.snap ? G.snap.time : 11 * 60, G.snap ? G.snap.phase : 'open', ls.id, ls.color);
-  void lighting;
   actors.update(dt, inGame ? me : null, S.camera);
-  if (G.world) traffic.update(dt, G.world.w, G.world.d, inGame ? [me, ...actors.positions()] : actors.positions());
+  if (G.world) traffic.update(dt, G.world.w, G.world.d, inGame ? [me, ...actors.positions()] : actors.positions(), { night: lighting.night, obstacles: fx.obstacles() });
   const chars = actors.positions(); if (inGame) chars.push(me);
   world.update(dt, chars, S.camera, inGame ? me : null);
   fx.update(dt);

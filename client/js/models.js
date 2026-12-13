@@ -683,19 +683,6 @@ export function makeHandTruck() {
   return g;
 }
 
-export function makeTruck(color = 0xf97316, label = '') {
-  const g = new THREE.Group();
-  B(g, 2.4, 1.7, 1.6, 0xffffff, -0.5, 1.35, 0);
-  B(g, 2.42, 0.35, 1.62, color, -0.5, 1.0, 0, { shadow: false });
-  B(g, 1.0, 1.15, 1.5, color, 1.25, 1.0, 0);
-  B(g, 0.05, 0.5, 1.3, 0x93c5fd, 1.76, 1.3, 0, { opacity: 0.7, rough: 0.05 });
-  B(g, 3.4, 0.2, 1.4, 0x334155, 0, 0.4, 0);
-  for (const x of [-1.2, 1.2]) for (const z of [-0.72, 0.72]) { const w = C(g, 0.32, 0.32, 0.22, 0x111827, x, 0.32, z, { seg: 14 }); w.rotation.x = Math.PI / 2; }
-  B(g, 0.1, 0.12, 0.25, 0xfde047, 1.76, 0.75, 0.5, { emissive: 0xfde047, ei: 0.5 }); B(g, 0.1, 0.12, 0.25, 0xfde047, 1.76, 0.75, -0.5, { emissive: 0xfde047, ei: 0.5 });
-  if (label) { const s = makeSprite(label, 0.4, { bg: null, color: '#1e293b', size: 44 }); s.position.set(-0.5, 1.6, 0.82); g.add(s); }
-  return g;
-}
-
 export function makeTree(r) {
   const g = new THREE.Group();
   C(g, 0.12, 0.16, 1.2, 0x4b3a2c, 0, 0.6, 0, { rough: 0.95 });

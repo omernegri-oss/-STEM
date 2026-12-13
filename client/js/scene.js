@@ -110,13 +110,23 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     // sidewalk with tile texture
     const sw = new THREE.Mesh(new THREE.PlaneGeometry(W + 60, 4.4), pbr('concrete', W + 60, 4.4));
     sw.rotation.x = -Math.PI / 2; sw.position.set(W / 2, 0.005, D + 2.7); sw.receiveShadow = true; env.add(sw);
-    B(env, W + 60, 0.14, 0.25, 0, W / 2, 0.05, D + 4.95, { shadow: false, material: pbr('concrete', W + 60, 0.4, { color: 0xbdbbb6 }) });
+    // kerb, dropped at the loading zone so the delivery truck can back onto the pavement
+    const kerbM = pbr('concrete', W + 60, 0.4, { color: 0xbdbbb6 }), kx0 = -1.6, kx1 = 5.6, kl = -30, kr = W + 30;
+    B(env, kx0 - kl, 0.14, 0.25, 0, (kl + kx0) / 2, 0.05, D + 4.95, { shadow: false, material: kerbM });
+    B(env, kr - kx1, 0.14, 0.25, 0, (kx1 + kr) / 2, 0.05, D + 4.95, { shadow: false, material: kerbM });
+    { const ramp = B(env, kx1 - kx0, 0.04, 0.5, 0, (kx0 + kx1) / 2, 0.0, D + 4.95, { shadow: false, material: kerbM }); ramp.rotation.x = 0.05; }
     // store apron / patio in front
     const ap = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.4, 0.6), pbr('concrete', W, 0.6, { color: 0xcfcdc8 })); ap.rotation.x = -Math.PI / 2; ap.position.set(W / 2, 0.008, D + 0.8); env.add(ap);
     // road
     const road = new THREE.Mesh(new THREE.PlaneGeometry(W + 140, 7), pbr('asphalt', W + 140, 7));
     road.rotation.x = -Math.PI / 2; road.position.set(W / 2, -0.005, D + 8.6); road.receiveShadow = true; env.add(road);
-    for (let x = -60; x < W + 70; x += 6) B(env, 3, 0.01, 0.12, 0xe8e6df, x, 0.005, D + 8.6, { shadow: false, rough: 0.7 });
+    // a zebra crossing beside the store, then centre-line dashes that stop short of it
+    const zx = W + 2.6;
+    for (let z = D + 5.95; z < D + 11.4; z += 1.0) B(env, 2.6, 0.01, 0.5, 0xeceae3, zx, 0.006, z, { shadow: false, rough: 0.6 });
+    for (let x = -60; x < W + 70; x += 6) if (Math.abs(x - zx) > 3.4) B(env, 3, 0.01, 0.12, 0xe8e6df, x, 0.005, D + 8.6, { shadow: false, rough: 0.7 });
+    // drains along both kerbs and manhole covers in the road
+    for (let x = -26; x < W + 30; x += 13) { B(env, 0.55, 0.012, 0.28, 0x26282b, x, 0.006, D + 5.6, { shadow: false, metal: 0.6, rough: 0.6 }); B(env, 0.55, 0.012, 0.28, 0x26282b, x + 6, 0.006, D + 11.6, { shadow: false, metal: 0.6, rough: 0.6 }); }
+    for (const [mx, mz] of [[-14, D + 7.6], [W / 2 + 3, D + 9.8], [W + 14, D + 7.2]]) C(env, 0.36, 0.36, 0.012, 0x34363a, mx, 0.006, mz, { shadow: false, metal: 0.7, rough: 0.45, seg: 20 });
     for (const z of [D + 5.4, D + 11.8]) B(env, W + 140, 0.01, 0.1, 0xe8e6df, W / 2, 0.004, z, { shadow: false, rough: 0.7 });
     // sidewalk across the street + buildings
     const swM = pbr('concrete', W + 140, 3);

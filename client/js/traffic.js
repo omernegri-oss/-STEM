@@ -1,7 +1,8 @@
 // Life around the store: cars driving both ways on the road (they slow down and stop for anyone standing in
-// their lane) and a few birds circling over the street. Only for looks, so each computer runs its own.
+// their lane and queue behind a parked delivery truck; wheels turn, noses dip and brake lights come on when they
+// brake, lamps glow at night) and a few birds circling over the street. Only for looks, so each computer runs its own.
 import * as THREE from 'three';
-import { makeCar } from './street.js';
+import { makeCar, driveVehicle, carBrakes, setStreetNight } from './street.js';
 
 const COLORS = [0xc7cacd, 0x1c1f22, 0xf2f2f0, 0x3d4b5c, 0x7a1e1e, 0x5d6166, 0x2f4f3a, 0x8a7458];
 const KINDS = ['sedan', 'hatch', 'suv'];
@@ -26,7 +27,7 @@ export class Traffic {
     // two lanes: towards +x on the store side, towards -x on the far side
     for (const [lane, dir, n] of [[D + 6.85, 1, 3], [D + 10.35, -1, 3]]) {
       for (let i = 0; i < n; i++) {
-        const obj = makeCar(COLORS[Math.floor(r() * COLORS.length)], KINDS[Math.floor(r() * KINDS.length)]);
+        const obj = makeCar(COLORS[Math.floor(r() * COLORS.length)], KINDS[Math.floor(r() * KINDS.length)], { live: true });
         obj.rotation.y = dir > 0 ? Math.PI : 0; // the car's front is its -x end
         this.root.add(obj);
         const cruise = 7 + r() * 4;
@@ -39,21 +40,31 @@ export class Traffic {
     }
   }
 
-  // people: [{x, z}] of everyone who could be standing on the road
-  update(dt, W, D, people) {
+  // people: [{x, z}] of everyone who could be standing on the road; opts.night 0..1;
+  // opts.obstacles: [{x, z, half}] other vehicles (the delivery truck), half = half its length
+  update(dt, W, D, people, { night = 0, obstacles = [] } = {}) {
     const key = W + 'x' + D;
     if (key !== this.key) { this.key = key; this.build(W, D); }
+    setStreetNight(night);
     for (const c of this.cars) {
-      // the nearest person (or car) ahead in this lane: slow down, stop about two metres before them
+      // the nearest person, car or truck ahead in this lane: slow down, stop about two metres before them
       let gap = Infinity;
       for (const p of people) if (Math.abs(p.z - c.lane) < 1.4) { const d = (p.x - c.x) * c.dir; if (d > 0 && d < gap) gap = d; }
       for (const o of this.cars) if (o !== c && o.lane === c.lane) { const d = (o.x - c.x) * c.dir; if (d > 0 && d - 5 < gap) gap = d - 5; }
+      for (const o of obstacles) if (Math.abs(o.z - c.lane) < 2.4) { const d = (o.x - c.x) * c.dir - o.half - 0.6; if (d > -3 && d < gap) gap = Math.max(0, d); }
       const want = gap < 3.2 ? 0 : gap < 14 ? c.cruise * (gap - 3.2) / 10.8 : c.cruise;
+      const v0 = c.v;
       c.v += Math.max(-9 * dt, Math.min(3 * dt, want - c.v));
       c.x += c.dir * c.v * dt;
-      if (c.dir > 0 && c.x > this.x1) c.x = this.x0;
-      if (c.dir < 0 && c.x < this.x0) c.x = this.x1;
+      let wrapped = false;
+      if (c.dir > 0 && c.x > this.x1) { c.x = this.x0; wrapped = true; }
+      if (c.dir < 0 && c.x < this.x0) { c.x = this.x1; wrapped = true; }
       c.obj.position.set(c.x, 0, c.lane);
+      const accel = dt > 0 && !wrapped ? (c.v - v0) / dt : 0;
+      c.acc = (c.acc || 0) + (accel - (c.acc || 0)) * Math.min(1, dt * 8);
+      driveVehicle(c.obj, { ds: c.v * dt, accel: c.acc, dt });
+      // brake lights: while slowing down and while standing in a queue
+      carBrakes(c.obj, c.acc < -0.6 || (c.v < 0.4 && want < 0.5));
     }
     for (const b of this.birds) {
       b.a += b.w * dt;

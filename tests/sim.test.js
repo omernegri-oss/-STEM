@@ -356,6 +356,8 @@ assert.ok(reachedUp, 'customer climbed the stairs'); assert.equal(climber.basket
   const w = gw.walkers[0], x0 = w.x; gw.updateWalkers(1); assert.ok(Math.abs(w.x - x0) > 0.9, 'they walk');
   // stand next to one, facing them, and punch
   q.x = w.x - w.dir * 0.9; q.z = w.z; q.rot = w.dir > 0 ? Math.PI / 2 : -Math.PI / 2; q.punchAt = 0;
+  // the punch lands on the nearest person in front: the other passers-by step out of reach (they start at random spots)
+  for (const o of gw.walkers) if (o !== w && Math.hypot(o.x - q.x, o.z - q.z) < 3) o.x = q.x + 8 * (o.x >= q.x ? 1 : -1);
   assert.ok(gw.punch(q, {}));
   assert.ok(w.stunT > 0, 'the passer-by is knocked down'); assert.ok(fxs.some(f => f.k === 'fall' && f.who === 'w' && f.id === w.id), 'and falls for everyone to see');
   const xs = w.x; gw.updateWalkers(1); assert.equal(w.x, xs, 'lies still on the pavement');

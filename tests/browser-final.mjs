@@ -80,6 +80,10 @@ for (const p of pages) await waitFor(p, (d) => window.__G.meta.phase === 'prep' 
 ok(`day ${day0} -> day ${day0 + 1} on every screen`);
 
 // ---- save, everyone leaves, the store opens again by its code with everything as it was
+// something to remember: a new shelf full of stock and a different balance
+if (game.gridOf(0).canPlace(game.s.furniture, 'shelf', 3, 4, 0).ok) { const f = game.newFixture('shelf', 3, 4, 0, 0); (f.slots || []).forEach((sl, i) => { sl.pid = i % 2 ? 'sugar' : 'flour'; sl.qty = 3 + i; }); game.s.furniture.push(f); game.rebuildGrid(); }
+game.s.cash = 4321; game.dirtyWorld(); game.dirtyMeta();
+const stocked = game.s.furniture.reduce((n, f) => n + (f.slots || []).reduce((a, sl) => a + (sl.qty || 0), 0), 0);
 const before = { day: game.s.day, cash: Math.round(game.s.cash), name: game.s.name, fixtures: game.s.furniture.length, level: game.s.level };
 room.save();
 for (const p of pages) await p.context().close();
@@ -94,6 +98,10 @@ await waitFor(back, () => window.__G && window.__G.meta && window.__G.meta.name 
 const after = await back.evaluate(() => ({ day: window.__G.meta.day, cash: Math.round(window.__G.meta.cash), name: window.__G.meta.name, fixtures: window.__G.world.furniture.length, level: window.__G.meta.level, phase: window.__G.meta.phase }));
 console.log('before', JSON.stringify(before), 'after', JSON.stringify(after));
 for (const k of ['day', 'cash', 'name', 'fixtures', 'level']) assert.equal(after[k], before[k], k);
+assert.ok(before.fixtures >= 3, 'the new shelf was placed');
+const stockedAfter = rooms.get(code).game.s.furniture.reduce((n, f) => n + (f.slots || []).reduce((a, sl) => a + (sl.qty || 0), 0), 0);
+assert.ok(stocked > 0); assert.equal(stockedAfter, stocked, 'stock on the shelves');
+ok(`the new shelf and its ${stocked} items came back too`);
 ok('opened again by code: same day, money, name, level and fixtures');
 await back.screenshot({ path: `${OUT}/96-final-reopened.png` });
 

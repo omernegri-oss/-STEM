@@ -23,7 +23,7 @@ import { BuildMode } from './build.js';
 import { UI, esc } from './ui.js';
 import { initAudio, play, audio, setVolumes, setMusicStyle } from './audio.js';
 import { svg, setIcon, ROLE_ICON } from './icons.js';
-import { warmShaders } from './warmup.js';
+import { warmShaders, prewarm, warmState } from './warmup.js';
 import { setSimpleDetail } from './detail.js';
 import { createInspector } from './inspect.js';
 
@@ -61,6 +61,8 @@ const world = new World(S.scene);
 const actors = new Actors(S.scene);
 const traffic = new Traffic(S.scene); // cars on the road and birds over the street
 const fx = new FX(S.scene);
+// paint the product pictures and prepare the drawing programs in the background while the menu is open
+setTimeout(() => prewarm(S.renderer, S.camera, S.scene, actors), 700);
 const input = new Input(canvas);
 if (window.ST_TOUCH) initTouch({ canvas, input });
 const me = new LocalPlayer();
@@ -321,7 +323,7 @@ if (onlineJoin) setTimeout(async () => {
 for (const [id, ic] of [['h-sfx', 'speaker'], ['h-music', 'music'], ['h-settings', 'settings'], ['h-help', 'help'], ['h-exit', 'exit']]) setIcon($(id), ic, 16);
 setIcon(document.querySelector('[data-speed="0"]'), 'pause', 14);
 for (const [p, ic] of [['build', 'layout'], ['inventory', 'box'], ['finance', 'chart'], ['stats', 'award']]) setIcon(document.querySelector(`#dock [data-panel="${p}"] i`), ic, 22);
-window.__dbg = { net, me, rig, ui, world, S, fx, actors, inspector, inspectProduct };
+window.__dbg = { net, me, rig, ui, world, S, fx, actors, inspector, inspectProduct, warmState };
 const build = new BuildMode({ scene: S.scene, camera: S.camera, world, net, G, ui, rig });
 window.__dbg.build = build;
 if (/[?&]bench\b/.test(location.search)) import('./bench.js'); // benchmark mode: measures a busy store on this computer

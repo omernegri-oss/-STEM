@@ -145,19 +145,27 @@ export class Actors {
   // A sample of everyone who can appear in a store, used only to prepare the drawing programs while the store
   // loads (warmup.js): every kind of shopper with baskets, every staff role, a player in a patterned, printed
   // shirt with sunglasses and a hat, and the light copies of all of them. Dispose with disposeOwned afterwards.
-  samples() {
-    const g = new THREE.Group();
-    const take = (o) => { this.root.remove(o); addLowDetail(o); g.add(o); };
-    for (let i = 0; i < 28; i++) take(this.makeCustomer(1009 + i * 7919).obj);
-    for (const role of Object.keys(ROLE_UNIFORM)) take(this.makeStaff(role, 4243 + role.length * 31).obj);
+  // one maker per sample (samples() builds them all at once, samplesAsync() one at a time between pauses)
+  sampleMakers() {
+    const person = (make) => ({ make, person: true }), thing = (make) => ({ make, person: false });
+    const list = [];
+    for (let i = 0; i < 28; i++) list.push(person(() => this.makeCustomer(1009 + i * 7919).obj));
+    for (const role of Object.keys(ROLE_UNIFORM)) list.push(person(() => this.makeStaff(role, 4243 + role.length * 31).obj));
     const pr = { text: 'Hi', icon: 'star', ink: 1, doodle: '', pens: [1, 2, 7] };
     for (const [pattern, hat, glasses] of [['stripes', 'cap', 'shades'], ['camo', 'beanie', 'round'], ['none', 'none', 'none']]) {
-      const o = makeCharacter(lookFromSkin({ hair: 'curly', pattern, hat, glasses, apron: pattern === 'none', print: pr }, 0xef4444)); this.root.add(o); take(o);
+      list.push(person(() => { const o = makeCharacter(lookFromSkin({ hair: 'curly', pattern, hat, glasses, apron: pattern === 'none', print: pr }, 0xef4444)); this.root.add(o); return o; }));
     }
-    for (const code of ['f:shelf', 'raw:ribeye', 'pack:ribeye']) { try { g.add(carryModel(code)); } catch {} }
-    try { g.add(makeCart(), makeBox('milk'), makeHandTruck(), makePigeon()); } catch {}
-    return g;
+    for (const code of ['f:shelf', 'raw:ribeye', 'pack:ribeye']) list.push(thing(() => carryModel(code)));
+    for (const f of [makeCart, () => makeBox('milk'), makeHandTruck, makePigeon]) list.push(thing(f));
+    return list;
   }
+  _sample(g, { make, person }) {
+    let o; try { o = make(); } catch { return; }
+    if (person) { this.root.remove(o); addLowDetail(o); }
+    g.add(o);
+  }
+  samples() { const g = new THREE.Group(); for (const m of this.sampleMakers()) this._sample(g, m); return g; }
+  async samplesAsync(pause) { const g = new THREE.Group(); for (const m of this.sampleMakers()) { await pause(); this._sample(g, m); } return g; }
 
   applySnapshot(s, myId, localPlayer) {
     this.myId = myId;

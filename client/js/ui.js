@@ -174,6 +174,7 @@ export class UI {
           <div class="note">Allowed ${fmtMoney(lo)} – ${fmtMoney(hi)} · usual price ${fmtMoney(p.price)}${this.G.world.saleActive ? '<br>Sale running: shoppers pay 15% less' : ''}</div>
           <button class="btn small" data-usual>Use usual price</button>
           <button class="btn small pc-promo" data-promo></button>
+          <button class="btn small" data-inspect title="Turn the package to read the front and the back (I)">Inspect the package</button>
         </div>
       </div>
       <div class="row"><button class="btn" data-close>Cancel</button><button class="btn primary" data-set>Set price</button></div>
@@ -238,6 +239,7 @@ export class UI {
       if (b.dataset.k) press(b.dataset.k);
       else if (b.dataset.step) step(+b.dataset.step);
       else if (b.hasAttribute('data-usual')) { typed = p.price.toFixed(2); fresh = true; show(); }
+      else if (b.hasAttribute('data-inspect')) { done(false); this.onInspect?.(pid, 'From the shelf'); }
       else if (b.hasAttribute('data-promo')) {
         // a promotion: yellow sign on the shelf, 20% off, and many more shoppers pick the product
         const promos = this.G.world.promos || (this.G.world.promos = []), on = promos.includes(pid);

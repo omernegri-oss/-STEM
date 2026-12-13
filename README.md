@@ -46,6 +46,8 @@ Requires Node.js 18+. No build step: the client is plain ES modules plus Three.j
   - buy furniture and plants;
   - set prices (each product has a minimum and maximum price). Prices can also be changed at the shelf: look at a
     price label and press `E` to open the price calculator (cost, selling price, profit per item, margin);
+  - inspect a product up close: look at its price label (or carry it) and press `I`, or use **Inspect the package**
+    in the price calculator. Drag to turn it, **Front** / **Back** to read the nutrition table and ingredients;
   - hire staff (from store level 3; each hire costs a one-time fee of one day's wage), buy upgrades and expansions;
   - pay your **bills**;
   - read **messages**.

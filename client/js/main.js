@@ -25,6 +25,7 @@ import { initAudio, play, audio, setVolumes, setMusicStyle } from './audio.js';
 import { svg, setIcon, ROLE_ICON } from './icons.js';
 import { warmShaders } from './warmup.js';
 import { setSimpleDetail } from './detail.js';
+import { createInspector } from './inspect.js';
 
 const $ = (id) => document.getElementById(id);
 const G = { me: null, code: '', world: null, meta: null, snap: null, players: [], started: false, host: false };
@@ -115,6 +116,18 @@ S.buildEnvironment(12, 9);
 world.set({ name: 'Supermarket', w: 12, d: 9, doorX: 5, floor: 'checker', wall: 'cream', furniture: demoFurniture(), boxes: [], dirt: [], prices: {} });
 
 const ui = new UI({ G, net, onPanel: (p) => togglePanel(p) });
+// inspect a product up close (I, or the button in the price calculator): turn it to read the front and the back
+const inspector = createInspector(S.renderer, S.scene.environment);
+const inspectProduct = (pid, from) => { const p = PRODUCT_MAP[pid]; if (p) { inspector.open(p, { from }); play('click'); } };
+ui.onInspect = inspectProduct;
+// the product to inspect: the shelf label you aim at, or what you carry (a box of it, a cut of meat)
+function inspectTarget() {
+  if (aimedTag) return [aimedTag.pid, 'On the shelf'];
+  const top = (G.carry || []).at(-1) || '';
+  if (!top || top.startsWith('f:')) return null;
+  const pid = top.includes(':') ? top.split(':')[1] : top;
+  return PRODUCT_MAP[pid] ? [pid, top.includes(':') ? 'In your hands' : 'From the box you carry'] : null;
+}
 // if the graphics card runs out of memory the browser drops the 3D context: save, then reload in low graphics
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
@@ -308,7 +321,7 @@ if (onlineJoin) setTimeout(async () => {
 for (const [id, ic] of [['h-sfx', 'speaker'], ['h-music', 'music'], ['h-settings', 'settings'], ['h-help', 'help'], ['h-exit', 'exit']]) setIcon($(id), ic, 16);
 setIcon(document.querySelector('[data-speed="0"]'), 'pause', 14);
 for (const [p, ic] of [['build', 'layout'], ['inventory', 'box'], ['finance', 'chart'], ['stats', 'award']]) setIcon(document.querySelector(`#dock [data-panel="${p}"] i`), ic, 22);
-window.__dbg = { net, me, rig, ui, world, S, fx, actors };
+window.__dbg = { net, me, rig, ui, world, S, fx, actors, inspector, inspectProduct };
 const build = new BuildMode({ scene: S.scene, camera: S.camera, world, net, G, ui, rig });
 window.__dbg.build = build;
 if (/[?&]bench\b/.test(location.search)) import('./bench.js'); // benchmark mode: measures a busy store on this computer
@@ -521,6 +534,7 @@ addEventListener('keydown', (e) => {
   if (build.active && ['u', 'x', 'm', 'r', 'p'].includes(k)) return; // build-mode shortcuts
   if (k === 'f' && !build.active && G.meta?.phase !== 'naming') { net.act('punch'); actors.swing(G.me); punchT = 0.3; play('whoosh'); return; }
   if (k === 'v' && !build.active) { setCamMode(!rig.fps); return; }
+  if (k === 'i' && !build.active) { const t = inspectTarget(); if (t) inspectProduct(...t); else ui.error('Look at a price label on a shelf (or carry a product) and press I to inspect it.'); return; }
   if (k === 't' && !build.active && G.started && G.meta?.phase !== 'naming') { moveAimedFixture(); return; }
   if (k === 'r' && !build.active && G.started && G.meta?.phase !== 'naming') { const f = aimedFixture(); if (f) net.act('move', { id: f.id, x: f.x, z: f.z, rot: (f.rot + 1) % 4 }); else ui.error('Stand in front of a shelf or fridge and press R to turn it.'); return; }
   if (PANEL_KEYS[k] && G.meta?.phase !== 'naming') { togglePanel(PANEL_KEYS[k]); e.preventDefault(); return; }
@@ -568,7 +582,7 @@ function frame(now) {
   if (!document.hidden && rawDt < 1 && (inGame || settings.fps)) watchPerf(rawDt);
   if (inGame) {
     if (!build.active) {
-      const blockMove = G.meta?.phase === 'naming';
+      const blockMove = G.meta?.phase === 'naming' || inspector.isOpen;
       // walk by real elapsed time, so a slow computer doesn't make you crawl; collisions in small steps
       if (!blockMove) { let left = Math.min(rawDt, 0.25); while (left > 1e-4) { const step = Math.min(left, 0.04); me.update(step, input, rig.yaw, world, (G.carry || []).length); left -= step; } }
       me.y = heightAt(G.world.w, G.world.floors || 1, me.floor, me.x, me.z) + (me.jy || 0);
@@ -596,7 +610,7 @@ function frame(now) {
       aimedTag = aimTag(fpsView ? { x: 0, y: 0 } : { x: input.mouse.nx, y: input.mouse.ny }, fpsView);
       if (aimedTag) {
         const p = PRODUCT_MAP[aimedTag.pid], price = shelfPrice(G.world, p.id);
-        currentInter = { label: `${p.name}  $${price.toFixed(2)}  ·  ${fpsView ? 'E or click' : 'E or click the label'}: price calculator`, action: { a: '_price', pid: p.id } };
+        currentInter = { label: `${p.name}  $${price.toFixed(2)}  ·  ${fpsView ? 'E or click' : 'E or click the label'}: price calculator  ·  I: inspect`, action: { a: '_price', pid: p.id } };
       }
     }
     actors.hideLocal = fpsView; world.setCeilingVisible(fpsView);
@@ -623,7 +637,7 @@ function frame(now) {
     const ce = $('carry');
     world.setCartsInUse(((G.snap?.C || []).filter(c => c[8] & 1).length) + ((G.snap?.P || []).filter(p => p[11]).length));
     const nameOf = (c) => c.startsWith('f:') ? FURNITURE[c.slice(2)].name + ' (box)' : c.includes(':') ? `${c.startsWith('raw') ? 'Raw' : 'Wrapped'} ${PRODUCT_MAP[c.split(':')[1]]?.name}` : PRODUCT_MAP[c]?.name;
-    if (carry.length && !build.active) { const t = `${G.cart ? 'In the cart' : 'Carrying'}: ${carry.map((c, i) => nameOf(c) + (G.topRaw && i === carry.length - 1 ? ' dough' : '')).join(', ')}  ·  Q ${G.cart ? 'take one out' : 'drop'}`; if (ce.textContent !== t) ce.textContent = t; ce.classList.remove('hidden'); } else ce.classList.add('hidden');
+    if (carry.length && !build.active) { const t = `${G.cart ? 'In the cart' : 'Carrying'}: ${carry.map((c, i) => nameOf(c) + (G.topRaw && i === carry.length - 1 ? ' dough' : '')).join(', ')}  ·  Q ${G.cart ? 'take one out' : 'drop'}${!G.cart && inspectTarget() && !aimedTag ? '  ·  I inspect' : ''}`; if (ce.textContent !== t) ce.textContent = t; ce.classList.remove('hidden'); } else ce.classList.add('hidden');
     me.cutting = !!(currentInter && currentInter.cutting && input.down('e'));
     const doAct = (a) => {
       if (a.a === '_pay') { if (document.pointerLockElement) document.exitPointerLock(); ui.payment(a); return; }
@@ -678,7 +692,7 @@ function frame(now) {
   const chars = actors.positions(); if (inGame) chars.push(me);
   world.update(dt, chars, S.camera, inGame ? me : null);
   fx.update(dt);
-  S.render();
+  if (!inspector.render(dt)) S.render(); // while inspecting, only the product is drawn
   input.endFrame();
   requestAnimationFrame(frame);
 }

@@ -162,7 +162,7 @@
             <div class="section-title">The store computer</div>
             <p class="note" style="font-size:13px">Walk to the computer and press E. There you order stock, unlock new products, buy furniture and plants (delivered in boxes), set prices, hire staff, pay your bills and read messages from customers.</p>
             <div class="section-title">Prices & the register</div>
-            <p class="note" style="font-size:13px">Every shelf has price labels. Look at one and press E (or click it) to open the price calculator: what you pay, what you charge and your profit. At the register, click each product on the belt to scan it, then take the payment: give the right change from the cash drawer, or type the total on the card terminal.</p>
+            <p class="note" style="font-size:13px">Every shelf has price labels. Look at one and press E (or click it) to open the price calculator: what you pay, what you charge and your profit. Press I to inspect the product up close and turn it to read the back. At the register, click each product on the belt to scan it, then take the payment: give the right change from the cash drawer, or type the total on the card terminal.</p>
             <div class="section-title">Bakery, carts & security</div>
             <p class="note" style="font-size:13px">Bakery: order dough, put the box in the oven, take the fresh bread out and stock the bread rack. Carts: take a shopping cart outside the entrance to move 4 boxes at once. Shoplifters: stop anyone marked SHOPLIFTER before the door with the baton, or hire a security guard. Promotions: start one from a shelf label's price calculator.</p>
             <div class="section-title">Fridges & counters</div>
@@ -202,6 +202,15 @@
       <div class="fb-foot"><span id="fb-msg" class="note"></span><span id="fb-count" class="note">0 / 600</span></div>
       <div class="fb-actions"><button class="btn" id="fb-cancel">Cancel</button><button class="btn primary" id="fb-send" disabled>Send</button></div>
     </div></div>
+    <!-- inspect a product up close: the store's canvas shows the product, this is the frame around it (inspect.js) -->
+    <div id="inspect" class="hidden">
+      <div id="insp-view" aria-label="Drag to turn the product"></div>
+      <div class="insp-top"><div><b id="insp-name"></b><span id="insp-sub" class="note"></span></div><button class="btn" id="insp-close" title="Close (Esc or I)">✕ Close</button></div>
+      <div class="insp-bottom">
+        <div class="seg"><button id="insp-front" title="Front (F)">Front</button><button id="insp-back" title="Back: nutrition and ingredients (B)">Back</button></div>
+        <span class="note insp-hint">Drag to turn · scroll to zoom · ← → a quarter turn</span>
+      </div>
+    </div>
     <!-- your look: the character editor (looks.js) -->
     <div id="look" class="overlay hidden"><div class="ov-card look-card">
       <h2>Your look</h2>

@@ -575,3 +575,18 @@ body.touch #chat { top: 56px; }
   .lk-doodle { grid-template-columns: 1fr; }
   #lk-pad { width: min(240px, 100%); height: auto; aspect-ratio: 1; grid-row: auto; }
 }
+
+/* inspect a product: the store's canvas shows the product, this is the frame around it */
+#inspect { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+#insp-view { position: absolute; inset: 0; pointer-events: auto; cursor: grab; touch-action: none; }
+#insp-view:active { cursor: grabbing; }
+.insp-top, .insp-bottom { position: absolute; left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 32px)); pointer-events: auto;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--glass); border: 1px solid var(--line);
+  border-radius: 12px; padding: 10px 14px; box-shadow: var(--shadow); }
+.insp-top { top: 16px; }
+.insp-top b { font-size: 17px; margin-right: 10px; }
+.insp-bottom { bottom: 20px; }
+.insp-bottom .seg { flex: 0 0 200px; }
+.insp-bottom .seg button.on { background: var(--brand); color: #fff; }
+@media (max-width: 560px) { .insp-hint { display: none; } .insp-bottom { justify-content: center; } .insp-top #insp-sub { display: none; } }
+body.inspecting #hud { visibility: hidden; }

@@ -40,6 +40,18 @@ await waitFor(() => !document.getElementById('help').classList.contains('hidden'
 await page.click('#help-close'); await sleep(300);
 const info = await E(() => ({ fps: window.__dbg.rig.fps, composer: !!window.__dbg.S.composer }));
 console.log('defaults: first person', info.fps, '| post-processing', info.composer);
+// keep a list of the geometries on the graphics card: three.js listens for 'dispose' on a geometry when it uploads it
+// and stops when the geometry is disposed. A geometry on the list that is no longer in the scene is a leak.
+await E(() => {
+  const track = window.__geoTrack = new Set(), seen = [];
+  window.__dbg.S.scene.traverse(o => { if (o.geometry) seen.push(o.geometry); });
+  let proto = Object.getPrototypeOf(seen[0]);
+  while (proto && !Object.prototype.hasOwnProperty.call(proto, 'addEventListener')) proto = Object.getPrototypeOf(proto);
+  const add = proto.addEventListener, remove = proto.removeEventListener;
+  proto.addEventListener = function (type, fn) { if (type === 'dispose' && this.isBufferGeometry) track.add(this); return add.call(this, type, fn); };
+  proto.removeEventListener = function (type, fn) { if (type === 'dispose' && this.isBufferGeometry) track.delete(this); return remove.call(this, type, fn); };
+  for (const g of seen) if (g._listeners?.dispose?.length) track.add(g); // already uploaded
+});
 // build a big busy store directly in the in-browser game
 await E(() => {
   const g = window.__dbg.net.room.game, F = g.s.furniture;
@@ -73,7 +85,7 @@ for (const role of ['cashier', 'cashier', 'stocker', 'cleaner', 'butcher', 'deli
   // keep the store running across days like an active player would
   setInterval(() => { if (g.s.phase !== 'open') { window.__soakRestock(); g.s.cash = Math.max(g.s.cash, 100000); for (const b of g.s.bills || []) if (!b.paid) g.act(p, { a: 'payBill', id: b.id }); if (g.s.phase === 'report') g.act(p, { a: 'continue' }); else g.act(p, { a: 'open' }); g.act(p, { a: 'speed', v: 3 }); } }, 1000);
 });
-const mem = () => E(() => { const r = window.__dbg.S.renderer.info, inScene = new Set(); window.__dbg.S.scene.traverse(o => { if (o.geometry) inScene.add(o.geometry); }); return { geo: r.memory.geometries, orphan: r.memory.geometries - inScene.size, tex: r.memory.textures, calls: r.render.calls, heap: Math.round((performance.memory?.usedJSHeapSize || 0) / 1048576), day: window.__G.meta.day, minute: Math.round(window.__dbg.net.room.game.s.minute), speed: window.__dbg.net.room.game.s.speed, fps: window.__fpsNow || 0, phase: window.__G.snap?.phase, cust: window.__G.snap?.C?.length || 0 }; });
+const mem = () => E(() => { const r = window.__dbg.S.renderer.info, inScene = new Set(); window.__dbg.S.scene.traverse(o => { if (o.geometry) inScene.add(o.geometry); }); return { geo: r.memory.geometries, orphan: [...window.__geoTrack].filter(g => !inScene.has(g)).length, trk: window.__geoTrack.size, tex: r.memory.textures, calls: r.render.calls, heap: Math.round((performance.memory?.usedJSHeapSize || 0) / 1048576), day: window.__G.meta.day, minute: Math.round(window.__dbg.net.room.game.s.minute), speed: window.__dbg.net.room.game.s.speed, fps: window.__fpsNow || 0, phase: window.__G.snap?.phase, cust: window.__G.snap?.C?.length || 0 }; });
 await E(() => { let n = 0, t = performance.now(); (function f() { n++; const now = performance.now(); if (now - t > 2000) { window.__fpsNow = Math.round(n * 1000 / (now - t)); n = 0; t = now; } requestAnimationFrame(f); })(); });
 if (process.env.PROFILE) {
   await sleep(8000);
@@ -105,7 +117,7 @@ const maxCust = Math.max(...samples.map(s => s.cust || 0)), full = samples.findI
 const first = samples[full >= 0 ? full : Math.min(3, samples.length - 1)], last = samples.at(-1);
 console.log(`leak baseline: sample ${samples.indexOf(first)} (${first.cust} customers, peak ${maxCust})`);
 console.log('samples (geometries / textures / draw calls / heap MB / day / customers):');
-for (const s of samples.filter((_, i) => i % 6 === 0).concat([last])) console.log(`  min ${s.minute} x${s.speed} fps ${s.fps}  geo ${s.geo} (outside the scene ${s.orphan})  tex ${s.tex}  calls ${s.calls}  heap ${s.heap}MB  day ${s.day} ${s.phase}  customers ${s.cust}`);
+for (const s of samples.filter((_, i) => i % 6 === 0).concat([last])) console.log(`  min ${s.minute} x${s.speed} fps ${s.fps}  geo ${s.geo} (tracked ${s.trk}, left the scene ${s.orphan})  tex ${s.tex}  calls ${s.calls}  heap ${s.heap}MB  day ${s.day} ${s.phase}  customers ${s.cust}`);
 await page.screenshot({ path: `${OUT}/90-soak.png` }).catch(() => {});
 // slow high graphics should have switched itself to low (headless Chromium renders in software)
 if (!process.env.LOW) console.log('auto low graphics after slow frames:', await E(() => localStorage.getItem('st_gfx') === 'low'));
@@ -121,9 +133,9 @@ const days = last.day - samples[0].day;
 console.log(`soak: ${days} game days, ${samples.length} samples`);
 if (last.tex > first.tex * 1.6 + 40) errors.push(`texture leak: ${first.tex} -> ${last.tex}`);
 // geometries are uploaded as people and products first come into view (and their light copies when they first walk
-// far away), so the total grows while the store fills. A leak is geometry left on the graphics card after its
-// object has left the scene: that count must not grow.
-if (last.orphan > first.orphan + 150) errors.push(`geometry leak: ${first.orphan} -> ${last.orphan} geometries outside the scene (total ${first.geo} -> ${last.geo})`);
+// far away), so the total grows while the store fills. A leak is geometry left on the graphics card (uploaded, never
+// disposed) after its object has left the scene: that count must not grow.
+if (last.orphan > first.orphan + 150) errors.push(`geometry leak: ${first.orphan} -> ${last.orphan} geometries on the graphics card but no longer in the scene (total ${first.geo} -> ${last.geo})`);
 if (last.geo > first.geo * 2.5 + 200) errors.push(`geometry growth: ${first.geo} -> ${last.geo}`);
 if (last.heap > first.heap * 2.5 + 80) errors.push(`JS heap growth: ${first.heap}MB -> ${last.heap}MB`);
 console.log('errors:', errors.length ? errors.join('\n') : 'none');

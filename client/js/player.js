@@ -1,6 +1,6 @@
 // Local player movement (client-predicted), third-person camera, input, and context-sensitive interaction.
 import * as THREE from 'three';
-import { FURNITURE, PRODUCT_MAP, CATEGORIES, stairInfo, slotCap, fitsFixture, cartBay, CART_BOXES } from '/shared/data.js';
+import { FURNITURE, PRODUCT_MAP, stairInfo, slotCap, fitsFixture, fixturesFor, cartBay, CART_BOXES } from '/shared/data.js';
 import { resolveCollision, dims, center, heightAt, deptSpots } from '/shared/grid.js';
 
 // The key by its place on the keyboard, so WASD and every shortcut work with any layout (Hebrew, Russian,
@@ -266,8 +266,7 @@ export function findInteraction(G, world, me, carry, station, fps = false) {
           if (!free) return { label: `${def.name} is full${DOORS.has(f.type) ? '  ·  [X] close door' : ''}`, action: null, warn: true, alt: DOORS.has(f.type) ? { a: 'door', id: f.id } : null };
           return { label: `Stock ${p.name}${DOORS.has(f.type) ? '  ·  [X] close door' : ''}`, action: { a: 'stock', id: f.id, n: 3 }, repeat: true, alt: DOORS.has(f.type) ? { a: 'door', id: f.id } : null };
         }
-        const need = CATEGORIES[p.cat];
-        return { label: `${p.name} needs a ${FURNITURE[need.fixtures[0]].name}`, action: null, warn: true };
+        return { label: `${p.name} needs a ${FURNITURE[fixturesFor(p)[0]].name}`, action: null, warn: true };
       }
       if (def.kind === 'rack') return { label: 'Store box on rack', action: { a: 'rackPut', id: f.id } };
       if (f.type === 'bin') return { label: 'Throw box away', action: { a: 'trash', id: f.id } };

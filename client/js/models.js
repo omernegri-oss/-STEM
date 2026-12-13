@@ -6,6 +6,7 @@ import { PRODUCT_GEOS, productMaterials, packagingTexture } from './products3d.j
 import { surfaceMaps, pbrShared } from './textures.js';
 import { tillScreen, customerDisplay, terminalFace, scannerGlass, dashboardScreen, keyboardTop, cardboardSide, cardboardTop } from './screens.js';
 import { releasePrint } from './people.js';
+import { demoPhone, demoTablet, demoLaptop, demoTV } from './electronics.js';
 
 // shared plain materials by colour
 const matCache = new Map();
@@ -586,6 +587,66 @@ export function makeFurniture(type, f = {}) {
       B(g, 0.4, 0.35, 0.3, 0xb9bdc2, -0.1, 1.17, -0.1, { metal: 0.85, rough: 0.25 });
       for (let i = 0; i < 4; i++) C(g, 0.035, 0.03, 0.09, 0xf2f2ef, 0.22 + (i % 2) * 0.09, 1.04, 0.12 + Math.floor(i / 2) * 0.1, { seg: 10 });
       const hd = makeLabel('COFFEE TO GO', 0.12, { bg: '#2b2f33', color: '#e9e4d8', size: 34, font: 'Barlow Condensed', weight: 700, radius: 0 }, 0.8); hd.position.set(0, 0.6, 0.36); g.add(hd);
+      break;
+    }
+    case 'tech_table': {
+      // demo table: white top with a lit edge, devices to try along the front, boxes on two shelves underneath
+      // and on a riser at the back, a dark backboard with the department name
+      const white = mat(0xf4f5f7, { rough: 0.35 }), dark = mat(0x23262b, { rough: 0.45, metal: 0.3 }), wood = mat(0xc89b6d, { rough: 0.55 });
+      const top = 0.86, back = -0.46, regs = slotRegions(type);
+      B(g, W - 0.04, 0.06, 0.9, 0, 0, 0.03, -0.04, { material: dark }); // plinth
+      for (const sx of [-1, 0, 1]) B(g, sx ? 0.04 : 0.03, top - 0.06, 0.82, 0, sx * (W / 2 - 0.04), 0.06 + (top - 0.06) / 2, -0.06, { material: white });
+      B(g, W - 0.08, top - 0.06, 0.02, 0, 0, 0.06 + (top - 0.06) / 2, back, { material: white });
+      for (const y of [...new Set(regs.filter(r => r.y < top).map(r => r.y))]) B(g, W - 0.1, 0.02, 0.8, 0, 0, y - 0.01, -0.06, { material: wood });
+      B(g, W, 0.045, 1.0, 0, 0, top + 0.0225, 0, { material: white }); // the table top
+      B(g, W + 0.004, 0.012, 1.004, cc, 0, top + 0.01, 0, { material: mat(cc, { emissive: cc, ei: 0.9 }), shadow: false }); // lit edge
+      const ry = regs.find(r => r.y > top).y;
+      B(g, W - 0.08, ry - top - 0.045, 0.42, 0, 0, top + 0.045 + (ry - top - 0.045) / 2, -0.26, { material: wood }); // riser
+      B(g, W, 0.62, 0.03, 0, 0, top + 0.045 + 0.31, -0.485, { material: dark }); // backboard
+      const lbl = makeLabel('ELECTRONICS', 0.1, { bg: null, color: '#f8fafc', size: 40, font: 'Barlow Condensed', weight: 700 }, 1.2);
+      lbl.position.set(0, top + 0.55, -0.468); g.add(lbl);
+      B(g, W - 0.2, 0.012, 0.012, cc, 0, top + 0.47, -0.468, { material: mat(cc, { emissive: cc, ei: 1.1 }), shadow: false });
+      const y0 = top + 0.045;
+      demoLaptop(g, -0.55, y0, 0.22); demoTablet(g, 0.05, y0, 0.3); demoPhone(g, 0.45, y0, 0.33); demoPhone(g, 0.72, y0, 0.33);
+      // little price cards in front of the devices
+      for (const x of [-0.55, 0.05, 0.58]) B(g, 0.12, 0.035, 0.004, 0xffffff, x, y0 + 0.018, 0.47, { material: mat(0xffffff, { rough: 0.4 }), shadow: false });
+      break;
+    }
+    case 'tech_case': {
+      // lit glass vitrine: dark frame, glass shelves with LED strips, two glass doors and a lock
+      const h = 1.76, frame = mat(0x1f2328, { metal: 0.6, rough: 0.35 }), glass = mat(0xdbeafe, { opacity: 0.16, rough: 0.02, metal: 0.1 });
+      const shelfGlass = mat(0xcfe8ff, { opacity: 0.35, rough: 0.05, metal: 0.1 }), led = mat(0xffffff, { emissive: 0xffffff, ei: 1.3 });
+      B(g, W, 0.14, 0.86, 0, 0, 0.07, -0.02, { material: frame });
+      B(g, W, 0.1, 0.86, 0, 0, h - 0.05, -0.02, { material: frame });
+      B(g, W - 0.04, h - 0.24, 0.03, 0, 0, h / 2, -0.43, { material: mat(0x2c3036, { rough: 0.6 }) }); // back panel
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(g, 0.04, h, 0.04, 0, sx * (W / 2 - 0.02), h / 2, sz > 0 ? 0.39 : -0.43, { material: frame });
+      for (const sx of [-1, 1]) B(g, 0.01, h - 0.24, 0.8, 0, sx * (W / 2 - 0.02), h / 2, -0.02, { material: glass, shadow: false });
+      for (const y of [...new Set(slotRegions(type).map(r => r.y))]) {
+        if (y > 0.2) B(g, W - 0.08, 0.012, 0.78, 0, 0, y - 0.006, -0.03, { material: shelfGlass, shadow: false });
+        B(g, W - 0.1, 0.01, 0.015, 0xffffff, 0, y + 0.33, 0.33, { material: led, shadow: false });
+      }
+      B(g, 0.03, h - 0.24, 0.03, 0, 0, h / 2, 0.39, { material: frame }); // the middle stile where the doors meet
+      for (const sx of [-1, 1]) B(g, W / 2 - 0.05, h - 0.26, 0.012, 0, sx * (W / 4), h / 2, 0.4, { material: glass, shadow: false });
+      C(g, 0.016, 0.016, 0.02, 0, 0, 0.92, 0.42, { material: mat(0xd4af37, { metal: 0.9, rough: 0.25 }), seg: 14 }).rotation.x = Math.PI / 2; // the lock
+      B(g, 0.006, 0.012, 0.004, 0x333333, 0, 0.92, 0.431, { shadow: false });
+      B(g, W, 0.012, 0.012, cc, 0, h - 0.1, 0.41, { material: mat(cc, { emissive: cc, ei: 1 }), shadow: false });
+      const lbl = makeLabel('ELECTRONICS', 0.06, { bg: null, color: '#f8fafc', size: 34, font: 'Barlow Condensed', weight: 700 }, 0.8);
+      lbl.position.set(0, h - 0.045, 0.415); g.add(lbl);
+      break;
+    }
+    case 'tv_wall': {
+      // two demo TVs on a slatted wall, a soundbar under each, boxed sets on two decks below
+      const h = 2.3, slat = mat(0x2a2522, { rough: 0.7 }), dark = mat(0x1d2024, { metal: 0.4, rough: 0.45 }), deck = mat(0xe5e7eb, { metal: 0.4, rough: 0.35 });
+      B(g, W, h, 0.04, 0, 0, h / 2, -0.47, { material: dark });
+      for (let i = 0; i < 13; i++) B(g, 0.11, h - 0.04, 0.02, 0, -W / 2 + 0.08 + i * 0.152, h / 2, -0.44, { material: slat });
+      for (const sx of [-1, 1]) B(g, 0.04, 1.34, 0.86, 0, sx * (W / 2 - 0.02), 0.67, -0.02, { material: dark });
+      B(g, W - 0.08, 0.1, 0.86, 0, 0, 0.05, -0.02, { material: dark });
+      B(g, W - 0.08, 0.025, 0.86, 0, 0, 0.7, -0.02, { material: deck });
+      B(g, W - 0.08, 0.025, 0.86, 0, 0, 1.33, -0.02, { material: deck });
+      B(g, W - 0.08, 0.012, 0.012, cc, 0, 0.69, 0.41, { material: mat(cc, { emissive: cc, ei: 1 }), shadow: false });
+      for (const sx of [-1, 1]) { demoTV(g, sx * 0.48, 1.78, -0.41, 0.9, sx > 0); B(g, 0.6, 0.05, 0.07, 0, sx * 0.48, 1.44, -0.395, { material: mat(0x111214, { rough: 0.5 }) }); }
+      const lbl = makeLabel('TV & VIDEO', 0.1, { bg: null, color: '#f8fafc', size: 40, font: 'Barlow Condensed', weight: 700 }, 1);
+      lbl.position.set(0, h - 0.1, -0.425); g.add(lbl);
       break;
     }
     default: B(g, W, 1, D, 0x94a3b8, 0, 0.5, 0);

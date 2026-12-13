@@ -26,9 +26,13 @@ export const CATEGORIES = {
   bakery: { name: 'Bakery', icon: '🥖', color: '#d97706', fixtures: ['bakery'] },
   // cleaning & toiletries share the gondola shelves with groceries
   household: { name: 'Household', icon: '🧴', color: '#06b6d4', fixtures: ['shelf', 'shelf_large', 'endcap'] },
+  // big-ticket gadgets: a demo table, a locked glass case and a TV wall. Shoplifters go for them.
+  electronics: { name: 'Electronics', icon: '📱', color: '#6366f1', fixtures: ['tech_table', 'tech_case', 'tv_wall'] },
 };
 // can this product go on that fixture?
-export function fitsFixture(pid, type) { const p = PRODUCT_MAP[pid]; return !!p && (CATEGORIES[p.cat]?.fixtures || []).includes(type); }
+export function fitsFixture(pid, type) { const p = PRODUCT_MAP[pid]; return !!p && fixturesFor(p).includes(type); }
+// the fixtures a product can go on (its department's, or its own list: a TV only fits the TV wall)
+export function fixturesFor(p) { return p.fits || CATEGORIES[p.cat]?.fixtures || []; }
 // the departments a fixture can hold
 export function fixtureCats(type) { return Object.keys(CATEGORIES).filter(c => CATEGORIES[c].fixtures.includes(type)); }
 
@@ -130,6 +134,17 @@ PRODUCTS.push(
   { id: 'baguette',  name: 'Baguette',         cat: 'bakery', cost: 0.50, price: 1.79, box: 10, shape: 'stick',    color: 0xc68a3c, life: 1, level: 3, icon: '🥖' },
   { id: 'croissant', name: 'Butter Croissant', cat: 'bakery', cost: 0.45, price: 1.49, box: 12, shape: 'crescent', color: 0xd9963a, life: 1, level: 4, icon: '🥐' },
 );
+// electronics: boxed, big-ticket and they keep for years. One per shopper at most (see customers.js).
+PRODUCTS.push(
+  { id: 'smartwatch', name: 'Smart Watch S2',      cat: 'electronics', cost: 120, price: 199, box: 4, shape: 'watchbox',   color: 0x1f2937, life: 3650, level: 5, icon: '⌚' },
+  { id: 'headphones', name: 'Wireless Headphones', cat: 'electronics', cost: 150, price: 249, box: 4, shape: 'headbox',    color: 0xe5e7eb, life: 3650, level: 5, icon: '🎧' },
+  { id: 'phone',      name: 'Smartphone Pro',      cat: 'electronics', cost: 430, price: 649, box: 4, shape: 'phonebox',   color: 0x334155, life: 3650, level: 6, icon: '📱' },
+  { id: 'tablet',     name: 'Tablet 11-inch',      cat: 'electronics', cost: 300, price: 449, box: 4, shape: 'tabletbox',  color: 0xcbd5e1, life: 3650, level: 6, icon: '📲' },
+  { id: 'console',    name: 'Game Console',        cat: 'electronics', cost: 340, price: 499, box: 2, shape: 'consolebox', color: 0xf8fafc, life: 3650, level: 7, icon: '🎮' },
+  { id: 'camera',     name: 'Mirrorless Camera',   cat: 'electronics', cost: 520, price: 749, box: 2, shape: 'camerabox',  color: 0x27272a, life: 3650, level: 7, icon: '📷' },
+  { id: 'laptop',     name: 'Laptop 14-inch',      cat: 'electronics', cost: 600, price: 899, box: 2, shape: 'laptopbox',  color: 0x94a3b8, life: 3650, level: 8, icon: '💻' },
+  { id: 'tv',         name: 'Smart TV 43-inch',    cat: 'electronics', cost: 380, price: 599, box: 2, shape: 'tvbox',      color: 0x0f172a, life: 3650, level: 8, icon: '📺', fits: ['tv_wall'] },
+);
 export const BAKE_SECONDS = 20;  // real seconds at 1x speed to bake one box
 export const DOUGH_DAYS = 5;     // how long an unbaked box keeps
 export const PRODUCT_MAP = Object.fromEntries(PRODUCTS.map(p => [p.id, p]));
@@ -145,6 +160,7 @@ export const SUPPLIERS = [
   { id: 'miller',  name: "Miller's Bakehouse", icon: '🥖', cats: ['bakery'], fee: 15, time: 30, minOrder: 1, markup: 1.0, discounts: [[4, 5], [8, 10]], level: 3, desc: 'Ready-to-bake dough. Bake it in your own oven.' },
   { id: 'cleanco', name: 'CleanCo Supply',     icon: '🧴', cats: ['household'], fee: 20, time: 45, minOrder: 2, markup: 1.0, discounts: [[6, 5], [12, 10]], level: 2, desc: 'Cleaning products and toiletries.' },
   { id: 'bella',   name: 'Bella Deli Imports', icon: '🇮🇹', cats: ['deli'],   fee: 30, time: 45, minOrder: 1, markup: 1.0,  discounts: [[5, 5], [10, 10]], level: 5, desc: 'Cheeses, cold cuts & antipasti.' },
+  { id: 'techhub', name: 'TechHub Distribution', icon: '🔌', cats: ['electronics'], fee: 40, time: 60, minOrder: 1, markup: 1.0, discounts: [[4, 4], [8, 8]], level: 5, desc: 'Phones, laptops, TVs and gadgets. Insured delivery.' },
   { id: 'express', name: 'QuickMart Express',  icon: '⚡', cats: ['grocery', 'household', 'bakery', 'fridge', 'frozen', 'produce', 'meat', 'deli'], fee: 60, time: 12, minOrder: 1, markup: 1.2, discounts: [], level: 6, desc: 'Anything, fast. Premium prices.' },
   { id: 'mega',    name: 'MegaBulk Distributors', icon: '🏭', cats: ['grocery', 'household', 'frozen'], fee: 45, time: 90, minOrder: 10, markup: 0.9, discounts: [[20, 10], [40, 18]], level: 8, desc: 'Huge orders, huge savings, slow trucks.' },
 ];
@@ -167,6 +183,11 @@ export const FURNITURE = {
   // Departments are 3x3: back row = big walk-in fridge + prep station, middle row = staff aisle (walkable), front row = display counter.
   butcher:        { name: 'Butcher Department', cat: 'meat',    kind: 'counter', w: 3, d: 3, tiles: [[0,0],[1,0],[2,0],[0,2],[1,2],[2,2]], staffRow: 1, slots: 4, cap: 16, cost: 1800,power: 10, maint: 3, appeal: 2, level: 4, icon: '🔪', desc: 'Display counter, big meat fridge and a cutting station behind it.', temp: 2, maxTemp: 7, presses: 5 },
   deli:           { name: 'Deli Department',    cat: 'deli',    kind: 'counter', w: 3, d: 3, tiles: [[0,0],[1,0],[2,0],[0,2],[1,2],[2,2]], staffRow: 1, slots: 4, cap: 16, cost: 1600,power: 8, maint: 3, appeal: 2, level: 5, icon: '🧀', desc: 'Display counter, cheese fridge and a cheese slicer behind it.', temp: 4, maxTemp: 8, presses: 4 },
+  // electronics: an open demo table (shoppers try things, shoplifters help themselves), a locked glass case
+  // (staff unlock it for customers; shoplifters can't take anything from it) and a TV wall with two working sets
+  tech_table:     { name: 'Tech Display Table', cat: 'electronics', kind: 'storage', w: 2, d: 1, slots: 6, cap: 12, cost: 900, power: 2, maint: 1, appeal: 3, level: 5, icon: '💻', desc: 'Open demo table with gadgets to try. Easy pickings for shoplifters.' },
+  tech_case:      { name: 'Locked Glass Case',  cat: 'electronics', kind: 'storage', w: 2, d: 1, slots: 8, cap: 12, cost: 1600, power: 2, maint: 1, appeal: 2, level: 5, icon: '🔒', desc: 'Lit glass cabinet with a lock: shoplifters cannot take anything from it.', locked: true },
+  tv_wall:        { name: 'TV Wall',            cat: 'electronics', kind: 'storage', w: 2, d: 1, slots: 4, cap: 4, cost: 1400, power: 6, maint: 2, appeal: 5, level: 8, icon: '📺', desc: 'Two demo TVs on the wall, boxed sets below. The only place for TVs.' },
   computer:       { name: 'Store Computer',     kind: 'computer', w: 2, d: 1, cost: 600, power: 1, maint: 0, appeal: 0, level: 1, icon: '🖥️', desc: 'Order stock, buy fixtures & licenses, hire staff, pay bills, read messages.' },
   checkout:       { name: 'Checkout Counter',   kind: 'checkout', w: 2, d: 1, cost: 500,  power: 2, maint: 2, appeal: 0, level: 1, icon: '🛒', desc: 'Belt + register. A player or cashier must operate it.' },
   selfcheckout:   { name: 'Self-Checkout Kiosk',kind: 'selfcheckout', w: 1, d: 1, cost: 1400, power: 3, maint: 4, appeal: 1, level: 6, icon: '🖥️', desc: 'Customers scan their own items (slowly).' },
@@ -395,6 +416,10 @@ export const SHAPE_DIMS = {
   pack: { w: 0.3, h: 0.27, d: 0.2, stack: 1 }, jug: { w: 0.15, h: 0.28, d: 0.11, stack: 1 }, squeeze: { w: 0.075, h: 0.21, d: 0.045, stack: 1 },
   pouch: { w: 0.24, h: 0.32, d: 0.1, stack: 1 },
   // bakery (sold unwrapped): a loaf, a round roll, a croissant, a baguette
+  // electronics boxes (upright, the picture of the device on the front)
+  watchbox: { w: 0.1, h: 0.1, d: 0.1, stack: 2 }, headbox: { w: 0.2, h: 0.24, d: 0.09, stack: 1 }, phonebox: { w: 0.09, h: 0.17, d: 0.05, stack: 1 },
+  tabletbox: { w: 0.2, h: 0.28, d: 0.04, stack: 1 }, consolebox: { w: 0.34, h: 0.26, d: 0.12, stack: 1 }, camerabox: { w: 0.16, h: 0.14, d: 0.13, stack: 2 },
+  laptopbox: { w: 0.38, h: 0.27, d: 0.07, stack: 1 }, tvbox: { w: 0.86, h: 0.55, d: 0.13, stack: 1 },
   loaf: { w: 0.21, h: 0.1, d: 0.11, stack: 2 }, bun: { w: 0.095, h: 0.055, d: 0.095, stack: 2 }, crescent: { w: 0.14, h: 0.05, d: 0.085, stack: 2 }, stick: { w: 0.4, h: 0.055, d: 0.065, stack: 3 },
 };
 // Product sections of each fixture in local coordinates (centred, customer side = +z):
@@ -410,6 +435,10 @@ export function slotRegions(type) {
     case 'fridge_large': return tiers([0.2, 0.54, 0.88, 1.22, 1.56], [[-1.45, -0.52], [-0.45, 0.45], [0.52, 1.45]], 0.32, 0.52, 0.3);
     case 'freezer': return [[-0.92, -0.03, 0.4], [0.03, 0.92, 0.4], [-0.92, -0.03, -0.02], [0.03, 0.92, -0.02]].map(([x0, x1, zf]) => ({ x0, x1, y: 0.32, zf, depth: 0.37, h: 0.4 }));
     case 'produce': return [[-0.95, -0.05, 0.42, 0.4], [0.05, 0.95, 0.42, 0.4], [-0.95, -0.05, 0.72, 0.02], [0.05, 0.95, 0.72, 0.02]].map(([x0, x1, y, zf]) => ({ x0, x1, y, zf, depth: 0.32, h: 0.2, pile: true }));
+    // demo table: boxes on two shelves underneath and on a riser at the back; the demo devices along the front
+    case 'tech_table': return [...tiers([0.1, 0.46], [[-0.93, -0.03], [0.03, 0.93]], 0.3, 0.4, 0.32), ...tiers([0.98], [[-0.93, -0.03], [0.03, 0.93]], -0.06, 0.38, 0.32)];
+    case 'tech_case': return tiers([0.16, 0.56, 0.94, 1.32], [[-0.92, -0.03], [0.03, 0.92]], 0.3, 0.48, 0.34);
+    case 'tv_wall': return tiers([0.1, 0.72], [[-0.95, -0.02], [0.02, 0.95]], 0.38, 0.58, 0.58);
     case 'butcher': case 'deli': return [[-1.45, -0.75], [-0.72, -0.02], [0.02, 0.72], [0.75, 1.45]].map(([x0, x1]) => ({ x0, x1, y: 0.62, zf: 1.27, depth: 0.5, h: 0.1 }));
   }
   return [];

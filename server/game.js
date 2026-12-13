@@ -3,7 +3,7 @@ import {
   PRODUCTS, PRODUCT_MAP, SUPPLIERS, SUPPLIER_MAP, FURNITURE, FIXTURE_UPGRADES, EXPANSIONS,
   TEAM_UPGRADES, TEAM_UPGRADE_MAP, ROLES, SHIFTS, MAX_LEVEL, levelForXp, ACHIEVEMENTS,
   FIRST_NAMES, LAST_NAMES, EVENT_TYPES, STARTING_CASH, REAL_SECONDS_PER_MINUTE, OPEN_HOUR, CLOSE_HOUR,
-  LAST_ENTRY_HOUR, fmtMoney, CATEGORIES, fitsFixture, fixtureCats, cartBay, CART_BOXES, PROMO_OFF, PROMO_MAX, BAKE_SECONDS, DOUGH_DAYS, MAX_CUSTOMERS, STARTER_PRODUCTS, FURNITURE_SUPPLIER,
+  LAST_ENTRY_HOUR, fmtMoney, CATEGORIES, fitsFixture, fixturesFor, fixtureCats, cartBay, CART_BOXES, PROMO_OFF, PROMO_MAX, BAKE_SECONDS, DOUGH_DAYS, MAX_CUSTOMERS, STARTER_PRODUCTS, FURNITURE_SUPPLIER,
   licenseCost, priceLimits, stairInfo, slotCap, HIRE_FEE_DAYS, BRANDS, LIGHTS, CHEAT_HASH, LEVEL_XP, HIRE_FROM_DAY, BILL_EVERY_DAYS, rackCap,
 } from '../shared/data.js';
 import { sha256 } from '../shared/sha256.js';
@@ -872,7 +872,7 @@ export class Game {
     if (box.raw) return { error: `${p.name} dough must be baked in the oven first.` };
     if (!fitsFixture(p.id, f.type)) {
       const need = CATEGORIES[p.cat];
-      return { error: `${p.name} belongs in the ${need.name} section (${FURNITURE[need.fixtures[0]].name}).` };
+      return { error: `${p.name} belongs in the ${need.name} section (${FURNITURE[fixturesFor(p)[0]].name}).` };
     }
     const cap = slotCap(f.type, box.pid);
     let slot = f.slots.find(sl => sl.pid === box.pid && sl.qty > 0 && sl.qty < cap && !sl.expired);
@@ -1040,7 +1040,7 @@ export class Game {
   // ------------------------------------------------------------------ challenge & achievements
   makeChallenge() {
     const lvl = this.s.level;
-    const cats = Object.keys(CATEGORIES).filter(c => this.s.furniture.some(f => fixtureCats(f.type).includes(c)));
+    const cats = Object.keys(CATEGORIES).filter(c => c !== 'electronics' && this.s.furniture.some(f => fixtureCats(f.type).includes(c))); // (a few gadgets a day: no 'sell N' goal)
     const opts = [
       { type: 'serve', target: Math.round((8 + lvl * 7) / 5) * 5 },
       { type: 'revenue', target: Math.round((60 + lvl * 160) / 10) * 10 },

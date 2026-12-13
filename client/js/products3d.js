@@ -13,6 +13,8 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SHAPE_DIMS } from '/shared/data.js';
 import { detailed } from './detail.js';
+import { isTech, techFront, techBack, techSide, techThumb } from './electronics.js';
+const TECH_SHAPES = ['watchbox', 'headbox', 'phonebox', 'tabletbox', 'consolebox', 'camerabox', 'laptopbox', 'tvbox'];
 
 const V3 = THREE.Vector3, V2 = THREE.Vector2;
 const D = SHAPE_DIMS;
@@ -754,6 +756,8 @@ function build(IG = ID_GEO, IM = ID_MATS, SM = SHAPE_MATS) {
     m.add(organic(softBox(w * 0.7, h * 0.55, 0.022, 0.008), () => {}), 'film', tf(0, h * 0.4, 0.0));
     put('blister', m);
   }
+  // electronics: printed retail boxes, upright, a picture of the device on the front (see electronics.js)
+  for (const k of TECH_SHAPES) if (D[k]) put(k, model().add(softBox(D[k].w, D[k].h, D[k].d, Math.min(0.006, D[k].d * 0.08)), ['side', 'side', 'side', 'side', 'label', 'back']));
   if (D.appliance) put('appliance', model().add(softBox(D.appliance.w, D.appliance.h, D.appliance.d, 0.008), ['side', 'side', 'top', 'top', 'label', 'label']));
   for (const k of Object.keys(D)) if (!G[k]) { G[k] = G.box; SM[k] = SM.box; } // any shape not modelled yet
   return G;
@@ -771,7 +775,7 @@ export function detailRatio(p) { const t = (g) => g.attributes.position.count / 
 const rolesOf = (p) => ID_MATS[p.id] || SHAPE_MATS[p.shape] || SHAPE_MATS.box;
 // The fewest products that between them use every kind of product material (warmup.js prepares their drawing
 // programs). A material's program depends on its role and, for three roles, on the product's shape.
-const roleVariant = (r, p) => r === 'side' ? r + ['box', 'flatbox', 'bag', 'pouch', 'appliance'].includes(p.shape)
+const roleVariant = (r, p) => r === 'side' ? r + (isTech(p) || ['box', 'flatbox', 'bag', 'pouch', 'appliance'].includes(p.shape))
   : r === 'crust' ? r + (p.shape === 'crescent') : r === 'rind' ? r + (p.id === 'bluecheese') : r;
 export function sampleProducts(list) {
   const seen = new Set(), out = [];
@@ -1005,6 +1009,7 @@ function paperTopTexture(p) {
 }
 const texCache = new Map();
 export function packagingTexture(p) {
+  if (isTech(p)) return techFront(p);
   if (texCache.has(p.id)) return texCache.get(p.id);
   // a bag's art has the shape of its front (taller faces give the picture more room)
   const B = BAGS[p.id], face = bagFace(p), W = 256, H = B ? Math.round(W * face.h / face.w) : 256, E = H - 256;
@@ -1081,6 +1086,7 @@ export function packagingTexture(p) {
 // the side of a carton or bag: brand colour stripe, product name and small print
 const sideCache = new Map();
 function sideTexture(p) {
+  if (isTech(p)) return techSide(p);
   if (sideCache.has(p.id)) return sideCache.get(p.id);
   const brand = BRAND_FOR[p.id] || BRANDS[seedOf(p.id) % BRANDS.length], S = BRAND_STYLE[brand];
   const W = 128, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -1159,6 +1165,7 @@ function recycleMark(g, x, y, s, col) {
 }
 const backCache = new Map();
 function backTexture(p) {
+  if (isTech(p)) return techBack(p);
   if (backCache.has(p.id)) return backCache.get(p.id);
   const face = bagFace(p), B = BAGS[p.id];
   const W = 256, H = Math.round(W * face.h / face.w), K = 1.75, c = document.createElement('canvas'); c.width = Math.round(W * K); c.height = Math.round(H * K);
@@ -1247,7 +1254,7 @@ function rollsTexture() {
   rollsTex = new THREE.CanvasTexture(c); rollsTex.colorSpace = THREE.SRGBColorSpace; return rollsTex;
 }
 // small product picture for the interface (data URL of the packaging art)
-export function productThumb(p) { const t = packagingTexture(p); return t.image.toDataURL ? t.image.toDataURL('image/png') : ''; }
+export function productThumb(p) { if (isTech(p)) return techThumb(p); const t = packagingTexture(p); return t.image.toDataURL ? t.image.toDataURL('image/png') : ''; }
 
 // ---------------------------------------------------------------- painted surfaces (fresh food and bread)
 function hash2(x, y, s) { let h = (x * 374761393 + y * 668265263 + s * 982451653) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
@@ -1636,7 +1643,7 @@ function roleMat(r, p) {
     { const glossy = ['bottle', 'jar', 'squeeze', 'jug', 'pack', 'can', 'tub', 'carton'].includes(p.shape); return Ph({ map: packagingTexture(p), roughness: glossy ? 0.3 : 0.5, clearcoat: glossy ? 0.7 : 0.25, clearcoatRoughness: 0.35 }); }
     case 'ptop': return S({ map: paperTopTexture(p), roughness: 0.92 });
     case 'seal': { const cm = crimpMaps(); return Ph({ color: sealColour(p), map: cm.map, normalMap: cm.normalMap, roughnessMap: cm.roughnessMap, roughness: 1, metalness: BAGS[p.id]?.film === 'metal' ? 0.35 : 0.05, clearcoat: BAGS[p.id]?.film === 'frost' ? 0.15 : 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide }); }
-    case 'side': return ['box', 'flatbox', 'bag', 'pouch', 'appliance'].includes(p.shape) ? S({ map: sideTexture(p), roughness: 0.55 }) : Ph({ color: p.color, roughness: 0.4, clearcoat: 0.4 });
+    case 'side': return isTech(p) || ['box', 'flatbox', 'bag', 'pouch', 'appliance'].includes(p.shape) ? S({ map: sideTexture(p), roughness: 0.55 }) : Ph({ color: p.color, roughness: 0.4, clearcoat: 0.4 });
     case 'top': return S({ color: col.clone().multiplyScalar(0.85), roughness: 0.55 });
     case 'plain': return Ph({ color: p.color, roughness: p.cat === 'meat' || p.cat === 'deli' ? 0.5 : 0.38, clearcoat: p.cat === 'produce' ? 0.6 : 0.25, clearcoatRoughness: 0.4 });
     case 'glass': return Ph({ color: p.color, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08 });

@@ -48,6 +48,7 @@ function buildList(game, c) {
     let w = stocked.has(p.id) ? 6 : carried.has(p.id) ? 4 : catPresent.has(p.cat) ? 0.45 : 0.15;
     if (heat && COLD_DRINKS.has(p.id)) w *= 4;
     if (s.promos && s.promos.includes(p.id)) w *= 2.5; // promotions pull shoppers to the product
+    if (p.cat === 'electronics') w *= 0.1; // a big purchase: only now and then
     return w;
   });
   let n = rndi(2, 5);
@@ -61,17 +62,25 @@ function buildList(game, c) {
     for (let j = 0; j < avail.length; j++) {
       if (list.includes(avail[j].id)) continue;
       r -= weights[j];
-      if (r <= 0) { list.push(avail[j].id); break; }
+      if (r <= 0) { if (!(avail[j].cat === 'electronics' && list.some(id => PRODUCT_MAP[id].cat === 'electronics'))) list.push(avail[j].id); break; } // one gadget per shopper at most
     }
   }
   if (c.vip) { c.list = [c.vip, ...list.filter(x => x !== c.vip)]; }
   else c.list = list;
-  c.qty = Object.fromEntries(c.list.map(pid => { const r = Math.random(); return [pid, r < 0.1 ? 3 : r < 0.38 ? 2 : 1]; }));
+  c.qty = Object.fromEntries(c.list.map(pid => { const r = Math.random(); return [pid, PRODUCT_MAP[pid].cat === 'electronics' ? 1 : r < 0.1 ? 3 : r < 0.38 ? 2 : 1]; }));
   c.wanted = c.list.length;
   c.cart = c.list.length >= 4; // a big shop: takes a cart from the bay by the entrance, smaller shops use a basket
   // a few shoppers are shoplifters (from store level 2): they fill a basket and head for the door instead of the register
   c.thief = !c.vip && s.level >= 2 && Math.random() < (game.eventActive && game.eventActive('holiday') ? 0.09 : 0.06);
-  if (c.thief) { c.cart = false; c.list = c.list.slice(0, 3); c.wanted = c.list.length; }
+  if (c.thief) {
+    c.cart = false; c.list = c.list.slice(0, 3);
+    // shoplifters go for the gadgets they can reach: an open demo table or the TV wall (never the locked case)
+    const open = [];
+    for (const f of s.furniture) if (f.slots && FURNITURE[f.type].cat === 'electronics' && !FURNITURE[f.type].locked)
+      for (const sl of f.slots) if (sl.pid && sl.qty > 0 && !sl.expired && !open.includes(sl.pid)) open.push(sl.pid);
+    if (open.length && Math.random() < 0.75) { const pid = pick(open); c.list = [pid, ...c.list.filter(x => x !== pid && PRODUCT_MAP[x].cat !== 'electronics')].slice(0, 3); c.qty[pid] = 1; }
+    c.wanted = c.list.length;
+  }
   // butcher / deli requests
   for (const cat of COUNTER_CATS) {
     if (c.counterReq) break;
@@ -306,7 +315,7 @@ export function updateCustomers(game, dt, dMin) {
         }
         if (c.list.length) {
           const pid = c.list.shift();
-          const opts = s.furniture.filter(f => f.slots && f.slots.some(sl => sl.pid === pid && sl.qty > 0 && !sl.expired) && FURNITURE[f.type].kind === 'storage');
+          const opts = s.furniture.filter(f => f.slots && f.slots.some(sl => sl.pid === pid && sl.qty > 0 && !sl.expired) && FURNITURE[f.type].kind === 'storage' && !(c.thief && FURNITURE[f.type].locked)); // a locked case is no use to a shoplifter
           const cost = (f) => Math.hypot(f.x - c.x, f.z - c.z) + ((f.floor || 0) !== (c.floor || 0) ? 10 : 0);
           opts.sort((a, b) => cost(a) - cost(b));
           let ok = false;
@@ -314,6 +323,7 @@ export function updateCustomers(game, dt, dMin) {
             const t = nearestFront(game, c, f);
             if (t && goTo(game, c, t[0], t[1], f.floor || 0)) { c.state = 'toItem'; c.target = f.id; c.want = pid; ok = true; break; }
           }
+          if (!ok && c.thief) { c.timer = 0.5; break; } // a shoplifter just moves on
           if (!ok) {
             const p = PRODUCT_MAP[pid];
             s.demand[pid] = (s.demand[pid] || 0) + 1;

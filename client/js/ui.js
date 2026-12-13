@@ -14,6 +14,7 @@ const skillStars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
 const discountFor = (sup, boxes) => { let d = 0; for (const [n, pct] of sup.discounts) if (boxes >= n) d = pct; return d; };
 const COMPUTER_TABS = { orders: 'Order stock', licenses: 'Products', furniture: 'Furniture', prices: 'Prices', staff: 'Staff', upgrades: 'Upgrades', style: 'Style', bills: 'Bills', messages: 'Messages' };
 const BUY_GROUPS = [['Shelving & coolers', ['shelf', 'shelf_large', 'endcap', 'produce', 'bakery', 'fridge', 'fridge_large', 'freezer', 'freezer_upright']],
+  ['Electronics', ['tech_table', 'tech_case', 'tv_wall']],
   ['Service', ['checkout', 'selfcheckout', 'butcher', 'deli', 'oven', 'rack', 'bin', 'computer']],
   ['Plants & decor', ['plant', 'flowerpot', 'cactus', 'plant_tall', 'lamp', 'sign', 'bench', 'balloons', 'vending', 'flowers', 'fountain', 'neon', 'statue']]];
 

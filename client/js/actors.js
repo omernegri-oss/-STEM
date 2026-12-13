@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { PRODUCT_MAP, ROLES, PLAYER_ROLES, BRANDS } from '/shared/data.js';
 import { heightAt } from '/shared/grid.js';
-import { makeCharacter, animateCharacter, lookFromSeed } from './people.js';
+import { makeCharacter, animateCharacter, lookFromSeed, lookFromSkin, addLowDetail, setCharacterFar } from './people.js';
 import { disposeOwned, makeSprite, setSpriteText, makeBasket, makeCart, makeBox, makeFBox, makeHandTruck, makePigeon, UNIT_GEOS, mat, B, C, productMaterial, S as Sph, makeBaton } from './models.js';
 import { unitGeo } from './products3d.js';
 
@@ -24,6 +24,7 @@ function workingLook(seed) {
   for (let i = 0; i < 50; i++) { const l = lookFromSeed(seed + i * 7919); if (!NOT_WORKING_AGE.has(l.kind) && !l.elder && !l.kid) return l; }
   return lookFromSeed(seed);
 }
+const skinKey = (inf) => inf.skin ? JSON.stringify(inf.skin) : '';
 const GESTURES = { wave: 'wave', pnt: 'point', thum: 'thumbs', shrg: 'shrug', clap: 'clap', nod: 'nod' };
 
 // store uniforms: brand-green polos with a name badge; white coat for the butcher, black polo at the deli
@@ -49,6 +50,7 @@ export class Actors {
     this.players = new Map(); this.customers = new Map(); this.staff = new Map(); this.pigeons = new Map(); this.walkers = new Map();
     this.info = new Map();
     this.myId = null;
+    this.showPrints = true; // Settings: words and drawings on other players' clothes
   }
 
   setPlayersInfo(list) {
@@ -56,8 +58,25 @@ export class Actors {
     for (const [id, e] of this.players) {
       const inf = this.info.get(id);
       if (!inf) { this.root.remove(e.obj); disposeOwned(e.obj); this.players.delete(id); continue; }
-      if (e.color !== inf.color) { this.root.remove(e.obj); disposeOwned(e.obj); this.players.delete(id); }
+      if (e.color !== inf.color || e.skinKey !== skinKey(inf)) { this.root.remove(e.obj); disposeOwned(e.obj); this.players.delete(id); } // rebuilt on the next snapshot
       else this.updateTag(e, inf);
+    }
+  }
+
+  setShowPrints(on) {
+    if (on === this.showPrints) return;
+    this.showPrints = on;
+    for (const [id, e] of this.players) if (id !== this.myId) { this.root.remove(e.obj); disposeOwned(e.obj); this.players.delete(id); } // rebuilt on the next snapshot
+  }
+
+  // people further than 9 m (back within 7.5 m) are drawn with their light copy; one copy is built per frame at most
+  updateDetail(camera) {
+    const cp = camera.getWorldPosition(this.camPos ||= new THREE.Vector3());
+    let built = false;
+    for (const map of [this.players, this.customers, this.staff, this.walkers]) for (const e of map.values()) {
+      const o = e.obj, d2 = o.position.distanceToSquared(cp), far = o.userData.far ? d2 > 56 : d2 > 81;
+      if (far && !o.userData.lowDone) { if (built) continue; addLowDetail(o); built = true; }
+      setCharacterFar(o, far);
     }
   }
 
@@ -69,8 +88,9 @@ export class Actors {
   makePlayer(id) {
     const inf = this.info.get(id) || { name: '?', color: '#888', role: 'manager' };
     const col = new THREE.Color(inf.color).getHex();
-    const shirt = col; // the player's own colour, bright like the toy style
-    const look = { ...workingLook(id * 7777 + 13), shirt, pants: 0x2c3e5a, cap: null, hat: null, scale: 1, glasses: false, badge: 0xe9e6df, apron: 0x1f7a4d, jacket: null, bag: null };
+    // the player's own look from the "Your look" editor; older games (no skin sent) wear the store uniform in the player's colour
+    const look = inf.skin ? { ...lookFromSkin(inf.skin, col), ...(!this.showPrints && id !== this.myId ? { print: null } : {}) }
+      : { ...workingLook(id * 7777 + 13), shirt: col, pants: 0x2c3e5a, cap: null, hat: null, scale: 1, glasses: false, badge: 0xe9e6df, apron: 0x1f7a4d, jacket: null, bag: null };
     const obj = makeCharacter(look);
     const tag = makeSprite(inf.name, 0.17, { bg: 'rgba(17,20,24,0.72)', color: '#f4f6f2', size: 40, radius: 8, pad: 12, font: 'Barlow', weight: 600 }); tag.position.y = 1.86; obj.add(tag);
     const emote = { visible: false, userData: { text: '' } }; // gestures are animations, not icons
@@ -80,7 +100,7 @@ export class Actors {
     const carry = new THREE.Group(); obj.add(carry);
     const stars = null;
     this.root.add(obj);
-    const e = { obj, tag, emote, carry, stars, carryKey: '', x: 0, z: 0, rot: 0, tx: 0, tz: 0, trot: 0, moving: false, color: inf.color, first: true, floor: 0, kind: 'player', swingT: 0 };
+    const e = { obj, tag, emote, carry, stars, carryKey: '', x: 0, z: 0, rot: 0, tx: 0, tz: 0, trot: 0, moving: false, color: inf.color, skinKey: skinKey(inf), first: true, floor: 0, kind: 'player', swingT: 0 };
     this.updateTag(e, inf);
     return e;
   }
@@ -120,6 +140,23 @@ export class Actors {
     }
     this.root.add(obj);
     return { obj, tag, bubble, carry, stars, carryPid: '', mop, x: 0, z: 0, rot: 0, tx: 0, tz: 0, trot: 0, moving: false, first: true, floor: 0, kind: 'staff' };
+  }
+
+  // A sample of everyone who can appear in a store, used only to prepare the drawing programs while the store
+  // loads (warmup.js): every kind of shopper with baskets, every staff role, a player in a patterned, printed
+  // shirt with sunglasses and a hat, and the light copies of all of them. Dispose with disposeOwned afterwards.
+  samples() {
+    const g = new THREE.Group();
+    const take = (o) => { this.root.remove(o); addLowDetail(o); g.add(o); };
+    for (let i = 0; i < 28; i++) take(this.makeCustomer(1009 + i * 7919).obj);
+    for (const role of Object.keys(ROLE_UNIFORM)) take(this.makeStaff(role, 4243 + role.length * 31).obj);
+    const pr = { text: 'Hi', icon: 'star', ink: 1, doodle: '', pens: [1, 2, 7] };
+    for (const [pattern, hat, glasses] of [['stripes', 'cap', 'shades'], ['camo', 'beanie', 'round'], ['none', 'none', 'none']]) {
+      const o = makeCharacter(lookFromSkin({ hair: 'curly', pattern, hat, glasses, apron: pattern === 'none', print: pr }, 0xef4444)); this.root.add(o); take(o);
+    }
+    for (const code of ['f:shelf', 'raw:ribeye', 'pack:ribeye']) { try { g.add(carryModel(code)); } catch {} }
+    try { g.add(makeCart(), makeBox('milk'), makeHandTruck(), makePigeon()); } catch {}
+    return g;
   }
 
   applySnapshot(s, myId, localPlayer) {
@@ -329,7 +366,8 @@ export class Actors {
 
   delay() { return Math.min(260, Math.max(70, (this.snapGap || 100) * 1.5)); }
 
-  update(dt, local) {
+  update(dt, local, camera) {
+    if (camera) this.updateDetail(camera);
     const k = 1 - Math.exp(-dt * 12);
     const now = performance.now();
     // the frame time handed in is capped for the animations; movement uses the real time that passed

@@ -132,7 +132,7 @@ assert.ok(await E(() => !document.getElementById('feedback').classList.contains(
 const before = await E(() => [window.__dbg.me.x, window.__dbg.me.z]);
 await page.click('#fb-text'); await page.keyboard.type('www sss the shelves are hard to see at night');
 assert.ok(await E(() => document.getElementById('fb-send').disabled), 'Send waits for a kind');
-await page.click('#fb-kind [data-k="idea"]'); assert.ok(await E(() => !document.getElementById('fb-send').disabled));
+await page.click('#fb-kind [data-k="other"]'); assert.ok(await E(() => !document.getElementById('fb-send').disabled));
 const after = await E(() => [window.__dbg.me.x, window.__dbg.me.z]);
 assert.ok(Math.hypot(after[0] - before[0], after[1] - before[1]) < 0.05, 'typing in the box does not walk');
 await page.screenshot({ path: `${OUT}/75-feedback.png` });

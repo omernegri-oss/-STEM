@@ -73,7 +73,7 @@ for (const role of ['cashier', 'cashier', 'stocker', 'cleaner', 'butcher', 'deli
   // keep the store running across days like an active player would
   setInterval(() => { if (g.s.phase !== 'open') { window.__soakRestock(); g.s.cash = Math.max(g.s.cash, 100000); for (const b of g.s.bills || []) if (!b.paid) g.act(p, { a: 'payBill', id: b.id }); if (g.s.phase === 'report') g.act(p, { a: 'continue' }); else g.act(p, { a: 'open' }); g.act(p, { a: 'speed', v: 3 }); } }, 1000);
 });
-const mem = () => E(() => { const r = window.__dbg.S.renderer.info; return { geo: r.memory.geometries, tex: r.memory.textures, calls: r.render.calls, heap: Math.round((performance.memory?.usedJSHeapSize || 0) / 1048576), day: window.__G.meta.day, minute: Math.round(window.__dbg.net.room.game.s.minute), speed: window.__dbg.net.room.game.s.speed, fps: window.__fpsNow || 0, phase: window.__G.snap?.phase, cust: window.__G.snap?.C?.length || 0 }; });
+const mem = () => E(() => { const r = window.__dbg.S.renderer.info, inScene = new Set(); window.__dbg.S.scene.traverse(o => { if (o.geometry) inScene.add(o.geometry); }); return { geo: r.memory.geometries, orphan: r.memory.geometries - inScene.size, tex: r.memory.textures, calls: r.render.calls, heap: Math.round((performance.memory?.usedJSHeapSize || 0) / 1048576), day: window.__G.meta.day, minute: Math.round(window.__dbg.net.room.game.s.minute), speed: window.__dbg.net.room.game.s.speed, fps: window.__fpsNow || 0, phase: window.__G.snap?.phase, cust: window.__G.snap?.C?.length || 0 }; });
 await E(() => { let n = 0, t = performance.now(); (function f() { n++; const now = performance.now(); if (now - t > 2000) { window.__fpsNow = Math.round(n * 1000 / (now - t)); n = 0; t = now; } requestAnimationFrame(f); })(); });
 if (process.env.PROFILE) {
   await sleep(8000);
@@ -99,9 +99,13 @@ while (Date.now() - t0 < SECS * 1000 && !errors.length) {
   await sleep(1500);
   samples.push(await mem());
 }
-const first = samples[Math.min(3, samples.length - 1)], last = samples.at(-1);
+// leaks are measured from the first sample with the store full of shoppers: while it fills up, every new
+// shopper adds bodies (and their light copies) that are not a leak
+const maxCust = Math.max(...samples.map(s => s.cust || 0)), full = samples.findIndex((s, i) => i >= 3 && (s.cust || 0) >= maxCust * 0.8);
+const first = samples[full >= 0 ? full : Math.min(3, samples.length - 1)], last = samples.at(-1);
+console.log(`leak baseline: sample ${samples.indexOf(first)} (${first.cust} customers, peak ${maxCust})`);
 console.log('samples (geometries / textures / draw calls / heap MB / day / customers):');
-for (const s of samples.filter((_, i) => i % 6 === 0).concat([last])) console.log(`  min ${s.minute} x${s.speed} fps ${s.fps}  geo ${s.geo}  tex ${s.tex}  calls ${s.calls}  heap ${s.heap}MB  day ${s.day} ${s.phase}  customers ${s.cust}`);
+for (const s of samples.filter((_, i) => i % 6 === 0).concat([last])) console.log(`  min ${s.minute} x${s.speed} fps ${s.fps}  geo ${s.geo} (outside the scene ${s.orphan})  tex ${s.tex}  calls ${s.calls}  heap ${s.heap}MB  day ${s.day} ${s.phase}  customers ${s.cust}`);
 await page.screenshot({ path: `${OUT}/90-soak.png` }).catch(() => {});
 // slow high graphics should have switched itself to low (headless Chromium renders in software)
 if (!process.env.LOW) console.log('auto low graphics after slow frames:', await E(() => localStorage.getItem('st_gfx') === 'low'));
@@ -116,7 +120,11 @@ if (!after.low || !after.saved || !after.menu) errors.push('context loss recover
 const days = last.day - samples[0].day;
 console.log(`soak: ${days} game days, ${samples.length} samples`);
 if (last.tex > first.tex * 1.6 + 40) errors.push(`texture leak: ${first.tex} -> ${last.tex}`);
-if (last.geo > first.geo * 1.6 + 60) errors.push(`geometry leak: ${first.geo} -> ${last.geo}`);
+// geometries are uploaded as people and products first come into view (and their light copies when they first walk
+// far away), so the total grows while the store fills. A leak is geometry left on the graphics card after its
+// object has left the scene: that count must not grow.
+if (last.orphan > first.orphan + 150) errors.push(`geometry leak: ${first.orphan} -> ${last.orphan} geometries outside the scene (total ${first.geo} -> ${last.geo})`);
+if (last.geo > first.geo * 2.5 + 200) errors.push(`geometry growth: ${first.geo} -> ${last.geo}`);
 if (last.heap > first.heap * 2.5 + 80) errors.push(`JS heap growth: ${first.heap}MB -> ${last.heap}MB`);
 console.log('errors:', errors.length ? errors.join('\n') : 'none');
 await browser.close(); srv.close(); process.exit(errors.length ? 1 : 0);

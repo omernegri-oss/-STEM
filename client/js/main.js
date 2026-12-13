@@ -9,6 +9,7 @@ import { OnlineHost, OnlineNet, localServerSocket, onlineAvailable } from './onl
 import { createScene } from './scene.js';
 import { prewarmTextures } from './textures.js';
 import { initTelemetry, reportBug, telemetryAllowed, setTelemetry, sendFeedback } from './telemetry.js';
+import { openLook, closeLook, lookOpen } from './looks.js';
 import { checkForUpdate } from './updates.js';
 import { initTouch } from './touch.js';
 import { Traffic } from './traffic.js';
@@ -22,6 +23,7 @@ import { BuildMode } from './build.js';
 import { UI, esc } from './ui.js';
 import { initAudio, play, audio, setVolumes, setMusicStyle } from './audio.js';
 import { svg, setIcon, ROLE_ICON } from './icons.js';
+import { warmShaders } from './warmup.js';
 
 const $ = (id) => document.getElementById(id);
 const G = { me: null, code: '', world: null, meta: null, snap: null, players: [], started: false, host: false };
@@ -147,17 +149,18 @@ function watchPerf(dt) {
   }
 }
 // ----------------------------------------------------------------------------------- settings
-const settings = { sens: 1, sfxVol: 0.7, musicVol: 0.7, fps: false };
+const settings = { sens: 1, sfxVol: 0.7, musicVol: 0.7, fps: false, othersPrints: true };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('st_settings') || '{}')); } catch {}
 const saveSettings = () => { try { localStorage.setItem('st_settings', JSON.stringify(settings)); localStorage.setItem('st_gfx_auto', gfxAuto ? '1' : '0'); } catch {} };
 function applySettings() {
   rig.sens = settings.sens;
   setVolumes(settings.sfxVol, settings.musicVol);
   $('fps').hidden = !settings.fps;
+  actors.setShowPrints(settings.othersPrints !== false);
 }
 function syncSettings() {
   document.querySelectorAll('#set-gfx button').forEach(b => b.classList.toggle('sel', b.dataset.gfx === gfx));
-  $('set-auto').checked = gfxAuto; $('set-fps').checked = settings.fps; $('set-stats').checked = telemetryAllowed();
+  $('set-auto').checked = gfxAuto; $('set-fps').checked = settings.fps; $('set-stats').checked = telemetryAllowed(); $('set-prints').checked = settings.othersPrints !== false;
   $('set-sens').value = settings.sens; $('set-sens-v').textContent = settings.sens.toFixed(1) + '×';
   document.querySelectorAll('#set-mstyle button').forEach(b => b.classList.toggle('sel', b.dataset.ms === audio.style));
   $('set-sfx').value = Math.round(settings.sfxVol * 100); $('set-sfx-v').textContent = Math.round(settings.sfxVol * 100) + '%';
@@ -168,6 +171,7 @@ $('set-gfx').onclick = (e) => { const b = e.target.closest('button'); if (b) set
 $('set-mstyle').onclick = (e) => { const b = e.target.closest('button'); if (b) { initAudio(); setMusicStyle(b.dataset.ms); syncSettings(); } };
 $('set-auto').onchange = (e) => { gfxAuto = e.target.checked; saveSettings(); };
 $('set-fps').onchange = (e) => { settings.fps = e.target.checked; saveSettings(); applySettings(); };
+$('set-prints').onchange = (e) => { settings.othersPrints = e.target.checked; saveSettings(); applySettings(); };
 $('set-stats').onchange = (e) => setTelemetry(e.target.checked);
 $('set-sens').oninput = (e) => { settings.sens = +e.target.value; saveSettings(); applySettings(); syncSettings(); };
 // anonymous usage statistics and error reports (Settings can turn them off)
@@ -187,6 +191,13 @@ function toggleFeedback(on) {
 $('fb-kind').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; fbKind = b.dataset.k; document.querySelectorAll('#fb-kind button').forEach(x => x.classList.toggle('sel', x === b)); fbNote(''); fbCheck(); };
 $('fb-text').oninput = fbCheck;
 $('fb-cancel').onclick = () => toggleFeedback(false);
+// your look: the character editor; saved here and sent to everyone in the store
+function editLook() {
+  toggleSettings(false); if (document.pointerLockElement) document.exitPointerLock();
+  openLook(prefs.skin, prefs.color, (skin) => { prefs.skin = skin; savePrefs(); if (G.code) net.send({ t: 'lobby', skin }); });
+}
+$('m-look').onclick = editLook;
+$('set-look').onclick = editLook;
 $('m-feedback').onclick = () => toggleFeedback(true);
 $('set-feedback').onclick = () => toggleFeedback(true);
 $('fb-send').onclick = async () => {
@@ -298,6 +309,7 @@ for (const [p, ic] of [['build', 'layout'], ['inventory', 'box'], ['finance', 'c
 window.__dbg = { net, me, rig, ui, world, S, fx, actors };
 const build = new BuildMode({ scene: S.scene, camera: S.camera, world, net, G, ui, rig });
 window.__dbg.build = build;
+if (/[?&]bench\b/.test(location.search)) import('./bench.js'); // benchmark mode: measures a busy store on this computer
 
 function togglePanel(p) {
   if (!G.started) return;
@@ -367,7 +379,7 @@ net.on('err', (m) => {
 });
 net.on('joined', (m) => {
   pendingJoin = ''; G.me = m.id; G.code = m.code; G.started = m.started;
-  net.send({ t: 'lobby', role: prefs.role });
+  net.send({ t: 'lobby', role: prefs.role, skin: prefs.skin || null });
   if (!m.started) showScreen('lobby');
 });
 net.on('lobby', (m) => {
@@ -465,6 +477,8 @@ function enterGame() {
   showScreen('hud');
   ui.updateHud(); ui.renderSide();
   canvas.focus();
+  // prepare every drawing program now (while the store is being named) instead of mid-game
+  warmShaders(S.renderer, S.camera, S.scene, actors).then(ms => { window.__dbg.warmMs = Math.round(ms); });
   helpPending = true; maybeFirstHelp();
 }
 // first-time help opens once the store has a name (never on top of the naming screen)
@@ -489,6 +503,7 @@ function swingBaton() {
 }
 addEventListener('keydown', (e) => {
   initAudio();
+  if (lookOpen()) { if (keyName(e) === 'escape') closeLook(false); return; }
   if (!G.started || $('hud').classList.contains('hidden')) return;
   if (input.typing()) return;
   const k = keyName(e);
@@ -656,7 +671,7 @@ function frame(now) {
   S.setBlackout(!!G.meta && (G.meta.events || []).some(e => e.type === 'blackout' && !e.done) && (G.snap ? G.snap.phase : G.meta.phase) !== 'report');
   const lighting = S.updateLighting(G.snap ? G.snap.time : 11 * 60, G.snap ? G.snap.phase : 'open', ls.id, ls.color);
   void lighting;
-  actors.update(dt, inGame ? me : null);
+  actors.update(dt, inGame ? me : null, S.camera);
   if (G.world) traffic.update(dt, G.world.w, G.world.d, inGame ? [me, ...actors.positions()] : actors.positions());
   const chars = actors.positions(); if (inGame) chars.push(me);
   world.update(dt, chars, S.camera, inGame ? me : null);

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { FURNITURE, PRODUCT_MAP, FLOORS, WALLS, FLOOR_H, stairInfo, SHAPE_DIMS, slotCap, cartBay, shelfPrice, BRANDS } from '/shared/data.js';
 import { Grid, center, dims } from '/shared/grid.js';
 import { B, C, mat, makeFurniture, slotLayout, UNIT_GEOS, makeSprite, setSpriteText, textTexture, makeLabel, makePriceTag, TAG_W, makeCart, mergeStatic, productMaterial, makeBox, makeFBox, beltTexture, disposeOwned } from './models.js';
-import { unitGeo } from './products3d.js';
+import { unitGeo, unitGeoLow } from './products3d.js';
 import { pbr, surfaceMaps } from './textures.js';
 import { muralTexture, MURALS, hangingSignTexture, departmentName, storeSignTexture, decalTexture, promoTexture, buildTrackLights, basketStack, buildCeilingServices } from './decor.js';
 
@@ -18,6 +18,10 @@ const BRAND = 0x1f5135, BRAND_CSS = '#1f5135';
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpV = new THREE.Vector3(), tmpS = new THREE.Vector3(1, 1, 1), tmpC = new THREE.Color();
 const EXPIRED = new THREE.Color(0x6b5b3e);
 const UP = new THREE.Vector3(0, 1, 0);
+// products on shelves: full models within NEAR_UNITS metres of the camera, light models further away, none
+// outside the view (tested each frame the camera moves, on a sphere a little larger than one unit)
+const NEAR_UNITS = 4.5, NEAR2 = NEAR_UNITS * NEAR_UNITS;
+const frustum = new THREE.Frustum(), unitSphere = new THREE.Sphere(new THREE.Vector3(), 0.3), camPos = new THREE.Vector3(), camQ = new THREE.Quaternion(), projView = new THREE.Matrix4();
 const DOOR_TYPES = new Set(['fridge', 'freezer_upright', 'freezer', 'butcher', 'deli']);
 export class World {
   constructor(scene) {
@@ -35,7 +39,8 @@ export class World {
     this.shellKey = '';
     this.doors = []; this.fadeWalls = []; this.frontMats = [];
     this.time = 0;
-    this.units = new Map();      // `${floor}:${pid}` -> InstancedMesh
+    this.units = new Map();      // `${floor}:${pid}` -> { hi, lo: InstancedMesh, mats, cols, pts, n } (see updateUnits)
+    this.lodPos = new THREE.Vector3(1e9, 0, 0); this.lodQ = new THREE.Quaternion(); this.unitsDirty = true;
     this.boxRoots = [new THREE.Group(), new THREE.Group()];
     this.floorRoots.forEach((r, i) => r.add(this.boxRoots[i]));
     this.boxMeshes = new Map(); this.boxList = [];
@@ -65,6 +70,7 @@ export class World {
     this.viewFloor = f;
     this.floorRoots[1].visible = f >= 1;
     this.upperShell.visible = f >= 1;
+    this.unitsDirty = true;
   }
 
   // ---------------------------------------------------------------------------- building
@@ -421,24 +427,62 @@ export class World {
         }
       });
     }
-    for (const [key, im] of this.units) if (!groups.has(key)) { im.removeFromParent(); im.dispose(); this.units.delete(key); }
+    const drop = (u) => { for (const im of [u.hi, u.lo]) { im.removeFromParent(); im.dispose(); } };
+    for (const [key, u] of this.units) if (!groups.has(key)) { drop(u); this.units.delete(key); }
     for (const [key, gr] of groups) {
-      let im = this.units.get(key);
-      if (!im || im.userData.cap < gr.items.length) {
-        if (im) { im.removeFromParent(); im.dispose(); }
-        const cap = Math.max(32, 1 << Math.ceil(Math.log2(gr.items.length + 1)));
-        im = new THREE.InstancedMesh(unitGeo(gr.p), productMaterial(gr.p), cap);
-        im.userData.cap = cap; im.castShadow = false; im.receiveShadow = true; im.frustumCulled = false; // the shelves cast the shadows
-        this.floorRoots[gr.floor].add(im); this.units.set(key, im);
+      let u = this.units.get(key);
+      const n = gr.items.length;
+      if (!u || u.cap < n) {
+        if (u) drop(u);
+        const cap = Math.max(32, 1 << Math.ceil(Math.log2(n + 1)));
+        const mk = (geo, lod) => {
+          const im = new THREE.InstancedMesh(geo, productMaterial(gr.p), cap);
+          im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+          im.userData.pid = gr.p.id; im.userData.lod = lod; im.castShadow = false; im.receiveShadow = true; im.frustumCulled = false; // the shelves cast the shadows
+          im.count = 0; this.floorRoots[gr.floor].add(im);
+          return im;
+        };
+        u = { hi: mk(unitGeo(gr.p), 'full'), lo: mk(unitGeoLow(gr.p), 'light'), cap, floor: gr.floor, n: 0,
+          mats: new Float32Array(cap * 16), cols: new Float32Array(cap * 3), pts: new Float32Array(cap * 3) };
+        this.units.set(key, u);
       }
       gr.items.forEach((it, i) => {
         tmpQ.setFromAxisAngle(UP, it.ang); tmpV.set(it.x, it.y, it.z); tmpS.set(1, 1, 1);
-        tmpM.compose(tmpV, tmpQ, tmpS); im.setMatrixAt(i, tmpM);
+        tmpM.compose(tmpV, tmpQ, tmpS); tmpM.toArray(u.mats, i * 16);
         tmpC.setRGB(1, 1, 1).multiplyScalar(0.94 + it.j * 0.08);
         if (it.expired) tmpC.lerp(EXPIRED, 0.7);
-        im.setColorAt(i, tmpC);
+        tmpC.toArray(u.cols, i * 3);
+        u.pts[i * 3] = it.x; u.pts[i * 3 + 1] = it.y; u.pts[i * 3 + 2] = it.z;
       });
-      im.count = gr.items.length; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      u.n = n;
+    }
+    this.unitsDirty = true;
+  }
+
+  // which units are drawn, and how: called every frame, works only when the camera moved or the shelves changed
+  updateUnits(camera) {
+    camera.getWorldPosition(camPos); camera.getWorldQuaternion(camQ);
+    if (!this.unitsDirty && camPos.distanceToSquared(this.lodPos) < 0.0004 && Math.abs(camQ.dot(this.lodQ)) > 0.99999) return;
+    this.unitsDirty = false; this.lodPos.copy(camPos); this.lodQ.copy(camQ);
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (const u of this.units.values()) {
+      const root = this.floorRoots[u.floor], fy = root.position.y + this.root.position.y;
+      const H = u.hi.instanceMatrix.array, L = u.lo.instanceMatrix.array, HC = u.hi.instanceColor.array, LC = u.lo.instanceColor.array;
+      let h = 0, l = 0;
+      if (root.visible) for (let i = 0; i < u.n; i++) {
+        const x = u.pts[i * 3], y = u.pts[i * 3 + 1] + fy, z = u.pts[i * 3 + 2];
+        unitSphere.center.set(x, y + 0.1, z);
+        if (!frustum.intersectsSphere(unitSphere)) continue;
+        const dx = x - camPos.x, dy = y - camPos.y, dz = z - camPos.z;
+        if (dx * dx + dy * dy + dz * dz < NEAR2) { H.set(u.mats.subarray(i * 16, i * 16 + 16), h * 16); HC.set(u.cols.subarray(i * 3, i * 3 + 3), h * 3); h++; }
+        else { L.set(u.mats.subarray(i * 16, i * 16 + 16), l * 16); LC.set(u.cols.subarray(i * 3, i * 3 + 3), l * 3); l++; }
+      }
+      for (const [im, c] of [[u.hi, h], [u.lo, l]]) {
+        im.count = c; if (!c) continue;
+        im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, c * 16); im.instanceMatrix.needsUpdate = true;
+        im.instanceColor.clearUpdateRanges(); im.instanceColor.addUpdateRange(0, c * 3); im.instanceColor.needsUpdate = true;
+      }
     }
   }
 
@@ -563,6 +607,7 @@ export class World {
   // ---------------------------------------------------------------------------- per-frame
   update(dt, chars, camera, focus) {
     this.time += dt;
+    if (camera) this.updateUnits(camera);
     if (this.state) {
       const D = this.state.d, cx = this.state.doorX + 1;
       let near = false;

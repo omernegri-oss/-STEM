@@ -18,6 +18,20 @@ const clamp01 = (x) => x < 0 ? 0 : x > 1 ? 1 : x;
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
 
+// ---------------------------------------------------------------- detail
+// Every model is built twice: full detail for units close to the camera and a light version (about a third of
+// the segments) for the rest of the store (world.js picks one per unit). The geometry classes below scale their
+// segment counts by DETAIL while the light set is built.
+let DETAIL = 1;
+const sd = (n, min) => n == null ? n : Math.max(min, Math.round(n * DETAIL));
+class SphereG extends THREE.SphereGeometry { constructor(r, w = 32, h = 16, ...a) { super(r, sd(w, 5), sd(h, 3), ...a); } }
+class CylG extends THREE.CylinderGeometry { constructor(rt, rb, h, rs = 32, hs = 1, ...a) { super(rt, rb, h, sd(rs, 5), hs, ...a); } }
+class TorusG extends THREE.TorusGeometry { constructor(r, t, rs = 12, ts = 48, arc) { super(r, t, sd(rs, 3), sd(ts, 5), arc); } }
+class CircleG extends THREE.CircleGeometry { constructor(r, s = 32, ...a) { super(r, sd(s, 5), ...a); } }
+class LatheG extends THREE.LatheGeometry { constructor(pts, s = 12, ...a) { super(pts, sd(s, 5), ...a); } }
+class BoxG extends THREE.BoxGeometry { constructor(w, h, d, ws = 1, hs = 1, ds = 1) { super(w, h, d, sd(ws, 1), sd(hs, 1), sd(ds, 1)); } }
+class PlaneG extends THREE.PlaneGeometry { constructor(w, h, ws = 1, hs = 1) { super(w, h, sd(ws, 1), sd(hs, 1)); } }
+
 // ---------------------------------------------------------------- geometry helpers
 function based(g) { g.computeBoundingBox(); g.translate(0, -g.boundingBox.min.y, 0); return g; }
 const tf = (x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) =>
@@ -47,6 +61,8 @@ function model() {
       const c = clean(g); if (m) c.applyMatrix4(m);
       for (const { geo, mi } of split(c)) {
         const r = Array.isArray(role) ? role[mi] : role; if (r == null) continue;
+        // the light set leaves out crumbs under 5 mm (each material keeps one part, so the groups still match)
+        if (DETAIL < 1 && buckets.has(r)) { geo.computeBoundingSphere(); if (geo.boundingSphere.radius < 0.005) continue; }
         if (!buckets.has(r)) buckets.set(r, []); buckets.get(r).push(geo);
       }
       return api;
@@ -63,7 +79,7 @@ function model() {
 }
 // a box with softly rounded edges; the label art of each face covers the whole face (round edges included)
 function softBox(w, h, d, r) {
-  const n = 3, g = new THREE.BoxGeometry(1, 1, 1, n, n, n).toNonIndexed();
+  const n = DETAIL < 1 ? 2 : 3, g = new BoxG(1, 1, 1, n, n, n).toNonIndexed(); // 2 is the fewest that keeps the rounding
   const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
   r = Math.min(r, w / 2, h / 2, d / 2);
   const bx = w / 2 - r, by = h / 2 - r, bz = d / 2 - r, half = 0.5 / n, per = pos.count / 6, v = new V3(), nn = new V3();
@@ -85,15 +101,15 @@ function softBox(w, h, d, r) {
 }
 // the label band of a round package: `rep` copies of the art around it, the first one centred on the front (+z)
 function band(rt, rb, y0, y1, seg, rep) {
-  const g = new THREE.CylinderGeometry(rt, rb, y1 - y0, seg, 1, true, -Math.PI / rep, Math.PI * 2);
+  const g = new CylG(rt, rb, y1 - y0, seg, 1, true, -Math.PI / rep, Math.PI * 2);
   g.translate(0, (y0 + y1) / 2, 0);
   const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * rep);
   return g;
 }
-const lathe = (pts, seg = 14) => new THREE.LatheGeometry(pts.map(([r, y]) => new V2(r, y)), seg);
-const disc = (r, y, seg = 14, up = true) => new THREE.CircleGeometry(r, seg).rotateX(up ? -Math.PI / 2 : Math.PI / 2).translate(0, y, 0);
-const ellG = (rx, ry, rz, ws = 12, hs = 8) => new THREE.SphereGeometry(1, ws, hs).scale(rx, ry, rz);
-const cyl = (rt, rb, h, seg = 10, open = false) => new THREE.CylinderGeometry(rt, rb, h, seg, 1, open);
+const lathe = (pts, seg = 14) => new LatheG(pts.map(([r, y]) => new V2(r, y)), seg);
+const disc = (r, y, seg = 14, up = true) => new CircleG(r, seg).rotateX(up ? -Math.PI / 2 : Math.PI / 2).translate(0, y, 0);
+const ellG = (rx, ry, rz, ws = 12, hs = 8) => new SphereG(1, ws, hs).scale(rx, ry, rz);
+const cyl = (rt, rb, h, seg = 10, open = false) => new CylG(rt, rb, h, seg, 1, open);
 // smooth organic shapes: weld the seams, move every vertex, smooth normals again
 function organic(g, fn, keepUV = false) {
   let w = g.clone();
@@ -118,6 +134,7 @@ const wob = (x, y, z) => Math.sin(x * 1.7 + Math.sin(z * 2.3) * 1.3) * Math.sin(
 // a tube along a curve with its own radius at every point (t 0..1), cross-section rx(t) x ry(t) and an optional
 // flat underside; uv: u along the curve, v around. Normals are analytic (smooth, no seam).
 function tube(curve, n, rad, { radial = 10, flatY = null, squash = 1, up = new V3(0, 1, 0) } = {}) {
+  n = sd(n, 3); radial = sd(radial, 5);
   const pos = [], nor = [], uv = [], idx = [], P = new V3(), T = new V3(), N = new V3(), B = new V3();
   for (let i = 0; i <= n; i++) {
     const t = i / n; curve.getPointAt(t, P); curve.getTangentAt(t, T).normalize();
@@ -182,7 +199,7 @@ function scoreAt(cuts, x, z) {
 }
 const breadUV = (ux, uy, uz) => { const r = Math.min(1, Math.acos(Math.max(-1, Math.min(1, uy))) / BREAD_TH), ph = Math.atan2(uz, ux); return [0.5 + 0.5 * r * Math.cos(ph), 0.5 + 0.5 * r * Math.sin(ph)]; };
 function breadBody(kind) {
-  const B = BREAD[kind], g = new THREE.SphereGeometry(1, B.ws, B.hs), p = g.attributes.position, uv = g.attributes.uv, o = new V3();
+  const B = BREAD[kind], g = new SphereG(1, B.ws, B.hs), p = g.attributes.position, uv = g.attributes.uv, o = new V3();
   for (let i = 0; i < p.count; i++) { const [u, v] = breadUV(p.getX(i), p.getY(i), p.getZ(i)); uv.setXY(i, u, v); }
   return organic(g, (v) => {
     const top = breadAt(kind, v.x, v.y, v.z, o);
@@ -224,7 +241,7 @@ const CUTS = {
 // The fine pressed ridges are in its normal map: u runs in ridges (one per CRIMP metres), so the tile repeats.
 const BAG_SEAL = 0.085, CRIMP = 0.0022;
 function crimpSeal(w, h, tooth) {
-  const n = Math.round(w / tooth), pos = [], nor = [], uv = [], idx = [];
+  const n = Math.max(3, Math.round(w / tooth * DETAIL)), pos = [], nor = [], uv = [], idx = []; // fewer, bigger teeth far away
   for (let i = 0; i <= 2 * n; i++) {
     const x = (i / (2 * n) - 0.5) * w, top = h - (i % 2 ? tooth * 0.75 : 0);
     pos.push(x, 0, 0, x, top, 0); nor.push(0, 0, 1, 0, 0, 1); uv.push(x / CRIMP, 0, x / CRIMP, top / h);
@@ -237,7 +254,7 @@ function crimpSeal(w, h, tooth) {
 // a soft window over an angle range [a0, a1] (a1 may pass 2π)
 const winA = (a, [a0, a1], soft = 0.3) => Math.max(...[a, a + Math.PI * 2].map(t => smooth(a0 - soft, a0, t) * (1 - smooth(a1, a1 + soft, t))));
 function cutSlab(C) {
-  const { rx, rz, h, R } = C, n = 44, bev = C.bev || Math.min(0.005, h * 0.3), lift = h * (C.dome ?? 0.12);
+  const { rx, rz, h, R } = C, n = sd(44, 12), bev = C.bev || Math.min(0.005, h * 0.3), lift = h * (C.dome ?? 0.12);
   const pos = [], uv = [], idx = [];
   const topUV = (x, z) => [0.5 + x / (2 * rx * CUT_K), 0.3 + 0.7 * (0.5 + z / (2 * rz * CUT_K))];
   // a ring of the outline at height y, pulled in by `inset` metres and scaled by `scale` (inner rings of the face)
@@ -265,7 +282,7 @@ function cutSlab(C) {
   return organic(g, () => {}, true); // smooth normals across the uv seams
 }
 // a rounded chunk (kebab meat, cheese crumbs): a box pushed half-way to a ball, uv kept per face
-const chunkGeo = (sx, sy, sz, seed = 0) => organic(new THREE.BoxGeometry(1, 1, 1, 2, 2, 2), v => {
+const chunkGeo = (sx, sy, sz, seed = 0) => organic(new BoxG(1, 1, 1, 2, 2, 2), v => {
   const n = v.clone().normalize().multiplyScalar(0.62); v.lerp(n, 0.45); v.multiplyScalar(1 + wob(v.x * 5 + seed, v.y * 5, v.z * 5) * 0.12); v.set(v.x * sx, v.y * sy, v.z * sz);
 }, true);
 // the wedge of a cheese wheel: rind on the top, the bottom and the round side; the two cut faces show the paste
@@ -273,9 +290,9 @@ const chunkGeo = (sx, sy, sz, seed = 0) => organic(new THREE.BoxGeometry(1, 1, 1
 // that one cut face looks at the customer.
 function cheeseWedge(r, h, th, paste = 'cheese', rind = 'rind') {
   const m = model();
-  m.add(new THREE.CylinderGeometry(r, r, h, 16, 1, true, -th / 2, th), rind, tf(0, h / 2, 0));
-  m.add(new THREE.CircleGeometry(r, 16, -th / 2 - Math.PI / 2, th).rotateX(-Math.PI / 2), rind, tf(0, h, 0));
-  m.add(new THREE.CircleGeometry(r, 16, Math.PI / 2 - th / 2, th).rotateX(Math.PI / 2), rind);
+  m.add(new CylG(r, r, h, 16, 1, true, -th / 2, th), rind, tf(0, h / 2, 0));
+  m.add(new CircleG(r, 16, -th / 2 - Math.PI / 2, th).rotateX(-Math.PI / 2), rind, tf(0, h, 0));
+  m.add(new CircleG(r, 16, Math.PI / 2 - th / 2, th).rotateX(Math.PI / 2), rind);
   const quad = (a, b, c, d, us) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([us[0], 0, us[1], 0, us[2], 1, us[0], 0, us[2], 1, us[3], 1], 2)); g.computeVertexNormals(); return g; };
   const end = (t) => [r * Math.sin(t), r * Math.cos(t)];
   { const [ex, ez] = end(-th / 2); m.add(quad([0, 0, 0], [ex, 0, ez], [ex, h, ez], [0, h, 0], [0, 1, 1, 0]), paste); }
@@ -289,10 +306,10 @@ function turnCentre(g, ry) { g.rotateY(ry); g.computeBoundingBox(); const b = g.
 const D_ = (k) => D[k];
 export const SHAPE_MATS = {}; // shape -> material role of each group
 const ID_GEO = {}, ID_MATS = {}; // per product overrides
-function build() {
+function build(IG = ID_GEO, IM = ID_MATS, SM = SHAPE_MATS) {
   const G = {};
-  const put = (key, m, to = G, mats = SHAPE_MATS) => { const { geo, roles } = m.done(); to[key] = geo; mats[key] = roles; return geo; };
-  const byId = (id, m) => put(id, m, ID_GEO, ID_MATS);
+  const put = (key, m, to = G, mats = SM) => { const { geo, roles } = m.done(); to[key] = geo; mats[key] = roles; return geo; };
+  const byId = (id, m) => put(id, m, IG, IM);
 
   // --- cartons and boxes: soft rounded edges
   put('box', model().add(softBox(D.box.w, D.box.h, D.box.d, 0.011), ['side', 'side', 'top', 'top', 'label', 'back']));
@@ -301,7 +318,7 @@ function build() {
   // the picture on the front, the nutrition panel on the back
   {
     const bw = D.bag.w, bh = D.bag.h, bd = D.bag.d, sealH = BAG_SEAL * bh, bodyH = bh - 2 * sealH + 0.012;
-    const bag = new THREE.BoxGeometry(bw, bodyH, bd, 8, 10, 2), pos = bag.attributes.position;
+    const bag = new BoxG(bw, bodyH, bd, 8, 10, 2), pos = bag.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i) / (bw / 2), y = pos.getY(i) / (bodyH / 2);
       pos.setZ(i, pos.getZ(i) * Math.max(0.02, (0.12 + 0.88 * (1 - x * x)) * (1 - Math.pow(Math.abs(y), 3))));
@@ -320,8 +337,8 @@ function build() {
     const r = D.can.w / 2, h = D.can.h;
     put('can', canParts(model(), r, h));
     const pull = canParts(model(), r, h)
-      .add(new THREE.TorusGeometry(0.008, 0.0016, 4, 10), 'metal', tf(0, h - 0.0028, r * 0.35, Math.PI / 2, 0, 0, 1, 1, 0.6))
-      .add(new THREE.BoxGeometry(0.008, 0.0012, 0.012), 'metal', tf(0, h - 0.003, r * 0.15));
+      .add(new TorusG(0.008, 0.0016, 4, 10), 'metal', tf(0, h - 0.0028, r * 0.35, Math.PI / 2, 0, 0, 1, 1, 0.6))
+      .add(new BoxG(0.008, 0.0012, 0.012), 'metal', tf(0, h - 0.003, r * 0.15));
     byId('energy', pull); ID_GEO.catfood = ID_GEO.energy; ID_MATS.catfood = ID_MATS.energy;
     // coffee: a tin with a snap-on plastic lid
     byId('coffee', model().add(band(r, r, 0.006, h - 0.016, 16, 2), 'label')
@@ -369,13 +386,13 @@ function build() {
     const r = D.tub.w / 2, h = D.tub.h;
     put('tub', model().add(band(r * 0.98, r * 0.82, 0.003, h * 0.88, 18, 4), 'label')
       .add(disc(r * 0.82, 0.003, 16, false), 'top')
-      .add(new THREE.TorusGeometry(r * 0.985, 0.0035, 6, 22).rotateX(Math.PI / 2), 'top', tf(0, h * 0.885, 0))
+      .add(new TorusG(r * 0.985, 0.0035, 6, 22).rotateX(Math.PI / 2), 'top', tf(0, h * 0.885, 0))
       .add(lathe([[r * 1.0, h * 0.88], [r * 0.99, h * 0.94], [r * 0.7, h * 0.985], [0.0005, h]], 18), 'foil'));
   }
   // --- household
   {
     // toilet roll pack: plastic-wrapped block with soft bulging sides; the top shows the roll ends
-    const pk = new THREE.BoxGeometry(D.pack.w, D.pack.h, D.pack.d, 4, 4, 3), pp = pk.attributes.position;
+    const pk = new BoxG(D.pack.w, D.pack.h, D.pack.d, 4, 4, 3), pp = pk.attributes.position;
     for (let i = 0; i < pp.count; i++) {
       const x = pp.getX(i) / (D.pack.w / 2), y = pp.getY(i) / (D.pack.h / 2), z = pp.getZ(i) / (D.pack.d / 2);
       const soft = 1 - 0.07 * Math.pow(Math.max(Math.abs(x), Math.abs(z)), 6) * (Math.abs(y) > 0.9 ? 1 : 0.35);
@@ -388,16 +405,16 @@ function build() {
     put('jug', model().add(softBox(gw, gh * 0.74, gd, 0.02), ['side', 'side', 'side', 'side', 'label', 'label'], tf(0, gh * 0.37, 0))
       .add(cyl(gw * 0.17, gw * 0.46, gh * 0.12, 14).scale(1, 1, gd / gw), 'side', tf(-gw * 0.16, gh * 0.79, 0))
       .add(lathe([[gw * 0.16, 0], [gw * 0.17, 0.004], [gw * 0.17, gh * 0.075], [gw * 0.15, gh * 0.085], [0.0005, gh * 0.085]], 14), 'cap', tf(-gw * 0.16, gh * 0.845, 0))
-      .add(new THREE.TorusGeometry(gh * 0.13, 0.011, 6, 10, Math.PI), 'side', tf(gw * 0.3, gh * 0.66, 0, 0, 0, -Math.PI / 2)));
+      .add(new TorusG(gh * 0.13, 0.011, 6, 10, Math.PI), 'side', tf(gw * 0.3, gh * 0.66, 0, 0, 0, -Math.PI / 2)));
     // squeeze bottle: flat oval body with a flip-top cap
     const sw = D.squeeze.w, sh = D.squeeze.h, k = D.squeeze.d / sw;
     put('squeeze', model().add(band(sw / 2, sw / 2 * 0.94, 0.006, sh * 0.8, 16, 2).scale(1, 1, k), 'label')
       .add(lathe([[0.0005, 0.001], [sw * 0.42, 0], [sw * 0.47, 0.006]], 16).scale(1, 1, k), 'side')
       .add(lathe([[sw / 2, sh * 0.8], [sw * 0.44, sh * 0.86], [sw * 0.3, sh * 0.88]], 16).scale(1, 1, k), 'side')
       .add(lathe([[sw * 0.3, sh * 0.875], [sw * 0.31, sh * 0.97], [sw * 0.27, sh], [0.0005, sh]], 14).scale(1, 1, 0.85), 'cap')
-      .add(new THREE.BoxGeometry(sw * 0.2, 0.004, 0.008), 'cap', tf(0, sh * 0.99, sw * 0.27)));
+      .add(new BoxG(sw * 0.2, 0.004, 0.008), 'cap', tf(0, sh * 0.99, sw * 0.27)));
     // big gusseted bag of washing powder: like the pillow bag, wider and with a flat base
-    const pb = new THREE.BoxGeometry(D.pouch.w, D.pouch.h, D.pouch.d, 6, 8, 2), ppb = pb.attributes.position;
+    const pb = new BoxG(D.pouch.w, D.pouch.h, D.pouch.d, 6, 8, 2), ppb = pb.attributes.position;
     for (let i = 0; i < ppb.count; i++) {
       const x = ppb.getX(i) / (D.pouch.w / 2), y = ppb.getY(i) / (D.pouch.h / 2), z = ppb.getZ(i);
       const bulge = (1 - x * x * 0.6) * (y > 0.6 ? 1 - (y - 0.6) * 1.6 : 1);
@@ -415,11 +432,11 @@ function build() {
     put('sphere', model().add(apple, 'apple').add(cyl(0.0022, 0.0028, 0.018, 5), 'stem', tf(0.002, H * 0.93, 0, 0, 0, -0.25)).add(leaf(), 'leaf', tf(0.003, H * 0.97, 0, 0.3, 0.5, 0.35)));
     ID_GEO.apples = G.sphere; ID_MATS.apples = SHAPE_MATS.sphere;
     // orange: dimpled peel, a small star where the stem was
-    byId('oranges', model().add(organic(new THREE.SphereGeometry(R, 18, 12), v => { v.y *= 0.94; }, true), 'peel', tf(0, R * 0.94, 0))
+    byId('oranges', model().add(organic(new SphereG(R, 18, 12), v => { v.y *= 0.94; }, true), 'peel', tf(0, R * 0.94, 0))
       .add(cyl(0.006, 0.0065, 0.003, 5), 'leaf', tf(0, R * 1.88, 0)).add(cyl(0.0015, 0.0015, 0.005, 4), 'stem', tf(0, R * 1.9, 0)));
     // vine tomato: lobed, flattened, a green star of sepals with a stalk
     {
-      const t = organic(new THREE.SphereGeometry(R, 20, 12), v => { const a = Math.atan2(v.z, v.x), rr = Math.hypot(v.x, v.z) / R; const k = 1 + 0.06 * Math.cos(a * 5) * rr; v.x *= k; v.z *= k; v.y *= 0.8; if (v.y > R * 0.6) v.y -= (v.y - R * 0.6) * 0.6; });
+      const t = organic(new SphereG(R, 20, 12), v => { const a = Math.atan2(v.z, v.x), rr = Math.hypot(v.x, v.z) / R; const k = 1 + 0.06 * Math.cos(a * 5) * rr; v.x *= k; v.z *= k; v.y *= 0.8; if (v.y > R * 0.6) v.y -= (v.y - R * 0.6) * 0.6; });
       const m = model().add(t, 'plain', tf(0, R * 0.8, 0));
       for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; m.add(ellG(0.014, 0.0018, 0.004, 6, 3).translate(0.012, 0, 0), 'leaf', tf(0, R * 1.5, 0, 0, a, -0.25)); }
       m.add(cyl(0.002, 0.0025, 0.014, 5), 'leaf', tf(0, R * 1.62, 0, 0, 0, 0.3));
@@ -427,9 +444,9 @@ function build() {
     }
     // lettuce: a pale heart wrapped in ruffled darker leaves
     {
-      const m = model().add(organic(new THREE.SphereGeometry(R * 0.82, 14, 10), v => { v.y *= 0.95; const k = 1 + wob(v.x * 200, v.y * 200, v.z * 200) * 0.06; v.multiplyScalar(k); }), 'plain', tf(0, R * 0.86, 0));
+      const m = model().add(organic(new SphereG(R * 0.82, 14, 10), v => { v.y *= 0.95; const k = 1 + wob(v.x * 200, v.y * 200, v.z * 200) * 0.06; v.multiplyScalar(k); }), 'plain', tf(0, R * 0.86, 0));
       for (let i = 0; i < 7; i++) {
-        const a = i / 7 * Math.PI * 2 + (i % 2) * 0.3, lf = organic(new THREE.SphereGeometry(1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), v => { const k = 1 + Math.sin(Math.atan2(v.z, v.x) * 9) * 0.06 * (1 - v.y); v.x *= k; v.z *= k; });
+        const a = i / 7 * Math.PI * 2 + (i % 2) * 0.3, lf = organic(new SphereG(1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), v => { const k = 1 + Math.sin(Math.atan2(v.z, v.x) * 9) * 0.06 * (1 - v.y); v.x *= k; v.z *= k; });
         const M = new THREE.Matrix4().makeTranslation(Math.cos(a) * R * 0.22, R * 0.78, Math.sin(a) * R * 0.22)
           .multiply(new THREE.Matrix4().makeRotationY(-a)).multiply(new THREE.Matrix4().makeRotationZ(0.4 - Math.PI / 2)).multiply(new THREE.Matrix4().makeScale(R * 0.78, R * 0.42, R * 0.64));
         m.add(lf, 'leaf', M);
@@ -438,7 +455,7 @@ function build() {
     }
     // potato: lumpy, a few eyes
     {
-      const m = model().add(organic(new THREE.SphereGeometry(1, 16, 10), v => { v.set(v.x * R * 1.2, v.y * R * 0.72, v.z * R * 0.92); const k = 1 + wob(v.x * 90 + 3, v.y * 90, v.z * 90) * 0.12; v.multiplyScalar(k); }, true), 'potato', tf(0, R * 0.7, 0));
+      const m = model().add(organic(new SphereG(1, 16, 10), v => { v.set(v.x * R * 1.2, v.y * R * 0.72, v.z * R * 0.92); const k = 1 + wob(v.x * 90 + 3, v.y * 90, v.z * 90) * 0.12; v.multiplyScalar(k); }, true), 'potato', tf(0, R * 0.7, 0));
       for (const [x, y, z] of [[0.025, 0.012, 0.03], [-0.03, 0.02, 0.022], [0.01, 0.055, 0.012]]) m.add(ellG(0.0035, 0.002, 0.0035, 6, 4), 'stem', tf(x, y, z));
       byId('potatoes', m);
     }
@@ -469,8 +486,8 @@ function build() {
     {
       const r = D.tub.w / 2, h = D.tub.h, m = model();
       m.add(cyl(r * 0.98, r * 0.82, h * 0.55, 4, true).rotateY(Math.PI / 4).scale(1.1, 1, 0.9), 'punnet', tf(0, h * 0.275, 0));
-      m.add(new THREE.PlaneGeometry(r * 1.2, r * 1.0).rotateX(-Math.PI / 2), 'punnet', tf(0, 0.002, 0));
-      const berry = organic(new THREE.SphereGeometry(0.013, 10, 8), v => { if (v.y < 0) { const k = 1 + v.y / 0.013 * 0.55; v.x *= k; v.z *= k; v.y *= 1.35; } });
+      m.add(new PlaneG(r * 1.2, r * 1.0).rotateX(-Math.PI / 2), 'punnet', tf(0, 0.002, 0));
+      const berry = organic(new SphereG(0.013, 10, 8), v => { if (v.y < 0) { const k = 1 + v.y / 0.013 * 0.55; v.x *= k; v.z *= k; v.y *= 1.35; } });
       const spots = [[-0.024, 0.04, -0.012], [0.004, 0.044, -0.016], [0.028, 0.04, -0.008], [-0.018, 0.045, 0.014], [0.012, 0.047, 0.012], [0.032, 0.041, 0.018], [-0.006, 0.058, 0.0], [0.02, 0.057, -0.002]];
       spots.forEach(([x, y, z], i) => { const Mb = tf(x, y, z, 0.5 + (i % 3) * 0.25, i * 1.3, 0.3); m.add(berry, 'plain', Mb); m.add(cyl(0.0085, 0.0085, 0.0015, 6), 'leaf', Mb.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.0128, 0))); });
       byId('strawberry', m);
@@ -479,14 +496,14 @@ function build() {
 
   // --- meat on foam trays, under a clear film, with a printed sticker
   {
-    const w = D.slab.w, d = D.slab.d, sticker = () => new THREE.PlaneGeometry(0.06, 0.045).rotateX(-Math.PI / 2);
+    const w = D.slab.w, d = D.slab.d, sticker = () => new PlaneG(0.06, 0.045).rotateX(-Math.PI / 2);
     const trayParts = (m, role) => m.add(softBox(w, 0.012, d, 0.005), role, tf(0, 0.006, 0))
       .add(softBox(w, 0.006, 0.006, 0.0025), role, tf(0, 0.014, d / 2 - 0.003)).add(softBox(w, 0.006, 0.006, 0.0025), role, tf(0, 0.014, -d / 2 + 0.003))
       .add(softBox(0.006, 0.006, d, 0.0025), role, tf(w / 2 - 0.003, 0.014, 0)).add(softBox(0.006, 0.006, d, 0.0025), role, tf(-w / 2 + 0.003, 0.014, 0));
     const tray = (m, dark = false) => trayParts(m, dark ? 'trayDark' : 'tray');
     // the cling film: flat over the food, falling steeply to the rim of the tray
     const film = (m, top) => {
-      const g = new THREE.PlaneGeometry(w * 0.99, d * 0.99, 10, 8).rotateX(-Math.PI / 2), p = g.attributes.position;
+      const g = new PlaneG(w * 0.99, d * 0.99, 10, 8).rotateX(-Math.PI / 2), p = g.attributes.position;
       for (let i = 0; i < p.count; i++) { const fx = Math.abs(p.getX(i)) / (w / 2), fz = Math.abs(p.getZ(i)) / (d / 2); p.setY(i, 0.017 + (top - 0.017) * (1 - fx ** 8) * (1 - fz ** 8)); }
       g.computeVertexNormals(); return m.add(g, 'film').add(sticker(), 'label', tf(w * 0.3, top + 0.0012, d * 0.27, 0, -0.2, 0));
     };
@@ -515,7 +532,7 @@ function build() {
     }
     // burgers: four patties, each on a square of waxed paper
     {
-      const C = CUTS.burger, m = tray(model()), patty = cutSlab(C), paper = new THREE.PlaneGeometry(0.08, 0.068).rotateX(-Math.PI / 2);
+      const C = CUTS.burger, m = tray(model()), patty = cutSlab(C), paper = new PlaneG(0.08, 0.068).rotateX(-Math.PI / 2);
       for (let i = 0; i < 4; i++) {
         const x = (i % 2 - 0.5) * 0.086, z = (Math.floor(i / 2) - 0.5) * 0.07;
         m.add(paper, 'paper', tf(x, BASE_Y + 0.0006, z, 0, (i - 1.5) * 0.05, 0)).add(patty, 'mince', tf(x, BASE_Y + 0.001, z, 0, i * 1.3, 0));
@@ -525,7 +542,7 @@ function build() {
     // ground beef: a soft mound of mince
     {
       const m = tray(model());
-      m.add(planarUV(organic(new THREE.SphereGeometry(1, 22, 9, 0, Math.PI * 2, 0, Math.PI / 2), v => { v.set(v.x * w * 0.42, v.y * 0.026, v.z * d * 0.38); const k = 1 + wob(v.x * 150, v.y * 300, v.z * 150) * 0.06; v.x *= k; v.z *= k; v.y *= 1 + wob(v.z * 220, v.x * 220, 1) * 0.2; }), w * 0.9, d * 0.82), 'mince', tf(0, BASE_Y, 0));
+      m.add(planarUV(organic(new SphereG(1, 22, 9, 0, Math.PI * 2, 0, Math.PI / 2), v => { v.set(v.x * w * 0.42, v.y * 0.026, v.z * d * 0.38); const k = 1 + wob(v.x * 150, v.y * 300, v.z * 150) * 0.06; v.x *= k; v.z *= k; v.y *= 1 + wob(v.z * 220, v.x * 220, 1) * 0.2; }), w * 0.9, d * 0.82), 'mince', tf(0, BASE_Y, 0));
       byId('groundbeef', film(m, BASE_Y + 0.03));
     }
     // kebabs: six hand-shaped logs of spiced mince with parsley, on a dark tray
@@ -539,8 +556,8 @@ function build() {
     {
       const m = tray(model()), stick = cyl(0.0016, 0.0016, 0.19, 5).rotateZ(Math.PI / 2), tip = cyl(0.0001, 0.0016, 0.012, 5).rotateZ(-Math.PI / 2);
       const chunks = [chunkGeo(0.021, 0.019, 0.02, 1), chunkGeo(0.02, 0.02, 0.021, 2)];
-      const pep = organic(new THREE.BoxGeometry(0.02, 0.018, 0.0035, 3, 1, 1), v => { v.z -= v.x * v.x * 10; }, true);
-      const onion = organic(new THREE.BoxGeometry(0.018, 0.017, 0.006, 3, 1, 1), v => { v.z -= v.x * v.x * 9; }, true);
+      const pep = organic(new BoxG(0.02, 0.018, 0.0035, 3, 1, 1), v => { v.z -= v.x * v.x * 10; }, true);
+      const onion = organic(new BoxG(0.018, 0.017, 0.006, 3, 1, 1), v => { v.z -= v.x * v.x * 9; }, true);
       for (let s = 0; s < 4; s++) {
         const z = (s - 1.5) * 0.034, y = BASE_Y + 0.011;
         m.add(stick, 'wood', tf(0, y, z)).add(tip, 'wood', tf(0.101, y, z));
@@ -578,13 +595,13 @@ function build() {
     const w = D.slab.w, d = D.slab.d, m = model();
     m.add(softBox(w, 0.01, d, 0.004), 'tray', tf(0, 0.005, 0));
     for (let i = 0; i < 4; i++) m.add(organic(cyl(0.052, 0.052, 0.004, 20), v => { const a = Math.atan2(v.z, v.x); const k = 1 + 0.05 * Math.sin(a * 3 + i); v.x *= k * 1.15; v.z *= k; }), 'plain', tf(-0.04 + i * 0.026, 0.013 + i * 0.004, 0, 0, 0, -0.08));
-    m.add(new THREE.PlaneGeometry(0.06, 0.045).rotateX(-Math.PI / 2), 'label', tf(w * 0.3, 0.032, d * 0.28, 0, -0.2, 0));
+    m.add(new PlaneG(0.06, 0.045).rotateX(-Math.PI / 2), 'label', tf(w * 0.3, 0.032, d * 0.28, 0, -0.2, 0));
     byId('ham', m);
     // salami: a dusty log with a cut face and string ties
     const sm = model(), L = D.long.w;
     sm.add(tube(curve3([[-L * 0.46, 0.022, 0], [0, 0.022, 0.002], [L * 0.44, 0.022, 0]]), 16, t => 0.021 * (t < 0.12 ? Math.sqrt(t / 0.12) * 0.7 + 0.3 : 1), { radial: 14 }), 'plain');
-    sm.add(new THREE.CircleGeometry(0.021, 16).rotateY(Math.PI / 2), 'cut', tf(L * 0.44, 0.022, 0));
-    for (const x of [-0.04, 0.0, 0.04]) sm.add(new THREE.TorusGeometry(0.0214, 0.0012, 4, 16), 'string', tf(x, 0.022, 0, 0, Math.PI / 2, 0));
+    sm.add(new CircleG(0.021, 16).rotateY(Math.PI / 2), 'cut', tf(L * 0.44, 0.022, 0));
+    for (const x of [-0.04, 0.0, 0.04]) sm.add(new TorusG(0.0214, 0.0012, 4, 16), 'string', tf(x, 0.022, 0, 0, Math.PI / 2, 0));
     byId('salami', sm);
     // cheeses: a gouda wedge in red wax, a blue cheese wedge with its natural rind, a block of orange cheddar and
     // a ball of fresh mozzarella in a clear bag of brine
@@ -593,19 +610,19 @@ function build() {
       byId('bluecheese', cheeseWedge(D.wedge.w * 0.85, D.wedge.h * 0.78, Math.PI / 3.6)); turnCentre(ID_GEO.bluecheese, Math.PI / 2 + Math.PI / 7.2 - 0.25);
       const cb = model(), bw = 0.12, bh = 0.062, bd = 0.08;
       cb.add(organic(softBox(bw, bh, bd, 0.004), v => { v.y += wob(v.x * 70, 2, v.z * 70) * 0.0008; }, true), 'cheese', tf(0, bh / 2, 0));
-      cb.add(new THREE.PlaneGeometry(0.05, 0.034).rotateX(-Math.PI / 2), 'label', tf(bw * 0.18, bh + 0.0008, bd * 0.12, 0, -0.15, 0));
+      cb.add(new PlaneG(0.05, 0.034).rotateX(-Math.PI / 2), 'label', tf(bw * 0.18, bh + 0.0008, bd * 0.12, 0, -0.15, 0));
       byId('cheddar', cb);
       const R = D.sphere.w / 2, mz = model();
-      mz.add(organic(new THREE.SphereGeometry(1, 18, 12), v => { v.set(v.x * R * 0.74, v.y * R * 0.66, v.z * R * 0.7); if (v.y > R * 0.52) { v.x *= 0.82; v.z *= 0.82; } }, true), 'mozz', tf(0, R * 0.72, 0));
-      mz.add(organic(new THREE.SphereGeometry(1, 16, 10), v => { v.set(v.x * R * 0.95, (v.y > 0 ? v.y * 1.05 : v.y * 0.85) * R * 0.88, v.z * R * 0.86); }), 'film', tf(0, R * 0.78, 0));
+      mz.add(organic(new SphereG(1, 18, 12), v => { v.set(v.x * R * 0.74, v.y * R * 0.66, v.z * R * 0.7); if (v.y > R * 0.52) { v.x *= 0.82; v.z *= 0.82; } }, true), 'mozz', tf(0, R * 0.72, 0));
+      mz.add(organic(new SphereG(1, 16, 10), v => { v.set(v.x * R * 0.95, (v.y > 0 ? v.y * 1.05 : v.y * 0.85) * R * 0.88, v.z * R * 0.86); }), 'film', tf(0, R * 0.78, 0));
       mz.add(softBox(R * 1.3, 0.014, 0.002, 0.001), 'film', tf(0, R * 1.66, 0));
-      mz.add(new THREE.PlaneGeometry(R * 1.1, R * 0.62), 'label', tf(0, R * 0.8, R * 0.86 + 0.0015));
+      mz.add(new PlaneG(R * 1.1, R * 0.62), 'label', tf(0, R * 0.8, R * 0.86 + 0.0015));
       byId('mozzarella', mz);
     }
     // rotisserie chicken: golden body, drumsticks with bone ends, wings
     {
       const R = D.sphere.w / 2, cm = model();
-      cm.add(organic(new THREE.SphereGeometry(1, 16, 10), v => { v.set(v.x * R * 1.15, v.y * R * 0.72, v.z * R * 0.95); if (v.y < -R * 0.4) v.y = -R * 0.4; }), 'plain', tf(0, R * 0.72, 0));
+      cm.add(organic(new SphereG(1, 16, 10), v => { v.set(v.x * R * 1.15, v.y * R * 0.72, v.z * R * 0.95); if (v.y < -R * 0.4) v.y = -R * 0.4; }), 'plain', tf(0, R * 0.72, 0));
       for (const s of [-1, 1]) {
         cm.add(ellG(R * 0.42, R * 0.3, R * 0.3, 10, 7), 'plain', tf(R * 0.75, R * 0.62, s * R * 0.55, 0, s * 0.4, 0.4));
         cm.add(cyl(R * 0.07, R * 0.06, R * 0.3, 5), 'bone', tf(R * 1.15, R * 0.82, s * R * 0.62, 0, 0, -0.9));
@@ -628,7 +645,7 @@ function build() {
         m.add(ellG(0.017, 0.009, 0.01, 10, 6), 'rice', tf(x, 0.022, z));
         m.add(organic(softBox(0.04, 0.006, 0.016, 0.003), v => { v.y -= Math.abs(v.x) * 0.15; }), 'fish', tf(x, 0.032, z));
       }
-      m.add(new THREE.PlaneGeometry(0.05, 0.03).rotateX(-Math.PI / 2), 'label', tf(w * 0.3, 0.015, d * 0.32, 0, 0, 0));
+      m.add(new PlaneG(0.05, 0.03).rotateX(-Math.PI / 2), 'label', tf(w * 0.3, 0.015, d * 0.32, 0, 0, 0));
       byId('sushi', m);
     }
     // ready salad: a bowl with a clear dome lid, greens and cherry tomatoes inside
@@ -644,9 +661,9 @@ function build() {
     {
       const w = D.flatbox.w, d = D.flatbox.d, m = model();
       m.add(softBox(w * 0.9, 0.04, d * 0.8, 0.008), 'pulp', tf(0, 0.02, 0));
-      for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) m.add(organic(new THREE.SphereGeometry(0.022, 12, 9), v => { if (v.y > 0) v.y *= 1.32; }), 'egg', tf(-w * 0.28 + i * w * 0.28, 0.048, -d * 0.18 + j * d * 0.36, 0.1 * (i - 1), 0, 0.12 * (j - 0.5)));
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) m.add(organic(new SphereG(0.022, 12, 9), v => { if (v.y > 0) v.y *= 1.32; }), 'egg', tf(-w * 0.28 + i * w * 0.28, 0.048, -d * 0.18 + j * d * 0.36, 0.1 * (i - 1), 0, 0.12 * (j - 0.5)));
       m.add(softBox(w * 0.9, 0.05, 0.012, 0.004), 'pulp', tf(0, 0.045, -d * 0.4, -0.35, 0, 0));
-      m.add(new THREE.PlaneGeometry(w * 0.62, 0.03), 'label', tf(0, 0.02, d * 0.401));
+      m.add(new PlaneG(w * 0.62, 0.03), 'label', tf(0, 0.02, d * 0.401));
       byId('eggs', m);
     }
   }
@@ -663,13 +680,29 @@ function build() {
     put('blister', m);
   }
   if (D.appliance) put('appliance', model().add(softBox(D.appliance.w, D.appliance.h, D.appliance.d, 0.008), ['side', 'side', 'top', 'top', 'label', 'label']));
-  for (const k of Object.keys(D)) if (!G[k]) { G[k] = G.box; SHAPE_MATS[k] = SHAPE_MATS.box; } // any shape not modelled yet
+  for (const k of Object.keys(D)) if (!G[k]) { G[k] = G.box; SM[k] = SM.box; } // any shape not modelled yet
   return G;
 }
 export const PRODUCT_GEOS = build();
+// the light set: same parts and material groups (so the same materials fit), fewer segments
+const LOW_ID = {}, LOW_IM = {}, LOW_SM = {};
+DETAIL = 0.3; const LOW_GEOS = build(LOW_ID, LOW_IM, LOW_SM); DETAIL = 1;
 // the geometry of one unit of this product (its own model, or its package shape)
 export function unitGeo(p) { return (p && (ID_GEO[p.id] || PRODUCT_GEOS[p.shape])) || PRODUCT_GEOS.box; }
+// the same unit, light, for the far side of the store
+export function unitGeoLow(p) { return (p && (LOW_ID[p.id] || LOW_GEOS[p.shape])) || LOW_GEOS.box; }
+// tris of the light model vs the full one, per product (tests)
+export function detailRatio(p) { const t = (g) => g.attributes.position.count / 3; return t(unitGeoLow(p)) / t(unitGeo(p)); }
 const rolesOf = (p) => ID_MATS[p.id] || SHAPE_MATS[p.shape] || SHAPE_MATS.box;
+// The fewest products that between them use every kind of product material (warmup.js prepares their drawing
+// programs). A material's program depends on its role and, for three roles, on the product's shape.
+const roleVariant = (r, p) => r === 'side' ? r + ['box', 'flatbox', 'bag', 'pouch', 'appliance'].includes(p.shape)
+  : r === 'crust' ? r + (p.shape === 'crescent') : r === 'rind' ? r + (p.id === 'bluecheese') : r;
+export function sampleProducts(list) {
+  const seen = new Set(), out = [];
+  for (const p of list) { const keys = rolesOf(p).map(r => roleVariant(r, p)); if (keys.some(k => !seen.has(k))) { for (const k of keys) seen.add(k); out.push(p); } }
+  return out;
+}
 
 // ---------------------------------------------------------------- packaging artwork
 // Every product gets a brand identity (typeface, colours, layout) and a drawn product image ("photo window")

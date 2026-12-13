@@ -13,6 +13,8 @@
 // - Adults are about 1.65-1.75 m tall, like before; eyes are at about 1.37 m.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { SKIN_TONES, HAIR_COLOURS, CLOTH, INKS, cleanSkin, hasPrint } from '/shared/skin.js';
+import { drawPrint, randomPrint } from './prints.js';
 
 const BASE = 1.2; // the body is modelled ~1.4 units tall and scaled up to game size
 
@@ -122,7 +124,10 @@ function add(parent, geo, color, p = [0, 0, 0], s = 1, r = [0, 0, 0], o = {}) {
   parent.add(m); return m;
 }
 // smooth, rounded shapes: more segments than a low-poly look (small details keep few, they are tiny on screen)
-const Q = 1.5, sg = n => n >= 8 ? Math.round(n * Q) : n;
+// Q: segments of the round parts. Everyone is built at FULL; far away a light copy (LIGHT) takes over (addLowDetail)
+const FULL = 1.5, LIGHT = 0.6;
+let Q = FULL;
+const sg = n => n >= 8 ? Math.max(6, Math.round(n * Q)) : n;
 const ball = (r, w = 12, h = 9) => new THREE.SphereGeometry(r, sg(w), sg(h));
 const dome = (r, cover = 0.5, w = 16, h = 8) => new THREE.SphereGeometry(r, sg(w), sg(h), 0, Math.PI * 2, 0, Math.PI * cover);
 const caps = (r, l, seg = 8) => new THREE.CapsuleGeometry(r, l, 4, sg(seg));
@@ -184,7 +189,8 @@ export function lookFor(kind, seed) {
     teen: () => ({ hairStyle: p(['spiky', 'quiff', 'mohawk', 'afro', 'locs', 'sidepart']), hair: r() < 0.3 ? p([0xe8679a, 0x2fa8a0, 0x7a5ad8, 0x3b6fd6]) : base.hair, hat: { type: 'headphones', c: p([0x25b3a5, 0xe8423a, 0xf4f4f2, 0x2a2c33]) }, longSleeves: true, pants: p([0x3e5d8f, 0x2a2c33]),
       shoes: 0xf4f4f2, sole: p([0xe04848, 0x2a2c33, 0x4b80c8]), width: 0.9, scale: 1 + r() * 0.06, mouth: 'flat', extras: ['hoodie'], hand: 'phone' }),
     gym: () => ({ hairStyle: p(['buzz', 'buzz', 'topknot', 'short']), hat: { type: 'headband', c: p([0xffffff, 0xe4473d, 0x2fbfad]) }, buff: true, shirt: p([0xe4473d, 0x2a2c33, 0x4b80c8, 0xf7c948]), sleeves: 'none',
-      arm: 0.09, shorts: true, pants: p([0x27365f, 0x2a2c33]), socks: 0xffffff, shoes: 0x3b3f48, sole: 0xf2f2f2, width: 1.15, scale: 1.04 + r() * 0.04, mouth: 'grin', browTilt: 0.12, hand: 'shaker' }),
+      arm: 0.09, shorts: true, pants: p([0x27365f, 0x2a2c33]), socks: 0xffffff, shoes: 0x3b3f48, sole: 0xf2f2f2, width: 1.15, scale: 1.04 + r() * 0.04, mouth: 'grin', browTilt: 0.12, hand: 'shaker',
+      print: r() < 0.35 ? randomPrint(r) : null }),
     business: () => { const f = r() < 0.6; return { female: f, hairStyle: f ? p(['bob', 'bun', 'pixie', 'wavy']) : p(['short', 'sidepart', 'sidepart']), shirt: p([0x2e4374, 0x3a3f4a, 0x6b2f3a]), longSleeves: true, cuff: 0xffffff,
       pants: 0x4c515d, skirt: f, legs: f ? mix(base.skin, 0x2a2224, 0.55) : undefined, shoes: f ? 0xb3263a : 0x2a1d16, width: 0.95 + r() * 0.06, extras: ['blazer', f ? 'pendant' : 'tie'], hand: 'coffee' }; },
     hipster: () => ({ hair: p([0xb4532a, 0x6b4423, 0x2a1b12]), hairStyle: 'short', hat: { type: 'beanie', c: p([0xe1a43a, 0xc0392b, 0x2f5c40]) }, beard: 'full',
@@ -194,7 +200,7 @@ export function lookFor(kind, seed) {
       shirt: p([0x2fbfad, 0xff8c42, 0x6cc3e8]), shorts: true, pants: 0xcbb27c, socks: 0xffffff, shoes: 0x8a5a3a, sole: 0x5a3a25, width: 1.18 + r() * 0.08, depth: 1.28,
       mouth: 'grin', blush: true, extras: ['flowers', 'camera'], hand: 'icecream' }),
     runner: () => { const c = p([0xff5fa2, 0x2fbfad, 0xf28b30]); return { female: true, hairStyle: p(['ponytail', 'ponytail', 'braids']), tie: c, hat: { type: 'headband', c }, shirt: c, sleeves: 'none',
-      pants: p([0x473a86, 0x2a2c33]), shoes: p([0x9de05a, 0xf4f4f2]), sole: 0xffffff, width: 0.9, hand: 'bottle' }; },
+      pants: p([0x473a86, 0x2a2c33]), shoes: p([0x9de05a, 0xf4f4f2]), sole: 0xffffff, width: 0.9, hand: 'bottle', print: r() < 0.35 ? randomPrint(r) : null }; },
     parent: () => ({ hairStyle: p(['short', 'quiff', 'sidepart', 'buzz']), beard: r() < 0.6 ? 'stubble' : null, width: 1.04, depth: 1.05, browTilt: -0.08, extras: ['baby'], hand: 'bag', baby: p(SKINS), babyHat: p([0xf7c948, 0x6cc3e8, 0xff6fa8]) }),
     kid: () => ({ kid: true, hairStyle: p(['curly', 'short', 'ponytail', 'pigtails', 'afro', 'braids']), shirt: p([0xf7c948, 0x7bc96f, 0xff6fa8, 0x6cc3e8]), stripe: p([0xf28b30, 0xffffff, 0x4b80c8]), shorts: true,
       pants: p([0x3c6fd6, 0xe8423a, 0x2a2c33]), socks: 0xffffff, shoes: p([0xe8423a, 0x3c6fd6, 0x9de05a]), sole: 0xffffff, scale: 0.64 + r() * 0.08, headS: 1.18, mouth: 'grin',
@@ -203,7 +209,8 @@ export function lookFor(kind, seed) {
       longSleeves: r() < 0.4, skirt: f && r() < 0.3, width: 0.92 + r() * 0.28, depth: 1 + r() * 0.25, glasses: r() < 0.2 ? { c: 0x2a2c33, r: 0.05 } : null,
       beard: !f && r() < 0.3 ? p(['full', 'stubble', 'mustache']) : null, hat: r() < 0.15 ? { type: p(['beanie', 'cap']), c: p(TOPS) } : null,
       jacket: r() < 0.25 ? p([0x3a3f4a, 0x6b4a2a, 0x2f5c40, 0x2e4374]) : null, bag: r() < 0.3 ? p([0x2a2c33, 0x8a5a3a, 0xc8743a]) : null, blush: r() < 0.3,
-      mouth: p(['smile', 'smile', 'grin', 'flat']) }; },
+      mouth: p(['smile', 'smile', 'grin', 'flat']), print: r() < 0.4 ? randomPrint(r) : null,
+      pattern: r() < 0.22 ? p(['stripes', 'stripes', 'checks', 'dots', 'zigzag']) : null, patC: p([0xffffff, 0x2a2c33, 0xf7c948, 0x2e4374, 0xe4473d]) }; },
   }[kind] || (() => ({}));
   return { ...base, ...k() };
 }
@@ -213,6 +220,28 @@ export function lookFromSeed(seed) {
   let x = r() * total, i = 0;
   while (x > WEIGHTS[i] && i < WEIGHTS.length - 1) x -= WEIGHTS[i++];
   return lookFor(ARCHETYPES[i], seed);
+}
+
+// a player's own look from the "Your look" editor (shared/skin.js); team = the player's colour, worn when the
+// top is left on "my colour". The store apron and name badge are optional; the print goes on the back too,
+// where the player sees it from the camera (and on the front when there is no apron over it).
+const BUILD = { slim: [0.9, 0.95], regular: [1, 1.02], broad: [1.16, 1.12] };
+const LENS = { small: 0.046, round: 0.056, big: 0.066, shades: 0.06 };
+export function lookFromSkin(skin, team = 0xef4444) {
+  const s = cleanSkin(skin) || cleanSkin({});
+  const tone = SKIN_TONES[s.tone], bottom = CLOTH[s.bottomC], [width, depth] = BUILD[s.build];
+  return {
+    kind: 'player', custom: true, skin: tone, hair: HAIR_COLOURS[s.hairC], hairStyle: s.hair, mouth: s.mouth,
+    beard: s.beard === 'none' ? null : s.beard,
+    glasses: s.glasses === 'none' ? null : { c: INKS[s.glassC], r: LENS[s.glasses], shades: s.glasses === 'shades' },
+    hat: s.hat === 'none' ? null : { type: s.hat, c: CLOTH[s.hatC] },
+    shirt: s.top === -1 ? team : CLOTH[s.top], sleeves: s.sleeves, pattern: s.pattern === 'none' ? null : s.pattern, patC: CLOTH[s.patC],
+    pants: bottom, shorts: s.bottom === 'shorts', skirt: s.bottom === 'skirt' ? bottom : false, legs: s.bottom === 'skirt' ? tone : undefined,
+    socks: s.bottom === 'shorts' ? 0xffffff : null, shoes: CLOTH[s.shoes], sole: s.shoes === 0 ? 0xd8d4cc : undefined,
+    width, depth, scale: 1,
+    apron: s.apron ? 0x1f7a4d : null, badge: s.apron ? 0xe9e6df : null,
+    print: hasPrint(s.print) ? s.print : null, printBack: true,
+  };
 }
 
 // fill in defaults and read the older look fields (booleans, numbered hair styles, colour-only hats)
@@ -225,8 +254,9 @@ function normalize(look) {
   if (typeof L.hairStyle === 'number') L.hairStyle = ['short', 'long', 'bald', 'bun', 'ponytail', 'buzz'][L.hairStyle] || 'short';
   if (L.skirt === true) L.skirt = L.pants;
   L.sleeves ??= L.longSleeves || L.jacket ? 'long' : 'short';
-  L.uniform = L.badge != null;
+  L.uniform = L.badge != null && !L.custom; // a player's own look keeps its clothes under the apron
   if (L.uniform) {
+    L.print = null; L.printBack = false; L.pattern = null; // staff wear plain uniforms
     L.extras = []; L.hand = null; L.headS = 1; L.shoes = 0x2a2c33; L.sole = 0x3b3430; L.legs = L.skirt ? L.legs : undefined; L.buff = false; L.shorts = false; L.socks = null; L.sleeves = look.longSleeves || L.sleeves === 'long' ? 'long' : 'short';
     const hats = [];
     if (L.chef) hats.push({ type: 'chef' });
@@ -243,6 +273,36 @@ function normalize(look) {
 
 // ------------------------------------------------------------------ the character
 export function makeCharacter(look) {
+  Q = FULL;
+  const g = buildCharacter(look);
+  g.userData.look = look;
+  return g;
+}
+
+// Far from the camera a person is drawn with a light copy of the same body: the copy's merged pieces are moved onto
+// the same joints (one skeleton, one animation), shown instead of the full ones by setCharacterFar. Built on demand,
+// one at a time (actors.js), so the light copies never cost a frame hitch all at once.
+export function addLowDetail(ch) {
+  if (ch.userData.lowDone || !ch.userData.look) return;
+  ch.userData.lowDone = true;
+  Q = LIGHT; const low = buildCharacter(ch.userData.look); Q = FULL;
+  const ja = [], jb = [];
+  ch.traverse(o => { if (o.userData.joint) ja.push(o); });
+  low.traverse(o => { if (o.userData.joint) jb.push(o); });
+  if (ja.length !== jb.length) { disposeCharacter(low); return; }
+  const far = !!ch.userData.far;
+  for (const j of ja) for (const m of j.children) if (m.userData.charGeo) { m.userData.lod = 'full'; m.visible = !far; }
+  jb.forEach((j, i) => { for (const m of [...j.children]) if (m.userData.charGeo) { m.userData.lod = 'light'; m.visible = far; ja[i].add(m); } });
+  disposeCharacter(low); // only the empty shell is left
+}
+export function setCharacterFar(ch, far) {
+  if (!!ch.userData.far === far) return;
+  ch.userData.far = far;
+  if (!ch.userData.lowDone) return;
+  ch.traverse(o => { if (o.userData.lod) o.visible = (o.userData.lod === 'light') === far; });
+}
+
+function buildCharacter(look) {
   const L = normalize(look);
   const g = new THREE.Group();
   CUR = { skin: L.skin, hair: L.hair, beard: L.beardC, curl: L.hairStyle === 'curly' || L.hairStyle === 'afro', knit: L.knit ? (L.jacket ?? L.shirt) : null,
@@ -274,11 +334,15 @@ export function makeCharacter(look) {
   // torso: one soft bean shape
   const torso = joint(hips); P.torso = torso;
   const top = L.jacket ?? L.shirt;
-  add(torso, lathe(prof), top, [0, 0, 0], [W, 1, 0.8 * D]);
+  // a patterned shirt (stripes, checks, dots...): its own material, the pattern laid out by height so stripes stay even
+  const patM = L.pattern && !L.jacket && typeof document !== 'undefined' ? patternMat(L.shirt, L.pattern, L.patC ?? 0xffffff) : null;
+  const torsoGeo = lathe(prof);
+  if (patM) heightUV(torsoGeo, 0.03, 0.6);
+  add(torso, torsoGeo, patM ?? top, [0, 0, 0], [W, 1, 0.8 * D]);
   add(torso, cyl(0.1, 0.115, 0.12, 10), skin, [0, 0.6, 0]);
 
   // arms: shoulder ball, upper arm, elbow, forearm, a mitten hand with a thumb
-  const ar = L.arm ?? 0.068, sleeve = L.jacket ?? L.sleeve ?? L.shirt;
+  const ar = L.arm ?? 0.068, sleeve = (patM && !L.sleeve) ? patM : L.jacket ?? L.sleeve ?? L.shirt;
   for (const sd of [-1, 1]) {
     const sh = joint(torso, [sd * (R(0.3) * W + ar * 0.65), 0.465, 0]);
     add(sh, ball(ar * 1.12, 10, 8), L.sleeves === 'none' ? skin : sleeve);
@@ -329,7 +393,7 @@ export function makeCharacter(look) {
 
 // the merged meshes are this character's own; materials are shared and stay
 export function disposeCharacter(obj) {
-  obj.traverse(o => { if (o.userData.charGeo) o.geometry.dispose(); });
+  obj.traverse(o => { if (o.userData.charGeo) { o.geometry.dispose(); releasePrint(o); } });
 }
 
 // ------------------------------------------------------------------ face
@@ -500,6 +564,7 @@ function glasses(f, gl) {
   const r = gl.r ?? 0.05, c = gl.c ?? 0x2a2c33;
   for (const sd of [-1, 1]) {
     add(f, torus(r, 0.011, Math.PI * 2, 18), c, [sd * 0.09, 0.025, 0.24], 1, [0, 0, 0], { shadow: false });
+    if (gl.shades) add(f, cyl(r, r, 0.006, 18), 0x15171c, [sd * 0.09, 0.025, 0.238], 1, [Math.PI / 2, 0, 0], { shadow: false, rough: 0.12 });
     add(f, box(0.012, 0.012, 0.2), c, [sd * (0.09 + r), 0.035, 0.14], 1, [0, 0, 0], { shadow: false });
   }
   add(f, box(Math.max(0.03, 0.18 - 2 * r), 0.012, 0.012), c, [0, 0.035, 0.245], 1, [0, 0, 0], { shadow: false });
@@ -527,8 +592,86 @@ function onFront(P, x, y, out = 0.006) {
   const rx = P.R(y) * P.W, rz = P.R(y) * 0.8 * P.D;
   return [x, y, rz * Math.sqrt(Math.max(0, 1 - (x * x) / (rx * rx))) + out];
 }
+// ------------------------------------------------------------------ patterned fabric
+const patMats = new Map();
+const hexCss = (h) => '#' + new THREE.Color(h).getHexString();
+const PATTERN_REPEAT = { stripes: [1, 4], checks: [7, 4.5], dots: [9, 5.5], zigzag: [8, 5], camo: [2.5, 1.6] };
+function patternMat(base, kind, ink) {
+  const key = `${base}|${kind}|${ink}`;
+  if (patMats.has(key)) return patMats.get(key);
+  const n = 128, c = document.createElement('canvas'); c.width = c.height = n;
+  const g = c.getContext('2d'), B = hexCss(base), I = hexCss(ink);
+  g.fillStyle = B; g.fillRect(0, 0, n, n); g.fillStyle = I; g.strokeStyle = I;
+  const dot = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
+  if (kind === 'stripes') { g.fillRect(0, 10, n, 22); g.fillRect(0, 74, n, 22); }
+  else if (kind === 'checks') { // a soft plaid: wide bands crossing, darker where they meet, a thin line between
+    g.globalAlpha = 0.5; g.fillRect(0, 0, n, 44); g.fillRect(0, 0, 44, n); g.globalAlpha = 0.35; g.fillRect(0, 84, n, 6); g.fillRect(84, 0, 6, n); g.globalAlpha = 1;
+  } else if (kind === 'dots') { dot(32, 32, 13); dot(96, 96, 13); } // staggered polka dots once tiled
+  else if (kind === 'zigzag') {
+    g.lineWidth = 12; g.lineJoin = 'miter';
+    for (const y0 of [28, 92]) { g.beginPath(); g.moveTo(-16, y0 + 16); for (let x = 0; x <= n + 32; x += 32) g.lineTo(x, y0 + ((x / 32) % 2 ? 16 : -16)); g.stroke(); }
+  } else if (kind === 'camo') { // blobs in the ink and a mix of both colours, tiling at the edges
+    const r = rng(7), mid = hexCss(mix(base, ink, 0.5));
+    for (let i = 0; i < 26; i++) {
+      g.fillStyle = i % 2 ? I : mid; const x = r() * n, y = r() * n, rx = 10 + r() * 16, ry = 7 + r() * 11, a = r() * 3;
+      for (const ox of [-n, 0, n]) for (const oy of [-n, 0, n]) { g.beginPath(); g.ellipse(x + ox, y + oy, rx, ry, a, 0, Math.PI * 2); g.fill(); }
+    }
+  }
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = 4;
+  map.repeat.set(...(PATTERN_REPEAT[kind] || [4, 4]));
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, map, roughness: 0.82 });
+  const cloth = surface('cloth'); if (cloth?.bump) { m.bumpMap = cloth.bump; m.bumpScale = cloth.scale; }
+  patMats.set(key, m);
+  return m;
+}
+// texture v by height (y0..y1) instead of along the outline, so the pattern is not squeezed on the shoulders
+function heightUV(geo, y0, y1) {
+  const pos = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setY(i, (pos.getY(i) - y0) / (y1 - y0));
+  uv.needsUpdate = true;
+}
+
+// ------------------------------------------------------------------ shirt prints (words, pictures, doodles)
+// One material per different print, shared by everyone wearing it and freed when the last one is removed
+// (releasePrint, from disposeCharacter / disposeOwned).
+const printMats = new Map();
+function printMat(pr) {
+  const key = JSON.stringify(pr);
+  let m = printMats.get(key);
+  if (m) return m;
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  drawPrint(c.getContext('2d'), 256, pr);
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
+  m = new THREE.MeshStandardMaterial({ map, transparent: true, alphaTest: 0.04, depthWrite: false, roughness: 0.72, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  m.userData.print = { key, refs: 0 };
+  printMats.set(key, m);
+  return m;
+}
+// one print material that is never freed, so the drawing program for shirt prints stays ready (warmup.js)
+export function printKeeper() { const m = printMat({ text: '', icon: 'star', ink: 0, doodle: '', pens: [1, 2, 7] }); m.userData.print.refs++; return m; }
+export function releasePrint(mesh) {
+  const pr = mesh.material?.userData?.print;
+  if (!pr || --pr.refs > 0) return;
+  printMats.delete(pr.key); mesh.material.map.dispose(); mesh.material.dispose();
+}
+// the print sits on the chest (or between the shoulder blades), following the curve of the shirt
+function printPatch(P, m, back) {
+  const prof = P.L.buff ? BUFF : SHIRT, y0 = 0.19, y1 = 0.48, n = 10, pts = [], w = 1.2;
+  for (let i = 0; i <= n; i++) { const y = y0 + (y1 - y0) * i / n; pts.push(new THREE.Vector2(radiusAt(prof, y) + 0.007, y)); }
+  add(P.torso, new THREE.LatheGeometry(pts, 14, (back ? Math.PI : 0) - w / 2, w), m, [0, 0, 0], [P.W, 1, 0.8 * P.D], [0, 0, 0], { shadow: false });
+}
+function wearPrint(P, L) {
+  if (!L.print || typeof document === 'undefined') return;
+  const m = printMat(L.print);
+  if (!L.apron && !L.jacket) printPatch(P, m, false);
+  if (L.printBack) printPatch(P, m, true);
+}
+
 function dress(P, L) {
   const t = P.torso;
+  wearPrint(P, L);
   if (L.jacket) shell(P, L.shirt, 0.08, 0.56, -0.28, 0.56, 0.004); // the shirt showing under an open jacket
   for (const x of L.extras ?? []) switch (x) {
     case 'buttons': for (const y of [0.16, 0.26, 0.36, 0.45]) add(t, ball(0.018, 6, 4), 0xf7ecd2, onFront(P, 0, y, 0.004)); break;
@@ -707,6 +850,7 @@ function mergeJoints(g) {
       const merged = mergeGeometries(b.geos, false); b.geos.forEach(x => x.dispose());
       const mesh = new THREE.Mesh(merged, b.mat);
       mesh.castShadow = b.shadow; mesh.receiveShadow = true; mesh.userData.charGeo = true;
+      if (b.mat.userData.print) b.mat.userData.print.refs++;
       j.add(mesh);
       if (b.mouth) P.mouth = mesh;
     }

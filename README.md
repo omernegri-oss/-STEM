@@ -149,6 +149,30 @@ npm run test:browser        # 2-player browser playthrough (needs Playwright + C
 npm run test:online         # online play by code: website and game-server hosts and friends (local PeerServer)
 node tests/browser-ui.mjs   # UI flows: butcher counter, build card, panels, events, report
 npm run showcase            # builds a level-10 store and saves screenshots (SHOTS=dir)
+npm run test:look           # "Your look" editor: prints, doodles, a friend sees it, the server cleans it
+npm run test:all            # everything above that runs headless, plus the static build, phone, stairs and soak
 ```
 
 Saves are written to `saves/` (override with `SAVES_DIR`). Port via `PORT` (default 3000).
+
+## Measuring performance
+
+Open the game with `?bench` in the address (web version), for example
+`https://omernegri-oss.github.io/-STEM/?bench`. It builds the same busy store every time (two floors, full
+shelves, six staff, about 15 shoppers at 3x speed), stands at the entrance, warms up for 10 seconds and measures
+30 seconds on that computer: frame rate, slow frames (over 50 and 100 ms), long tasks, draw calls, triangles and
+load times. `?bench=low`, `?bench=medium` or `?bench=high` picks the graphics level. Your settings and saved stores
+are left as they were; the benchmark store is deleted afterwards. **Copy results** puts the numbers on the
+clipboard.
+
+On test links (Vercel preview deployments) the version from before the current upgrade is also built, at `/old/`
+(`tools/build-old.mjs`), so both can be measured on the same computer: `<test link>/?bench` and
+`<test link>/old/?bench`.
+
+Without a graphics card (headless Chromium renders on the CPU), compare two builds in the same run:
+
+```bash
+node tools/build-static.mjs                                  # dist/
+GFX=low VW=960 node tests/perf-bench.mjs dist new            # one JSON line: fps, p95, stutters, draw calls, ...
+GFX=low VW=960 PROFILE=1 node tests/perf-bench.mjs dist new  # also where the main thread's time goes
+```

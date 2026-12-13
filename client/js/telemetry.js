@@ -1,7 +1,7 @@
 // Anonymous usage statistics and error reports, so the developer can see how many people play and what breaks.
-// What is sent: a random id made in this browser (no name, no account), web or app, the kind of device (phone, tablet
-// or computer, and its system), the build, whether you are in a store, and JavaScript errors (message and stack
-// trace). Nothing else. Players can turn it off in Settings. Feedback (the in-game button) is sent only when the
+// What is sent: a random id made in this browser (no name, no account), a random id for this start of the game, web or
+// app, the kind of device (phone, tablet or computer, and its system), the build, whether you are in a store, and
+// JavaScript errors (message and stack trace). Nothing else. Players can turn it off in Settings. Feedback (the in-game button) is sent only when the
 // player writes it and presses Send.
 import { BUILD } from './version.js';
 
@@ -11,8 +11,12 @@ export const STATS_URL = 'https://store-henna-gamma-93.vercel.app/api/t';
 const off = () => { try { return localStorage.getItem('st_stats') === '0'; } catch { return false; } };
 export const telemetryAllowed = () => !off();
 export function setTelemetry(on) { try { localStorage.setItem('st_stats', on ? '1' : '0'); } catch {} if (on) beat(); }
-// never from automated tests, and never when there is no service
-const enabled = () => !!STATS_URL && !window.ST_NO_ONLINE && !navigator.webdriver && !off();
+// never from automated tests, and never when there is no service (the dashboard's own test points the game at a
+// stand-in service with ST_STATS_URL)
+const URL_ = () => window.ST_STATS_URL || STATS_URL;
+const enabled = () => !!URL_() && (!!window.ST_STATS_URL || (!window.ST_NO_ONLINE && !navigator.webdriver)) && !off();
+// this start of the game (a page load, a start of the app): the dashboard counts sessions with it
+let SESSION = ''; try { SESSION = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join(''); } catch {}
 
 function uid() {
   try {
@@ -31,22 +35,22 @@ const version = () => (window.desktopApp ? `app ${window.desktopApp.info?.versio
 function send(obj) {
   const u = uid(); if (!u || !enabled()) return;
   // text/plain keeps this a "simple" request: no CORS preflight
-  try { fetch(STATS_URL, { method: 'POST', body: JSON.stringify({ ...obj, u, p: platform(), v: version(), d: device(), o: system() }), headers: { 'content-type': 'text/plain' }, keepalive: true, mode: 'cors', credentials: 'omit' }).catch(() => {}); } catch {}
+  try { fetch(URL_(), { method: 'POST', body: JSON.stringify({ ...obj, u, p: platform(), v: version(), d: device(), o: system() }), headers: { 'content-type': 'text/plain' }, keepalive: true, mode: 'cors', credentials: 'omit' }).catch(() => {}); } catch {}
 }
-// feedback from the in-game button: a bug, a complaint, a request or an idea. It goes to the developer's private
-// page; nobody answers back. Resolves to 'sent', 'busy' (too many in an hour), 'offline' or 'test'.
-export const FEEDBACK_KINDS = ['bug', 'complaint', 'request', 'idea', 'other'];
+// feedback from the in-game button: a complaint, a request, a bug report or something else. It goes to the owner's
+// private dashboard; nobody answers back. Resolves to 'sent', 'busy' (too many in an hour), 'offline' or 'test'.
+export const FEEDBACK_KINDS = ['complaint', 'request', 'bug', 'other'];
 export async function sendFeedback(kind, text) {
-  if (!STATS_URL || window.ST_NO_ONLINE || navigator.webdriver) return 'test';
+  if (!URL_() || (!window.ST_STATS_URL && (window.ST_NO_ONLINE || navigator.webdriver))) return 'test';
   const u = uid() || 'anon' + Math.random().toString(36).slice(2, 10);
   try {
-    const r = await fetch(STATS_URL, { method: 'POST', body: JSON.stringify({ t: 'fb', k: kind, m: String(text).slice(0, 600), u, p: platform(), v: version(), d: device(), o: system(), w: state().where }), headers: { 'content-type': 'text/plain' }, mode: 'cors', credentials: 'omit' });
+    const r = await fetch(URL_(), { method: 'POST', body: JSON.stringify({ t: 'fb', k: kind, m: String(text).slice(0, 600), u, p: platform(), v: version(), d: device(), o: system(), w: state().where }), headers: { 'content-type': 'text/plain' }, mode: 'cors', credentials: 'omit' });
     return r.ok ? 'sent' : r.status === 429 ? 'busy' : 'offline';
   } catch { return 'offline'; }
 }
 
 let state = () => ({ inStore: false, where: 'menu' });
-function beat() { const s = state(); if (document.hidden && !s.inStore) return; send({ t: 'hb', s: s.inStore ? 1 : 0 }); }
+function beat() { const s = state(); if (document.hidden && !s.inStore) return; send({ t: 'hb', s: s.inStore ? 1 : 0, ...(SESSION ? { ss: SESSION } : {}) }); }
 
 const reported = new Set();
 // an error report: at most 8 different ones per session
@@ -64,5 +68,5 @@ export function initTelemetry(getState) {
   beat();
   setInterval(beat, 45000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) beat(); });
-  addEventListener('pagehide', () => { const u = uid(); if (u && enabled() && navigator.sendBeacon) navigator.sendBeacon(STATS_URL, JSON.stringify({ t: 'bye', u })); });
+  addEventListener('pagehide', () => { const u = uid(); if (u && enabled() && navigator.sendBeacon) navigator.sendBeacon(URL_(), JSON.stringify({ t: 'bye', u })); });
 }

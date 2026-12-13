@@ -25,7 +25,7 @@
         </div>
         <div class="field">
           <label>Your color</label>
-          <div id="m-colors" class="color-row"></div>
+          <div class="color-look"><div id="m-colors" class="color-row"></div><button id="m-look" class="btn">👕 Your look</button></div>
         </div>
         <div class="menu-actions">
           <button id="m-create" class="btn big primary">New Store</button>
@@ -180,6 +180,7 @@
       <p class="note">Low: fastest, no shadows. Medium: shadows. High: adds soft shading and glow (needs a good graphics card).</p>
       <label class="set-check"><input type="checkbox" id="set-auto" /> Lower the quality automatically when the game runs slowly</label>
       <label class="set-check"><input type="checkbox" id="set-fps" /> Show frames per second</label>
+      <label class="set-check"><input type="checkbox" id="set-prints" /> Show words and drawings on other players' clothes</label>
       <label class="set-check"><input type="checkbox" id="set-stats" /> Send anonymous usage statistics and error reports</label>
       <p class="note">Helps fix bugs. Only a random id, web or app, the kind of device (phone, tablet or computer), the game version and error messages are sent: no name, no account, nothing personal.</p>
       <div class="set-row"><label for="set-sens">Mouse sensitivity</label><input type="range" id="set-sens" min="0.3" max="3" step="0.1" /><b id="set-sens-v"></b></div>
@@ -188,17 +189,27 @@
       <div class="set-row"><label>Music style</label><div id="set-mstyle" class="seg"><button data-ms="lounge">Lounge</button><button data-ms="upbeat">Upbeat</button><button data-ms="calm">Calm</button></div></div>
       <div class="set-row"><label for="set-cheat">Code</label><input type="password" id="set-cheat" maxlength="40" autocomplete="off" placeholder="Optional" /><button class="btn small" id="set-cheat-ok">OK</button></div>
       <p class="note" id="set-cheat-msg"></p>
+      <div class="set-row"><label>Your look</label><button class="btn small" id="set-look">👕 Change your character and clothes</button></div>
       <div class="set-row"><label>Feedback</label><button class="btn small" id="set-feedback">💬 Report a problem or send an idea</button></div>
       <div style="text-align:center;margin-top:14px"><button class="btn primary" id="set-close">Done</button></div>
     </div></div>
     <!-- feedback: goes to the developer's private page (api/t.js); nobody answers back -->
     <div id="feedback" class="overlay hidden"><div class="ov-card fb-card">
       <h2>Feedback</h2>
-      <p>Found a bug, something annoying, or have an idea? Tell the developer. You don't need a name, and no one will answer back.</p>
-      <div id="fb-kind" class="seg"><button data-k="bug">🐞 Bug</button><button data-k="complaint">😠 Complaint</button><button data-k="request">🙏 Request</button><button data-k="idea">💡 Idea</button></div>
+      <p>Something annoying, an idea, or a bug? Tell the developer. You don't need a name, and no one will answer back.</p>
+      <div id="fb-kind" class="seg"><button data-k="complaint">😠 Complaint</button><button data-k="request">🙏 Request</button><button data-k="bug">🐞 Bug report</button><button data-k="other">💬 Other</button></div>
       <textarea id="fb-text" maxlength="600" rows="5" dir="auto" placeholder="Write here, in any language…"></textarea>
       <div class="fb-foot"><span id="fb-msg" class="note"></span><span id="fb-count" class="note">0 / 600</span></div>
       <div class="fb-actions"><button class="btn" id="fb-cancel">Cancel</button><button class="btn primary" id="fb-send" disabled>Send</button></div>
+    </div></div>
+    <!-- your look: the character editor (looks.js) -->
+    <div id="look" class="overlay hidden"><div class="ov-card look-card">
+      <h2>Your look</h2>
+      <div class="look-wrap">
+        <div class="look-stage"><canvas id="look-3d"></canvas><span class="note">Drag to turn</span></div>
+        <div class="look-ctrl"><div id="look-tabs" class="seg"></div><div id="look-panel"></div></div>
+      </div>
+      <div class="look-actions"><button class="btn" id="look-random">🎲 Surprise me</button><button class="btn" id="look-reset">Reset</button><span></span><button class="btn" id="look-cancel">Cancel</button><button class="btn primary" id="look-done">Done</button></div>
     </div></div>
     <div id="cheat" class="overlay hidden"><div class="ov-card cheat-card">
       <h2>Cheat mode</h2>

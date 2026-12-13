@@ -1,6 +1,7 @@
 // A multiplayer room: up to 4 players sharing one supermarket. Owns the Game and the network fan-out.
 import { Game } from './game.js';
 import { MAX_PLAYERS, TICK_RATE, PLAYER_COLORS, PLAYER_ROLES } from '../shared/data.js';
+import { cleanSkin } from '../shared/skin.js';
 
 const r2 = v => Math.round(v * 100) / 100;
 const REACTIONS = new Set(['😡', '😵', '💢']);
@@ -91,12 +92,12 @@ export class Room {
     return {
       t: 'lobby', code: this.code, started: this.started, isPublic: this.isPublic, storeName: this.game.s.name,
       day: this.game.s.day, loaded: !!this.game.s.name,
-      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, role: p.role, host: p.host })),
+      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, role: p.role, host: p.host, skin: p.skin })),
     };
   }
   sendLobby() { this.broadcast(this.lobbyView()); }
   sendPlayers() {
-    this.broadcast({ t: 'pl', players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, role: p.role, host: p.host })) });
+    this.broadcast({ t: 'pl', players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, role: p.role, host: p.host, skin: p.skin })) });
   }
   sendFullState(p) {
     this.send(p, { t: 'w', world: this.game.worldView() });
@@ -120,6 +121,7 @@ export class Room {
         if (msg.color && PLAYER_COLORS.includes(msg.color) && ![...this.players.values()].some(o => o !== p && o.color === msg.color)) p.color = msg.color;
         if (msg.role && PLAYER_ROLES[msg.role]) p.role = msg.role;
         if (msg.name) p.name = String(msg.name).slice(0, 16);
+        if ('skin' in msg) p.skin = cleanSkin(msg.skin) || undefined; // the player's own look (checked: palette values only)
         this.sendLobby(); this.sendPlayers();
         return;
       }

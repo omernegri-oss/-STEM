@@ -22,7 +22,8 @@ export class Input {
     this.canvas = canvas;
     // typing in a visible text box (chat, a price): the game ignores keys. A hidden box (the store-name field after
     // naming, a menu field) must not swallow WASD
-    const typing = () => { const a = document.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT') && a.offsetParent !== null; };
+    // (the "Your look" editor also keeps the keys while it is open)
+    const typing = () => { const a = document.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT') && a.offsetParent !== null || document.getElementById('look')?.classList.contains('hidden') === false; };
     this.typing = typing;
     addEventListener('keydown', (e) => {
       if (typing()) return;

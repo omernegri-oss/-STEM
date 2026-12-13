@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FURNITURE, CATEGORIES, PRODUCT_MAP, slotRegions } from '/shared/data.js';
 import { PRODUCT_GEOS, productMaterials, packagingTexture } from './products3d.js';
 import { surfaceMaps, pbrShared } from './textures.js';
+import { releasePrint } from './people.js';
 
 // shared plain materials by colour
 const matCache = new Map();
@@ -58,7 +59,7 @@ export function slotLayout(type) { return slotRegions(type); }
 // free the per-object GPU resources of a removed object (only things marked as owned; caches stay)
 export function disposeOwned(obj) {
   obj.traverse(o => {
-    if (o.userData.charGeo) o.geometry.dispose(); // a person's merged body parts (people.js)
+    if (o.userData.charGeo) { o.geometry.dispose(); releasePrint(o); } // a person's merged body parts (people.js) and shirt print
     if (!o.userData.owned) return;
     if (o.material && !o.userData.sharedMat) o.material.dispose();
     if (o.userData.ownGeo && o.geometry) o.geometry.dispose();

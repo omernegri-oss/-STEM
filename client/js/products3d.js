@@ -3,6 +3,8 @@
 //   label band of a can, bottle, jar or tub carries the package art, centred on the front.
 // - Fresh food is modelled one product at a time (an apple has a stem and a leaf, bananas come in a bunch, a steak
 //   has a fat rim and marbling, eggs sit in their carton) with small painted textures for peel, marbling and grain.
+// - Bags match what is in them (BAGS): puffed-up shiny crisp bags, lumpy frosty frozen bags with a clear window,
+//   paper sacks of flour and sugar that stand like blocks, rice with a crimped top, a stand-up pouch of dumplings.
 // - Bread is made to look real: a baked crust (colour, bumps, cracks and blisters in a normal map), browner on top,
 //   scoring cuts that open onto pale crumb with a raised "ear", and a dusting of flour.
 // unitGeo(p) is the geometry of one unit of a product; productMaterials(p) the matching material array (one per
@@ -241,8 +243,8 @@ const CUTS = {
 // the crimped end seal of a bag: a flat strip of film (y 0..h, centred on x) cut in a zig-zag along its top edge.
 // The fine pressed ridges are in its normal map: u runs in ridges (one per CRIMP metres), so the tile repeats.
 const BAG_SEAL = 0.085, CRIMP = 0.0022;
-function crimpSeal(w, h, tooth) {
-  const n = Math.max(3, Math.round(w / tooth * DETAIL)), pos = [], nor = [], uv = [], idx = []; // fewer, bigger teeth far away
+function crimpSeal(w, h, tooth) { // tooth 0: a straight cut edge
+  const n = tooth ? Math.max(3, Math.round(w / tooth * DETAIL)) : 4, pos = [], nor = [], uv = [], idx = []; // fewer, bigger teeth far away
   for (let i = 0; i <= 2 * n; i++) {
     const x = (i / (2 * n) - 0.5) * w, top = h - (i % 2 ? tooth * 0.75 : 0);
     pos.push(x, 0, 0, x, top, 0); nor.push(0, 0, 1, 0, 0, 1); uv.push(x / CRIMP, 0, x / CRIMP, top / h);
@@ -252,6 +254,89 @@ function crimpSeal(w, h, tooth) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx); return g;
 }
+// ---- bags: each bag product comes in the kind of bag it has in real shops (all fit the shelf space of a 'bag')
+//  pillow:  a film tube sealed at both ends with crimped zig-zag seals: crisps puffed up with air in shiny metallised
+//           film; frozen fries and vegetables in frosty film, lumpy with what is inside, with a clear window
+//  brick:   a filled block with a flat base that stands up: paper sacks of flour (the top folded down flat over the
+//           front) and sugar (a flat glued top), rice in glossy film with round shoulders up to a crimped top
+//  standup: a stand-up pouch: a round gusset base, the body thinning to a flat straight top seal
+export const BAGS = {
+  chips: { kind: 'pillow', w: 0.17, h: 0.25, d: 0.08, film: 'metal' },
+  fries: { kind: 'pillow', w: 0.165, h: 0.25, d: 0.07, film: 'frost', lumps: 'fries', window: 'fries' },
+  veggies: { kind: 'pillow', w: 0.155, h: 0.235, d: 0.066, film: 'frost', lumps: 'peas', window: 'veggies' },
+  rice: { kind: 'brick', w: 0.14, h: 0.215, d: 0.066, film: 'gloss', top: 'crimp', window: 'rice' },
+  flour: { kind: 'brick', w: 0.135, h: 0.235, d: 0.075, film: 'paper', top: 'fold', field: 0x9a6a36 },
+  sugar: { kind: 'brick', w: 0.12, h: 0.175, d: 0.072, film: 'paper', top: 'flat', field: 0x2f6fc0 },
+  dumplings: { kind: 'standup', w: 0.16, h: 0.235, d: 0.075, film: 'gloss', window: 'dumplings' },
+};
+const BRICK_SEAL = 0.02, POUCH_SEAL = 0.024, FOLD = 0.032; // crimped top of a film brick; flat top seal of a pouch; the folded-down top of a paper sack
+// the printed front of a bag (the label art covers it): its size in metres
+export function bagFace(p) {
+  const B = BAGS[p.id];
+  if (!B) { const d = D[p.shape] || D.box; return { w: d.w, h: p.shape === 'bag' ? d.h * (1 - 2 * BAG_SEAL) : d.h }; }
+  if (B.kind === 'pillow') return { w: B.w, h: B.h * (1 - 2 * BAG_SEAL) };
+  if (B.kind === 'standup') return { w: B.w, h: B.h - POUCH_SEAL };
+  return { w: B.w, h: B.h - (B.top === 'crimp' ? BRICK_SEAL : 0) };
+}
+// what fills a frozen bag pushes the film out in little lumps: round peas, long fries (only up close)
+const lumpAt = (kind, x, y) => kind === 'fries'
+  ? Math.max(0, Math.sin(x * 260 + Math.sin(y * 21) * 4 + y * 70)) * (0.55 + 0.45 * Math.sin(y * 95 + x * 30))
+  : Math.max(0, Math.sin(x * 330 + Math.sin(y * 170) * 1.6)) * Math.max(0, Math.sin(y * 330 + Math.sin(x * 150) * 1.6)) * 1.6;
+function pillowBag(B) {
+  const bw = B.w, bh = B.h, bd = B.d, sealH = BAG_SEAL * bh, bodyH = bh - 2 * sealH + 0.012, lumps = B.lumps && DETAIL === 1;
+  const bag = new BoxG(bw, bodyH, bd, lumps ? 13 : 8, lumps ? 17 : 10, 2), pos = bag.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const X = pos.getX(i), Y = pos.getY(i), x = X / (bw / 2), y = Y / (bodyH / 2);
+    // crisps are blown up with air: rounder all over; food packed in film is flatter, with a fuller middle
+    const fill = B.film === 'metal' ? (0.22 + 0.78 * Math.sqrt(Math.max(0, 1 - x * x))) * (1 - Math.pow(Math.abs(y), 2.4)) : (0.12 + 0.88 * (1 - x * x)) * (1 - Math.pow(Math.abs(y), 3));
+    let z = pos.getZ(i) * Math.max(0.02, fill);
+    if (lumps) z += Math.sign(z) * lumpAt(B.lumps, X, Y) * 0.0035 * (1 - x * x) * (1 - y ** 4);
+    pos.setZ(i, z); pos.setX(i, X * (1 - (B.film === 'metal' ? 0.08 : 0.05) * (1 - y * y))); // the filled middle pulls the folded sides in
+  }
+  bag.computeVertexNormals();
+  const seal = crimpSeal(bw, sealH + 0.006, 0.0045);
+  return model().add(bag, ['side', 'side', 'top', 'top', 'label', 'back'])
+    .add(seal, 'seal', tf(0, bodyH / 2 - 0.006, 0)).add(seal, 'seal', tf(0, -bodyH / 2 + 0.006, 0, 0, 0, Math.PI));
+}
+function brickBag(B) {
+  const { w, d } = B, paper = B.film === 'paper', sealH = B.top === 'crimp' ? BRICK_SEAL : 0, bodyH = B.h - sealH;
+  // film: round shoulders pinched shut into the crimped seal over the top 14%
+  const pinch = (ny) => B.top === 'crimp' ? Math.max(0.05, Math.sqrt(Math.max(0, 1 - (Math.max(0, ny - 0.86) / 0.14) ** 2))) : 1;
+  const g = new BoxG(w, bodyH, d, 6, B.top === 'crimp' ? 18 : 12, 4), pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i), z = pos.getZ(i); const y = pos.getY(i), nx = x / (w / 2), ny = y / bodyH + 0.5, nz = z / (d / 2);
+    z *= 1 + (paper ? 0.05 : 0.09) * (1 - nx ** 4) * (1 - (2 * ny - 1) ** 4); // the contents push the big faces out a little
+    if (paper) x -= Math.sign(x) * 0.007 * (1 - nz * nz) * smooth(0.8, 1, Math.abs(nx)) * smooth(0, 0.06, ny); // the side gusset folds in
+    else x *= 1 - 0.035 * (1 - (2 * ny - 1) ** 2); // film pulls in at the waist
+    pos.setXYZ(i, x, y, z * pinch(ny));
+  }
+  g.computeVertexNormals();
+  const m = model().add(g, ['side', 'side', paper ? 'ptop' : 'top', paper ? 'ptop' : 'top', 'label', 'back']);
+  if (B.top === 'crimp') m.add(crimpSeal(w * 0.97, sealH + 0.006, 0.004), 'seal', tf(0, bodyH / 2 - 0.006, 0));
+  if (B.top === 'fold') { // the mouth of the sack folded down flat over the front: two layers of paper with a rounded fold
+    // the flap carries the top of the front print (the print runs on over the fold), the fold itself is plain paper
+    const fz = d / 2 + 0.0012, flap = softBox(w * 0.995, FOLD, 0.004, 0.0018), fu = flap.attributes.uv, k = FOLD / bodyH;
+    for (let i = 0; i < fu.count; i++) fu.setY(i, 1 - k + fu.getY(i) * k);
+    m.add(flap, 'label', tf(0, bodyH / 2 - FOLD / 2 + 0.0015, fz - 0.0008));
+    m.add(cyl(0.0024, 0.0024, w * 0.995, 8), 'ptop', tf(0, bodyH / 2 + 0.0004, fz - 0.002, 0, 0, Math.PI / 2));
+  }
+  return m;
+}
+function standupBag(B) {
+  const { w, d } = B, bodyH = B.h - POUCH_SEAL + 0.004;
+  const g = new BoxG(w, bodyH, d, 8, 14, 2), pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const nx = pos.getX(i) / (w / 2), ny = clamp01(pos.getY(i) / bodyH + 0.5);
+    // widest just above the base (the gusset opens out into an oval foot), thinning to nothing at the top seal
+    const prof = Math.pow(Math.max(0, 1 - ny ** 2.2), 0.8) * (1 - 0.22 * (1 - smooth(0, 0.08, ny)));
+    pos.setZ(i, pos.getZ(i) * Math.max(0.02, prof * (1 - 0.8 * nx ** 6)));
+    pos.setX(i, pos.getX(i) * (1 - 0.03 * smooth(0.12, 0.5, ny) * (1 - smooth(0.5, 0.9, ny)))); // a little waist
+  }
+  g.computeVertexNormals();
+  return model().add(g, ['side', 'side', 'top', 'top', 'label', 'back'])
+    .add(crimpSeal(w, POUCH_SEAL + 0.004, 0), 'seal', tf(0, bodyH / 2 - 0.004, 0));
+}
+const bagModel = (B) => B.kind === 'pillow' ? pillowBag(B) : B.kind === 'brick' ? brickBag(B) : standupBag(B);
 // a soft window over an angle range [a0, a1] (a1 may pass 2π)
 const winA = (a, [a0, a1], soft = 0.3) => Math.max(...[a, a + Math.PI * 2].map(t => smooth(a0 - soft, a0, t) * (1 - smooth(a1, a1 + soft, t))));
 function cutSlab(C) {
@@ -316,20 +401,9 @@ function build(IG = ID_GEO, IM = ID_MATS, SM = SHAPE_MATS) {
   put('box', model().add(softBox(D.box.w, D.box.h, D.box.d, 0.011), ['side', 'side', 'top', 'top', 'label', 'back']));
   put('flatbox', model().add(softBox(D.flatbox.w, D.flatbox.h, D.flatbox.d, 0.01), ['side', 'side', 'label', 'top', 'label', 'back']));
   // pillow bag: a filled film tube, pinched shut at both ends into crimped seals with a zig-zag cut edge;
-  // the picture on the front, the nutrition panel on the back
-  {
-    const bw = D.bag.w, bh = D.bag.h, bd = D.bag.d, sealH = BAG_SEAL * bh, bodyH = bh - 2 * sealH + 0.012;
-    const bag = new BoxG(bw, bodyH, bd, 8, 10, 2), pos = bag.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i) / (bw / 2), y = pos.getY(i) / (bodyH / 2);
-      pos.setZ(i, pos.getZ(i) * Math.max(0.02, (0.12 + 0.88 * (1 - x * x)) * (1 - Math.pow(Math.abs(y), 3))));
-      pos.setX(i, pos.getX(i) * (1 - 0.05 * (1 - y * y)));   // the filled middle pulls the folded sides in a little
-    }
-    bag.computeVertexNormals();
-    const seal = crimpSeal(bw, sealH + 0.006, 0.0045);
-    put('bag', model().add(bag, ['side', 'side', 'top', 'top', 'label', 'back'])
-      .add(seal, 'seal', tf(0, bodyH / 2 - 0.006, 0)).add(seal, 'seal', tf(0, -bodyH / 2 + 0.006, 0, 0, 0, Math.PI)));
-  }
+  // the picture on the front, the nutrition panel on the back. Each bag product has its own bag (BAGS).
+  put('bag', pillowBag({ ...D.bag }));
+  for (const [id, B] of Object.entries(BAGS)) byId(id, bagModel(B));
   // --- cans: label band between rolled metal rims
   const canParts = (m, r, h) => m.add(band(r, r, 0.011, h - 0.013, 16, 2), 'label')
     .add(lathe([[0.0005, 0.003], [r * 0.8, 0], [r * 0.97, 0.003], [r, 0.011]], 16), 'metal')
@@ -732,10 +806,13 @@ const BRAND_STYLE = {
   'Citrus Clean': { bg: '#ffffff', ink: '#1d2a12', accent: '#e8c21a', brandFont: '700 24px "Barlow Condensed"', nameFont: '"Barlow Condensed"', nameWeight: 700, layout: 'band' },
   'Brightwave': { bg: '#0f8a4a', ink: '#ffffff', accent: '#ffd400', brandFont: '26px "Archivo Black"', nameFont: '"Barlow Condensed"', nameWeight: 700, layout: 'burst' },
   'Silk & Shine': { bg: '#ffffff', ink: '#0d2a5c', accent: '#1d4ed8', brandFont: '700 24px Barlow', nameFont: 'Barlow', nameWeight: 700, layout: 'clean' },
+  'Crunchtown': { bg: '#d42a1e', ink: '#ffffff', accent: '#ffd23f', brandFont: '23px "Archivo Black"', nameFont: '"Barlow Condensed"', nameWeight: 700, layout: 'snack' },
+  'Lotus Kitchen': { bg: '#7d1c1c', ink: '#fff3d6', accent: '#e8b84a', brandFont: 'italic 700 26px "Playfair Display"', nameFont: '"Barlow Condensed"', nameWeight: 700, layout: 'dark' },
   'Rosewood': { bg: '#fbe9ef', ink: '#5a1f35', accent: '#c2416c', brandFont: '28px Pacifico', nameFont: 'Barlow', nameWeight: 600, layout: 'heritage' },
 };
 const BRANDS = Object.keys(BRAND_STYLE);
 const BRAND_FOR = { pasta: 'Casa Bella', tomsauce: 'Casa Bella', olives: 'Casa Bella', salami: 'Casa Bella', truffle: 'Maple & Co', wine: 'Maple & Co', wagyu: 'Maple & Co', honey: 'Golden Fields', flour: 'Golden Fields', cereal: 'Golden Fields',
+  chips: 'Crunchtown', dumplings: 'Lotus Kitchen', fries: 'Nordic Choice',
   bread: "Miller's", rolls: "Miller's", baguette: "Miller's", croissant: "Miller's", sugar: 'Pantry Pride', rice: 'Pantry Pride', beans: 'Pantry Pride', toiletpaper: 'CloudSoft', detergent: 'Brightwave', washpowder: 'Brightwave', bleach: 'Citrus Clean', dishsoap: 'Citrus Clean', shampoo: 'Silk & Shine', soap: 'Rosewood', water: 'Nordic Choice', fishsticks: 'Blue Harbor', sushi: 'Blue Harbor', milk: 'Valley Farms', butter: 'Valley Farms', cream: 'Valley Farms', eggs: 'Sunny Farm', yogurt: 'Sunny Farm',
   salad: 'Daily Fresh', hummus: 'Daily Fresh', mozzarella: 'Casa Bella', bluecheese: 'Maple & Co', tbone: 'Maple & Co', cheddar: 'Valley Farms', skewers: 'Daily Fresh', kebabs: 'Sunny Farm', burgers: 'Pantry Pride', potsalad: 'Daily Fresh', kombucha: 'Green Leaf', veggies: 'Green Leaf', coffee: 'Maple & Co', chocolate: 'Maple & Co' };
 const DESCRIPTOR = { grocery: 'CLASSIC', fridge: 'KEEP REFRIGERATED', frozen: 'KEEP FROZEN  −18°C', produce: 'FRESH', meat: 'FRESH · BUTCHER CUT', deli: 'DELI SELECTION', household: 'HOME CARE', bakery: 'BAKED TODAY' };
@@ -757,7 +834,19 @@ const MOTIFS = {
   pasta(g, w, h, r) { g.lineCap = 'round'; for (let i = 0; i < 22; i++) { g.strokeStyle = r() < 0.5 ? '#e8c46a' : '#d9b257'; g.lineWidth = 3; g.beginPath(); const x = w * 0.15 + r() * w * 0.7; g.moveTo(x, h * 0.25); g.bezierCurveTo(x + 30 * (r() - 0.5), h * 0.45, x + 40 * (r() - 0.5), h * 0.6, x + 20 * (r() - 0.5), h * 0.85); g.stroke(); } },
   rice(g, w, h, r) { for (let i = 0; i < 140; i++) ell(g, w * 0.15 + r() * w * 0.7, h * 0.35 + r() * h * 0.45, 5, 2.4, 0xf4f1e6, r() * 3, 0.15); },
   beans(g, w, h, r) { for (let i = 0; i < 40; i++) ell(g, w * 0.18 + r() * w * 0.64, h * 0.4 + r() * h * 0.4, 9, 6, 0xb5482a, r() * 3); },
-  chips(g, w, h, r) { for (let i = 0; i < 12; i++) ell(g, w * 0.2 + r() * w * 0.6, h * 0.35 + r() * h * 0.45, 24, 15, 0xf0c35a, r() * 3, 0.25); },
+  chips(g, w, h, r) { // a heap of golden crisps: wavy rims, a lighter middle, a few darker brown spots
+    shadow(g, w / 2, h * 0.86, 96);
+    for (let i = 0; i < 16; i++) {
+      const x = w * 0.5 + (r() - 0.5) * w * 0.62 * (1 - i / 22), y = h * 0.5 + (i / 16) * h * 0.3 + (r() - 0.5) * 18, rx = 30 + r() * 9, ry = 21 + r() * 7, a = (r() - 0.5) * 1.4;
+      g.save(); g.translate(x, y); g.rotate(a); g.beginPath();
+      for (let k = 0; k <= 40; k++) { const t = k / 40 * Math.PI * 2, wv = 1 + 0.06 * Math.sin(t * 7 + i) + 0.04 * Math.sin(t * 3 + i * 2); g.lineTo(Math.cos(t) * rx * wv, Math.sin(t) * ry * wv); }
+      const gr = g.createRadialGradient(-rx * 0.25, -ry * 0.3, 2, 0, 0, rx); gr.addColorStop(0, '#fbe39a'); gr.addColorStop(0.6, '#f0c457'); gr.addColorStop(1, '#c98a2a');
+      g.fillStyle = gr; g.fill(); g.strokeStyle = 'rgba(150,95,25,0.5)'; g.lineWidth = 1; g.stroke();
+      g.fillStyle = 'rgba(150,90,30,0.45)'; for (let k = 0; k < 4; k++) { g.beginPath(); g.arc((r() - 0.5) * rx * 1.2, (r() - 0.5) * ry * 1.1, 1 + r() * 2, 0, Math.PI * 2); g.fill(); }
+      g.strokeStyle = 'rgba(255,245,210,0.55)'; g.lineWidth = 1.2; g.beginPath(); g.ellipse(-rx * 0.15, -ry * 0.2, rx * 0.5, ry * 0.35, 0, Math.PI * 1.1, Math.PI * 1.7); g.stroke();
+      g.restore();
+    }
+  },
   cookies(g, w, h, r) { for (const [x, y] of [[0.35, 0.55], [0.62, 0.5], [0.5, 0.72]]) { ell(g, w * x, h * y, 34, 30, 0xc98a45, 0, 0.2); for (let i = 0; i < 6; i++) ell(g, w * x + (r() - 0.5) * 40, h * y + (r() - 0.5) * 34, 4, 3.5, 0x3d2416, r() * 3, 0.1); } },
   soda(g, w, h, r) { for (let i = 0; i < 40; i++) { const x = w * 0.15 + r() * w * 0.7, y = h * 0.3 + r() * h * 0.55, s = 2 + r() * 6; g.strokeStyle = 'rgba(255,255,255,0.65)'; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, s, 0, Math.PI * 2); g.stroke(); } },
   water(g, w, h, r) { g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = 4; for (let k = 0; k < 3; k++) { g.beginPath(); for (let x = 20; x <= w - 20; x += 4) g.lineTo(x, h * (0.5 + k * 0.1) + Math.sin(x / 18 + k) * 6); g.stroke(); } MOTIFS.soda(g, w, h, r); },
@@ -765,7 +854,8 @@ const MOTIFS = {
   tomsauce(g, w, h, r) { ball(g, w * 0.4, h * 0.6, 34, 0xc8341f); ball(g, w * 0.62, h * 0.58, 28, 0xd9442a); g.fillStyle = '#2f6b2a'; for (const x of [0.4, 0.62]) { g.beginPath(); g.ellipse(w * x, h * 0.6 - 30, 10, 4, 0.4, 0, Math.PI * 2); g.fill(); } void r; },
   chocolate(g, w, h) { for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) { const x = w * 0.2 + i * 40, y = h * 0.45 + j * 40; g.fillStyle = '#4a2a1a'; g.fillRect(x, y, 36, 36); g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(x, y, 36, 5); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x, y + 31, 36, 5); } },
   oil(g, w, h) { const x = w / 2, y = h * 0.62; const gr = g.createRadialGradient(x - 10, y - 10, 4, x, y, 44); gr.addColorStop(0, '#f6e27a'); gr.addColorStop(1, '#8a7a12'); g.fillStyle = gr; g.beginPath(); g.moveTo(x, y - 62); g.bezierCurveTo(x + 40, y - 10, x + 40, y + 34, x, y + 34); g.bezierCurveTo(x - 40, y + 34, x - 40, y - 10, x, y - 62); g.fill(); ell(g, w * 0.3, h * 0.78, 16, 10, 0x5b6b2a, 0.3); ell(g, w * 0.7, h * 0.8, 14, 9, 0x4f5e24, -0.2); },
-  flour(g, w, h) { g.strokeStyle = '#b08433'; g.lineWidth = 3; for (const dx of [-40, 0, 40]) { const x = w / 2 + dx; g.beginPath(); g.moveTo(x, h * 0.88); g.quadraticCurveTo(x + dx * 0.2, h * 0.6, x + dx * 0.3, h * 0.36); g.stroke(); for (let k = 0; k < 6; k++) { ell(g, x + dx * 0.3 * (1 - k / 8) - 7, h * (0.4 + k * 0.05), 7, 4, 0xd9a443, -0.6); ell(g, x + dx * 0.3 * (1 - k / 8) + 7, h * (0.4 + k * 0.05), 7, 4, 0xd9a443, 0.6); } } },
+  flour(g, w, h) { g.strokeStyle = '#b08433'; g.lineWidth = 3; for (const dx of [-40, 0, 40]) { const x = w / 2 + dx; g.beginPath(); g.moveTo(x, h * 0.88); g.quadraticCurveTo(x + dx * 0.2, h * 0.6, x + dx * 0.3, h * 0.36); g.stroke(); for (let k = 0; k < 6; k++) { ell(g, x + dx * 0.3 * (1 - k / 8) - 7, h * (0.4 + k * 0.05), 7, 4, 0xd9a443, -0.6); ell(g, x + dx * 0.3 * (1 - k / 8) + 7, h * (0.4 + k * 0.05), 7, 4, 0xd9a443, 0.6); } }
+    shadow(g, w / 2, h * 0.9, 80); ell(g, w / 2, h * 0.84, 74, 22, 0xfbf8f1, 0, 0.12); ell(g, w / 2 - 6, h * 0.8, 44, 14, 0xffffff, 0, 0.08); }, // a heap of flour in front of the wheat
   sugar(g, w, h, r) { for (let i = 0; i < 6; i++) { const x = w * 0.25 + (i % 3) * 46, y = h * 0.5 + Math.floor(i / 3) * 40; g.fillStyle = '#ffffff'; g.fillRect(x, y, 36, 34); g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(x + 30, y, 6, 34); g.fillRect(x, y + 28, 36, 6); } void r; },
   pbutter(g, w, h) { ball(g, w * 0.4, h * 0.62, 26, 0xb07a3c); ball(g, w * 0.62, h * 0.6, 22, 0xa56f35); ell(g, w * 0.52, h * 0.78, 60, 14, 0xc8914c, 0, 0.1); },
   honey(g, w, h) { g.strokeStyle = '#e0a020'; g.lineWidth = 3; for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) { const x = w * 0.22 + i * 30 + (j % 2) * 15, y = h * 0.45 + j * 26; g.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + Math.PI / 6; g.lineTo(x + Math.cos(a) * 15, y + Math.sin(a) * 15); } g.closePath(); g.fillStyle = 'rgba(232,170,40,0.55)'; g.fill(); g.stroke(); } },
@@ -825,10 +915,100 @@ const MOTIFS = {
 const MOTIF_FOR = { detergent: 'washpowder', groundbeef: 'burgers', cheese: 'gouda', ribeye: 'steak', wagyu: 'steak', lamb: 'steak', ribs: 'steak', chicken: 'steak', ham: 'steak', salami: 'steak', sausages: 'frozenmeat', potsalad: 'salad', roastchicken: 'roast', strawberry: 'yogurt' };
 const MEAT_COL = { chicken: 0xe8b8a0, ham: 0xe8a0a0, lamb: 0xb04a3c, salami: 0x9a2a2a, wagyu: 0xc04a44 };
 
+// ---- the clear window of a bag: what is inside, pressed against the film, under its shine
+const WINDOW = {
+  rice(g, x, y, w, h, r) {
+    g.fillStyle = '#bdb196'; g.fillRect(x, y, w, h);
+    for (let i = 0; i < w * h / 11; i++) {
+      const gx = x + r() * w, gy = y + r() * h, a = r() * Math.PI, l = 4.6 + r() * 1.6;
+      g.save(); g.translate(gx, gy); g.rotate(a);
+      const gr = g.createLinearGradient(0, -1.6, 0, 1.6); gr.addColorStop(0, '#fffdf6'); gr.addColorStop(1, r() < 0.15 ? '#d8cfb6' : '#ebe5d4');
+      g.fillStyle = gr; g.beginPath(); g.ellipse(0, 0, l / 2, 1.55, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(110,95,60,0.28)'; g.lineWidth = 0.4; g.stroke(); g.restore();
+    }
+  },
+  fries(g, x, y, w, h, r) {
+    g.fillStyle = '#a8752a'; g.fillRect(x, y, w, h);
+    for (let i = 0; i < w * h / 110; i++) {
+      const fx = x + r() * w, fy = y + r() * h, a = (r() - 0.5) * 2.4, L = 34 + r() * 34, T = 9.5 + r() * 3;
+      g.save(); g.translate(fx, fy); g.rotate(a);
+      const gr = g.createLinearGradient(-T / 2, 0, T / 2, 0); gr.addColorStop(0, '#f8de86'); gr.addColorStop(0.5, '#eebd52'); gr.addColorStop(1, '#c48a2c');
+      g.fillStyle = gr; g.beginPath(); g.roundRect(-T / 2, -L / 2, T, L, 1.5); g.fill();
+      g.fillStyle = 'rgba(140,90,25,0.45)'; g.fillRect(-T / 2, L / 2 - 2.5, T, 2.5); g.strokeStyle = 'rgba(120,75,20,0.35)'; g.lineWidth = 0.8; g.strokeRect(-T / 2, -L / 2, T, L); // the cut end and edges
+      g.restore();
+    }
+  },
+  veggies(g, x, y, w, h, r) {
+    g.fillStyle = '#304a22'; g.fillRect(x, y, w, h);
+    for (let i = 0; i < w * h / 34; i++) {
+      const vx = x + r() * w, vy = y + r() * h, t = r();
+      if (t < 0.38) ball(g, vx, vy, 4.6 + r() * 1.2, 0x5ea53a, 0.45); // peas
+      else if (t < 0.62) { // diced carrot
+        g.save(); g.translate(vx, vy); g.rotate(r() * 1.5); const s = 7 + r() * 2;
+        g.fillStyle = '#e8781f'; g.beginPath(); g.roundRect(-s / 2, -s / 2, s, s, 1.8); g.fill();
+        g.fillStyle = '#f6a04a'; g.beginPath(); g.roundRect(-s / 2, -s / 2, s, s * 0.45, 1.5); g.fill(); g.restore();
+      } else if (t < 0.85) { // sweetcorn
+        g.save(); g.translate(vx, vy); g.rotate(r() * 3);
+        const gr = g.createRadialGradient(-1, -1, 0.5, 0, 0, 4.5); gr.addColorStop(0, '#fff2a0'); gr.addColorStop(1, '#e8b81c');
+        g.fillStyle = gr; g.beginPath(); g.roundRect(-3.4, -3.9, 6.8, 7.8, 2.6); g.fill(); g.restore();
+      } else { // a piece of green bean
+        g.save(); g.translate(vx, vy); g.rotate(r() * 3); const gr = g.createLinearGradient(0, -3, 0, 3); gr.addColorStop(0, '#7cbf4e'); gr.addColorStop(1, '#3f7a26');
+        g.fillStyle = gr; g.beginPath(); g.roundRect(-9, -3, 18, 6, 3); g.fill(); g.restore();
+      }
+    }
+  },
+  dumplings(g, x, y, w, h, r) {
+    g.fillStyle = '#8f846e'; g.fillRect(x, y, w, h);
+    const rows = Math.max(2, Math.round(h / 38));
+    for (let i = 0; i < rows * 3; i++) {
+      const dx = x + (i % 3 + 0.5 + (Math.floor(i / 3) % 2 ? 0.25 : -0.1) + (r() - 0.5) * 0.15) * w / 3, dy = y + (Math.floor(i / 3) + 0.6) * h / rows + (r() - 0.5) * 5;
+      g.save(); g.translate(dx, dy); g.rotate((r() - 0.5) * 0.5); g.scale(0.9, 0.9);
+      g.fillStyle = 'rgba(40,30,15,0.35)'; g.beginPath(); g.ellipse(2, 9, 27, 8, 0, 0, Math.PI * 2); g.fill();
+      const gr = g.createRadialGradient(-6, -6, 2, 0, 0, 30); gr.addColorStop(0, '#fbf6ea'); gr.addColorStop(1, '#ddd1b8');
+      g.fillStyle = gr; g.beginPath(); g.moveTo(-26, 6); g.quadraticCurveTo(-24, -18, 0, -20); g.quadraticCurveTo(24, -18, 26, 6); g.quadraticCurveTo(0, 14, -26, 6); g.fill();
+      g.strokeStyle = 'rgba(150,130,95,0.55)'; g.lineWidth = 1.2; // the pleats along the top
+      for (let k = -3; k <= 3; k++) { g.beginPath(); g.moveTo(k * 5.5, -17 + Math.abs(k) * 0.6); g.quadraticCurveTo(k * 6.5 + 2, -9, k * 7, -3); g.stroke(); }
+      g.restore();
+    }
+  },
+};
+function bagWindow(g, x, y, w, h, kind, r, frost) {
+  g.save(); g.beginPath(); g.roundRect(x, y, w, h, 14); g.clip();
+  WINDOW[kind](g, x, y, w, h, r);
+  let gr = g.createLinearGradient(0, y, 0, y + 16); gr.addColorStop(0, 'rgba(0,0,0,0.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x, y, w, 16);
+  gr = g.createLinearGradient(x, y, x + w, y + h); // the film's shine: a broad soft streak and a thin one
+  for (const [a, b, k] of [[0.16, 0.27, 0.34], [0.66, 0.71, 0.2]]) { gr.addColorStop(a, 'rgba(255,255,255,0)'); gr.addColorStop((a + b) / 2, `rgba(255,255,255,${k})`); gr.addColorStop(b, 'rgba(255,255,255,0)'); }
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+  if (frost) { for (let i = 0; i < w * h / 12; i++) { g.fillStyle = `rgba(255,255,255,${0.12 + r() * 0.35})`; g.fillRect(x + r() * w, y + r() * h, 0.8 + r() * 1.4, 0.8 + r() * 1.4); } }
+  g.restore();
+  g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 1.4; g.beginPath(); g.roundRect(x + 0.7, y + 0.7, w - 1.4, h - 1.4, 14); g.stroke();
+}
+// paper: fine fibres and a slightly uneven tone; frozen film: a light frost
+function paperGrain(g, W, H, r) {
+  for (let i = 0; i < W * H / 14; i++) { g.fillStyle = r() < 0.5 ? `rgba(90,70,40,${r() * 0.07})` : `rgba(255,255,255,${r() * 0.12})`; g.fillRect(r() * W, r() * H, 1 + r() * 3, 0.6); }
+}
+function frostOver(g, W, H, r) {
+  for (let i = 0; i < W * H / 40; i++) { g.fillStyle = `rgba(255,255,255,${0.05 + r() * 0.16})`; g.fillRect(r() * W, r() * H, 0.7 + r(), 0.7 + r()); }
+}
+// the top and base of a paper sack: the folded and glued flaps
+const ptopCache = new Map();
+function paperTopTexture(p) {
+  if (ptopCache.has(p.id)) return ptopCache.get(p.id);
+  const brand = BRAND_FOR[p.id] || BRANDS[seedOf(p.id) % BRANDS.length], S = BRAND_STYLE[brand];
+  const W = 128, H = 128, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), r = rnd(seedOf(p.id) + 3);
+  g.fillStyle = S.layout === 'band' ? '#ffffff' : S.bg; g.fillRect(0, 0, W, H); paperGrain(g, W, H, r);
+  g.strokeStyle = 'rgba(60,45,25,0.35)'; g.lineWidth = 1.2; g.beginPath();
+  g.moveTo(0, 0); g.lineTo(W * 0.3, H / 2); g.lineTo(0, H); g.moveTo(W, 0); g.lineTo(W * 0.7, H / 2); g.lineTo(W, H); g.moveTo(W * 0.3, H / 2); g.lineTo(W * 0.7, H / 2); g.stroke();
+  g.fillStyle = 'rgba(0,0,0,0.06)'; g.beginPath(); g.moveTo(0, 0); g.lineTo(W * 0.3, H / 2); g.lineTo(0, H); g.fill();
+  if (S.layout === 'band') { g.fillStyle = S.accent; g.fillRect(0, 0, W, 10); g.fillRect(0, H - 10, W, 10); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; ptopCache.set(p.id, t); return t;
+}
 const texCache = new Map();
 export function packagingTexture(p) {
   if (texCache.has(p.id)) return texCache.get(p.id);
-  const W = 256, H = 256, c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2;
+  // a bag's art has the shape of its front (taller faces give the picture more room)
+  const B = BAGS[p.id], face = bagFace(p), W = 256, H = B ? Math.round(W * face.h / face.w) : 256, E = H - 256;
+  const c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2;
   const g = c.getContext('2d'); g.scale(2, 2); // drawn at 2x for sharp print
   const r = rnd(seedOf(p.id));
   const brand = BRAND_FOR[p.id] || BRANDS[seedOf(p.id) % BRANDS.length];
@@ -840,23 +1020,32 @@ export function packagingTexture(p) {
   // dairy cartons: gingham print on the top half, like classic milk cartons
   if (p.shape === 'carton') { const check = shade(p.id === 'milk' ? 0x2f5fb3 : p.id === 'cream' ? 0xc8272d : p.color === 0xffffff ? 0x2f5fb3 : p.color, p.id === 'milk' ? 1 : 0.8); g.fillStyle = check; for (let y = 0; y < 66; y += 12) for (let x = 0; x < W; x += 12) { g.globalAlpha = ((x + y) / 12) % 2 ? 0.85 : 0.35; g.fillRect(x, y, 12, 12); } g.globalAlpha = 1; }
   if (S.layout === 'wave') { const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#bcdcf6'); g.fillStyle = gr; g.fillRect(0, 0, W, H); g.fillStyle = 'rgba(43,123,208,0.18)'; for (let k = 0; k < 3; k++) { g.beginPath(); g.moveTo(0, H * (0.75 + k * 0.08)); for (let x = 0; x <= W; x += 8) g.lineTo(x, H * (0.75 + k * 0.08) + Math.sin(x / 26 + k) * 8); g.lineTo(W, H); g.lineTo(0, H); g.fill(); } }
+  if (S.layout === 'snack') { // crisps: a loud colour to the edges with a sunburst behind the picture
+    const gr = g.createRadialGradient(W / 2, H * 0.42, 10, W / 2, H * 0.42, W * 0.9); gr.addColorStop(0, shade(new THREE.Color(S.bg).getHex(), 1.25)); gr.addColorStop(1, shade(new THREE.Color(S.bg).getHex(), 0.7)); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(255,210,60,0.22)'; for (let k = 0; k < 18; k++) { const a = k / 18 * Math.PI * 2; g.beginPath(); g.moveTo(W / 2, H * 0.42); g.lineTo(W / 2 + Math.cos(a) * W, H * 0.42 + Math.sin(a) * W); g.lineTo(W / 2 + Math.cos(a + 0.17) * W, H * 0.42 + Math.sin(a + 0.17) * W); g.fill(); }
+  }
+  if (B?.film === 'paper') paperGrain(g, W, H, r);
   if (S.layout === 'burst') { const gr = g.createRadialGradient(W / 2, H * 0.5, 10, W / 2, H * 0.5, W * 0.8); gr.addColorStop(0, '#2cc46c'); gr.addColorStop(1, '#0a6a36'); g.fillStyle = gr; g.fillRect(0, 0, W, H); }
   // product colour field behind the image
-  const fieldTop = 70, fieldH = 116;
-  const fg = g.createLinearGradient(0, fieldTop, 0, fieldTop + fieldH);
-  fg.addColorStop(0, shade(p.color, 1.12)); fg.addColorStop(1, shade(p.color, 0.72));
-  g.fillStyle = fg;
-  if (S.layout === 'band' || S.layout === 'clean') g.fillRect(0, fieldTop, W, fieldH);
-  else { g.beginPath(); g.ellipse(W / 2, fieldTop + fieldH / 2, W * 0.46, fieldH * 0.5, 0, 0, Math.PI * 2); g.fill(); }
-  // the product image
-  g.save(); g.beginPath(); g.rect(0, fieldTop - 20, W, fieldH + 22); g.clip();
-  const motif = MOTIFS[p.id] || MOTIFS[MOTIF_FOR[p.id]];
-  if (motif) { g.save(); g.translate(0, fieldTop - 72); motif(g, W, 230, r, MEAT_COL[p.id] || 0xa8322c); g.restore(); }
-  else { shadow(g, W / 2, fieldTop + fieldH - 14, 50); ball(g, W / 2, fieldTop + fieldH / 2, 42, p.color); }
-  g.restore();
+  const fieldTop = 70, fieldH = 116 + E * 0.75;
+  if (B?.window) bagWindow(g, 14, fieldTop - 2, W - 28, fieldH + 4, B.window, r, B.film === 'frost'); // a clear window: the food itself
+  else {
+    const fg = g.createLinearGradient(0, fieldTop, 0, fieldTop + fieldH);
+    const fc = B?.field ?? p.color; fg.addColorStop(0, shade(fc, 1.12)); fg.addColorStop(1, shade(fc, 0.72));
+    g.fillStyle = fg;
+    if (S.layout === 'band' || S.layout === 'clean') g.fillRect(0, fieldTop, W, fieldH);
+    else if (S.layout !== 'snack') { g.beginPath(); g.ellipse(W / 2, fieldTop + fieldH / 2, W * 0.46, fieldH * 0.5, 0, 0, Math.PI * 2); g.fill(); }
+    // the product image
+    g.save(); g.beginPath(); g.rect(0, fieldTop - 20, W, fieldH + 22); g.clip();
+    const motif = MOTIFS[p.id] || MOTIFS[MOTIF_FOR[p.id]];
+    if (motif) { g.save(); g.translate(0, fieldTop - 72 + E * 0.375); motif(g, W, 230, r, MEAT_COL[p.id] || 0xa8322c); g.restore(); }
+    else { shadow(g, W / 2, fieldTop + fieldH - 14, 50); ball(g, W / 2, fieldTop + fieldH / 2, 42, p.color); }
+    g.restore();
+  }
   // brand line
   g.textAlign = 'center'; g.textBaseline = 'middle';
   if (S.layout === 'band') { g.fillStyle = S.accent; g.fillRect(0, 0, W, 50); g.fillStyle = '#ffffff'; g.font = S.brandFont; g.fillText(brand.toUpperCase(), W / 2, 26); }
+  else if (S.layout === 'snack') { g.font = S.brandFont; g.lineWidth = 5; g.strokeStyle = shade(new THREE.Color(S.bg).getHex(), 0.45); g.lineJoin = 'round'; g.strokeText(brand.toUpperCase(), W / 2, 34); g.fillStyle = S.accent; g.fillText(brand.toUpperCase(), W / 2, 34); }
   else { g.fillStyle = S.layout === 'dark' || S.layout === 'premium' ? S.accent : S.ink; g.font = S.brandFont; g.fillText(S.layout === 'premium' ? brand.toUpperCase() : brand, W / 2, 34); }
   if (S.layout === 'heritage') { g.strokeStyle = S.accent; g.lineWidth = 1.5; g.beginPath(); g.moveTo(40, 56); g.lineTo(W - 40, 56); g.stroke(); }
   // product name (fits the width; up to two lines)
@@ -881,6 +1070,8 @@ export function packagingTexture(p) {
     g.fillStyle = S.layout === 'burst' ? '#0a3a1e' : '#ffffff'; g.textAlign = 'center'; g.font = '700 11px "Barlow Condensed", Arial, sans-serif';
     const t = (SIZE_FOR[p.id] || SIZES[p.shape] || '').split(' · ')[0].split(' '); t.slice(0, 2).forEach((s, i) => g.fillText(s, bx, by - (t.length > 1 ? 5 : 0) + i * 11));
   }
+  if (B?.film === 'frost') frostOver(g, W, H, r);
+  if (B?.kind === 'standup') { g.strokeStyle = 'rgba(0,0,0,0.25)'; g.setLineDash([3, 2]); g.lineWidth = 1; g.beginPath(); g.moveTo(8, 7); g.lineTo(W - 8, 7); g.stroke(); g.setLineDash([]); } // where the zip runs
   g.fillStyle = '#fff'; g.fillRect(W - 74, H - 36, 62, 28); g.fillStyle = '#111';
   for (let i = 0, x = W - 70; x < W - 16; i++) { const bw = 1 + ((i * 7 + p.id.length) % 3); g.fillRect(x, H - 33, bw, 20); x += bw + 1 + (i % 2); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = THREE.RepeatWrapping; // label bands repeat the art around
@@ -895,9 +1086,10 @@ function sideTexture(p) {
   const W = 128, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
   g.fillStyle = S.layout === 'burst' ? '#0f8a4a' : S.bg; g.fillRect(0, 0, W, H);
+  if (BAGS[p.id]?.film === 'paper') { paperGrain(g, W, H, rnd(seedOf(p.id) + 4)); g.fillStyle = 'rgba(60,45,25,0.18)'; g.fillRect(W / 2 - 1, 34, 2, H - 34); } // the gusset's fold
   g.fillStyle = S.accent; g.fillRect(0, 0, W, 34);
   g.fillStyle = '#ffffff'; g.font = '700 16px "Barlow Condensed", Arial, sans-serif'; g.textAlign = 'center'; g.fillText(brand.toUpperCase(), W / 2, 23, W - 10);
-  g.fillStyle = S.layout === 'burst' || S.layout === 'dark' || S.layout === 'premium' ? '#e8e8e8' : '#3a3a3a';
+  g.fillStyle = ['burst', 'dark', 'premium', 'snack'].includes(S.layout) ? '#e8e8e8' : '#3a3a3a';
   g.font = '700 12px Barlow, Arial, sans-serif'; g.fillText(p.cat === 'household' ? 'DIRECTIONS' : 'NUTRITION FACTS', W / 2, 54);
   g.fillRect(10, 60, W - 20, 1.5);
   g.font = '500 9px Barlow, Arial, sans-serif'; g.textAlign = 'left';
@@ -968,12 +1160,14 @@ function recycleMark(g, x, y, s, col) {
 const backCache = new Map();
 function backTexture(p) {
   if (backCache.has(p.id)) return backCache.get(p.id);
-  const dims = D[p.shape] || D.box, faceH = p.shape === 'bag' ? dims.h * (1 - 2 * BAG_SEAL) : dims.h;
-  const W = 256, H = Math.round(W * faceH / dims.w), K = 1.75, c = document.createElement('canvas'); c.width = Math.round(W * K); c.height = Math.round(H * K);
+  const face = bagFace(p), B = BAGS[p.id];
+  const W = 256, H = Math.round(W * face.h / face.w), K = 1.75, c = document.createElement('canvas'); c.width = Math.round(W * K); c.height = Math.round(H * K);
   const g = c.getContext('2d'); g.scale(K, K);
   const brand = BRAND_FOR[p.id] || BRANDS[seedOf(p.id) % BRANDS.length], S = BRAND_STYLE[brand];
   g.fillStyle = S.layout === 'burst' ? '#0f8a4a' : S.bg; g.fillRect(0, 0, W, H);
-  const wide = W > H * 1.2, m = p.shape === 'bag' ? 15 : 7, ink = '#1b1b1b', soft = '#6b6b6b';
+  if (B?.film === 'paper') paperGrain(g, W, H, rnd(seedOf(p.id) + 6));
+  if (B?.kind === 'pillow') { g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(W * 0.12, 0, 1.2, H); g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(W * 0.12 + 1.2, 0, 1, H); } // the long seam where the film overlaps
+  const wide = W > H * 1.2, m = p.shape === 'bag' && B?.kind !== 'brick' ? 15 : 7, ink = '#1b1b1b', soft = '#6b6b6b';
   // brand strip
   const sh = wide ? 18 : 24; g.fillStyle = S.accent; g.fillRect(0, m, W, sh);
   g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `700 ${wide ? 12 : 15}px "Barlow Condensed", Arial, sans-serif`;
@@ -1427,13 +1621,21 @@ function punch(m, k) {
   };
   m.customProgramCacheKey = () => 'punch'; m.userData.punch = amount; return m;
 }
+// the film (or paper) of a bag: metallised crisp film shines, frozen-food film is frosty, paper is matte
+function bagFilm(film, map) {
+  if (film === 'paper') return new THREE.MeshStandardMaterial({ map, roughness: 0.9 });
+  const o = { metal: { metalness: 0.22, roughness: 0.26, clearcoat: 0.9, clearcoatRoughness: 0.12 }, frost: { roughness: 0.62, clearcoat: 0.12, clearcoatRoughness: 0.6 }, gloss: { roughness: 0.35, clearcoat: 0.7, clearcoatRoughness: 0.2 } }[film];
+  return new THREE.MeshPhysicalMaterial({ map, ...o });
+}
 function brandAccent(p) { const b = BRAND_FOR[p.id] || BRANDS[seedOf(p.id) % BRANDS.length]; return new THREE.Color(BRAND_STYLE[b].accent); }
 function roleMat(r, p) {
   const col = new THREE.Color(p.color), S = (o) => new THREE.MeshStandardMaterial(o), Ph = (o) => new THREE.MeshPhysicalMaterial(o);
   switch (r) {
-    case 'label': { const glossy = ['bottle', 'jar', 'squeeze', 'jug', 'pack', 'can', 'tub', 'carton'].includes(p.shape); return Ph({ map: packagingTexture(p), roughness: glossy ? 0.3 : 0.5, clearcoat: glossy ? 0.7 : 0.25, clearcoatRoughness: 0.35 }); }
-    case 'back': return Ph({ map: backTexture(p), roughness: 0.5, clearcoat: p.shape === 'bag' ? 0.45 : 0.2, clearcoatRoughness: 0.35 });
-    case 'seal': { const cm = crimpMaps(); return Ph({ color: sealColour(p), map: cm.map, normalMap: cm.normalMap, roughnessMap: cm.roughnessMap, roughness: 1, metalness: p.id === 'chips' ? 0.35 : 0.05, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide }); }
+    case 'label': case 'back': if (BAGS[p.id]) return bagFilm(BAGS[p.id].film, r === 'label' ? packagingTexture(p) : backTexture(p));
+      if (r === 'back') return Ph({ map: backTexture(p), roughness: 0.5, clearcoat: p.shape === 'bag' ? 0.45 : 0.2, clearcoatRoughness: 0.35 });
+    { const glossy = ['bottle', 'jar', 'squeeze', 'jug', 'pack', 'can', 'tub', 'carton'].includes(p.shape); return Ph({ map: packagingTexture(p), roughness: glossy ? 0.3 : 0.5, clearcoat: glossy ? 0.7 : 0.25, clearcoatRoughness: 0.35 }); }
+    case 'ptop': return S({ map: paperTopTexture(p), roughness: 0.92 });
+    case 'seal': { const cm = crimpMaps(); return Ph({ color: sealColour(p), map: cm.map, normalMap: cm.normalMap, roughnessMap: cm.roughnessMap, roughness: 1, metalness: BAGS[p.id]?.film === 'metal' ? 0.35 : 0.05, clearcoat: BAGS[p.id]?.film === 'frost' ? 0.15 : 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide }); }
     case 'side': return ['box', 'flatbox', 'bag', 'pouch', 'appliance'].includes(p.shape) ? S({ map: sideTexture(p), roughness: 0.55 }) : Ph({ color: p.color, roughness: 0.4, clearcoat: 0.4 });
     case 'top': return S({ color: col.clone().multiplyScalar(0.85), roughness: 0.55 });
     case 'plain': return Ph({ color: p.color, roughness: p.cat === 'meat' || p.cat === 'deli' ? 0.5 : 0.38, clearcoat: p.cat === 'produce' ? 0.6 : 0.25, clearcoatRoughness: 0.4 });

@@ -1,6 +1,7 @@
-// Phones and tablets: a joystick to walk, drag anywhere on the game to look around, tap to click, and buttons
-// for the keyboard keys. Everything here becomes the same key and mouse input the computer version uses.
-const KEYS = { ' ': 'Space', e: 'KeyE', q: 'KeyQ', f: 'KeyF', 1: 'Digit1', t: 'KeyT', r: 'KeyR', v: 'KeyV', escape: 'Escape', b: 'KeyB' };
+// Phones and tablets: a stick to walk (left), a stick to look around (right; dragging the view works too),
+// tap to click, a camera button, and action buttons that only show up when you can use them (main.js decides).
+// Everything here becomes the same key and mouse input the computer version uses.
+const KEYS = { e: 'KeyE', q: 'KeyQ', x: 'KeyX', t: 'KeyT', r: 'KeyR', v: 'KeyV', escape: 'Escape' };
 
 function key(type, k) {
   dispatchEvent(new KeyboardEvent(type, { key: k === 'escape' ? 'Escape' : k, code: KEYS[k] || '', bubbles: true }));
@@ -11,26 +12,37 @@ export function initTouch({ canvas, input }) {
   const root = document.getElementById('touch');
   root.hidden = false;
 
-  // ------------------------------------------------------------------ joystick: WASD by direction
-  const pad = root.querySelector('.tc-stick'), knob = pad.querySelector('i');
-  let stick = null;
-  const setStick = (dx, dy) => {
-    const r = pad.clientWidth / 2, len = Math.hypot(dx, dy), k = len > r ? r / len : 1;
-    knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
-    const nx = dx / r, ny = dy / r, dead = 0.28;
-    for (const [name, on] of [['w', ny < -dead], ['s', ny > dead], ['a', nx < -dead], ['d', nx > dead]]) on ? input.virtual.add(name) : input.virtual.delete(name);
+  // ------------------------------------------------------------------ sticks
+  // walk: WASD by direction; look: a turning speed the camera reads every frame (input.mouse.stick)
+  const makeStick = (pad, onMove) => {
+    const knob = pad.querySelector('i'); let st = null;
+    const set = (dx, dy) => {
+      const r = pad.clientWidth / 2, len = Math.hypot(dx, dy), k = len > r ? r / len : 1;
+      knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+      onMove(dx * k / r, dy * k / r);
+    };
+    pad.addEventListener('touchstart', (e) => {
+      const t = e.changedTouches[0], r = pad.getBoundingClientRect();
+      st = { id: t.identifier, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+      set(t.clientX - st.cx, t.clientY - st.cy); e.preventDefault();
+    }, { passive: false });
+    pad.addEventListener('touchmove', (e) => {
+      for (const t of e.changedTouches) if (st && t.identifier === st.id) set(t.clientX - st.cx, t.clientY - st.cy);
+      e.preventDefault();
+    }, { passive: false });
+    const end = (e) => { for (const t of e.changedTouches) if (st && t.identifier === st.id) { st = null; set(0, 0); } };
+    pad.addEventListener('touchend', end); pad.addEventListener('touchcancel', end);
   };
-  pad.addEventListener('touchstart', (e) => {
-    const t = e.changedTouches[0], r = pad.getBoundingClientRect();
-    stick = { id: t.identifier, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
-    setStick(t.clientX - stick.cx, t.clientY - stick.cy); e.preventDefault();
-  }, { passive: false });
-  pad.addEventListener('touchmove', (e) => {
-    for (const t of e.changedTouches) if (stick && t.identifier === stick.id) setStick(t.clientX - stick.cx, t.clientY - stick.cy);
-    e.preventDefault();
-  }, { passive: false });
-  const endStick = (e) => { for (const t of e.changedTouches) if (stick && t.identifier === stick.id) { stick = null; setStick(0, 0); } };
-  pad.addEventListener('touchend', endStick); pad.addEventListener('touchcancel', endStick);
+  makeStick(root.querySelector('.tc-walk'), (nx, ny) => {
+    const dead = 0.28;
+    for (const [name, on] of [['w', ny < -dead], ['s', ny > dead], ['a', nx < -dead], ['d', nx > dead]]) on ? input.virtual.add(name) : input.virtual.delete(name);
+  });
+  makeStick(root.querySelector('.tc-look'), (nx, ny) => {
+    // a small dead zone, then faster the further you push (fine aiming near the middle)
+    const curve = (v) => { const a = Math.abs(v); return a < 0.12 ? 0 : Math.sign(v) * ((a - 0.12) / 0.88) ** 1.6; };
+    const x = curve(nx), y = curve(ny);
+    input.mouse.stick = x || y ? { x, y } : null;
+  });
 
   // ------------------------------------------------------------------ the game view: drag to look, tap to click
   const looks = new Map();
@@ -62,7 +74,7 @@ export function initTouch({ canvas, input }) {
   canvas.addEventListener('touchend', endLook); canvas.addEventListener('touchcancel', endLook);
 
   // ------------------------------------------------------------------ buttons = keys (held while the finger is down)
-  for (const b of root.querySelectorAll('[data-key]')) {
+  for (const b of root.querySelectorAll('button[data-key]')) {
     const k = b.dataset.key;
     b.addEventListener('touchstart', (e) => { b.classList.add('on'); key('keydown', k); e.preventDefault(); }, { passive: false });
     const up = (e) => { b.classList.remove('on'); key('keyup', k); e.preventDefault(); };

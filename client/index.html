@@ -109,11 +109,16 @@
       <div id="chat"><div id="chat-log"></div><input id="chat-input" maxlength="140" placeholder="Press Enter to chat…" /></div>
       <div id="playerlist"></div>
       <div id="touch" hidden>
-        <div class="tc-stick"><i></i></div>
-        <div class="tc-btns">
-          <button data-key="e" class="tc-main">USE</button><button data-key=" ">JUMP</button><button data-key="q">DROP</button><button data-key="f">PUNCH</button>
-          <button data-key="1">BATON</button><button data-key="t">MOVE</button><button data-key="r">TURN</button>
-          <button data-key="v">VIEW</button><button data-key="escape">BACK</button>
+        <div class="tc-stick tc-walk"><i></i></div>
+        <div class="tc-stick tc-look"><i></i></div>
+        <button class="tc-view" data-key="v" aria-label="Switch camera">🎥</button>
+        <div class="tc-acts">
+          <button data-key="e" class="tc-main" id="tc-use" hidden>USE</button>
+          <button data-key="x" id="tc-alt" hidden></button>
+          <button data-key="q" id="tc-drop" hidden>DROP</button>
+          <button data-key="t" id="tc-move" hidden>MOVE</button>
+          <button data-key="r" id="tc-turn" hidden>TURN</button>
+          <button data-key="escape" id="tc-back" hidden>BACK</button>
         </div>
       </div>
       <div id="emote-hint">Space jump · 1 baton (click to swing) · F punch · Q move / R turn the shelf in front of you · 2–7 gestures · G mark a spot · Enter chat</div>
@@ -142,6 +147,16 @@
         <div class="report-grid">
           <div>
             <div class="section-title">Controls</div>
+            <div class="touch-only">
+              <div class="kv"><span>Walk</span><b>Left stick</b></div>
+              <div class="kv"><span>Look around</span><b>Right stick (or drag the view)</b></div>
+              <div class="kv"><span>First / third person camera</span><b>🎥</b></div>
+              <div class="kv"><span>Take, stock, scan, open…</span><b>The green button (appears when you can)</b></div>
+              <div class="kv"><span>Drop · move or turn a shelf</span><b>Their buttons appear when you can</b></div>
+              <div class="kv"><span>Prices · scan items at the register</span><b>Tap the label · tap the item</b></div>
+              <div class="kv"><span>Arrange · Stock · Money · Progress</span><b>The buttons at the top</b></div>
+            </div>
+            <div class="kbd-only">
             <div class="kv"><span>Move / sprint</span><b>WASD · Shift</b></div>
             <div class="kv"><span>Look around (first person)</span><b>Mouse</b></div>
             <div class="kv"><span>Interact · drop</span><b>Left click / E · Right click / Q</b></div>
@@ -157,6 +172,7 @@
             <div class="kv"><span>Arrange furniture (R rotate, M move, P pack, X sell)</span><b>B</b></div>
             <div class="kv"><span>Stock · Money · Progress</span><b>I · M · K</b></div>
             <div class="kv"><span>Chat · Gestures (wave, point, thumbs up, shrug, clap, nod) · Mark a spot</span><b>Enter · 2–7 · G</b></div>
+            </div>
           </div>
           <div>
             <div class="section-title">The store computer</div>

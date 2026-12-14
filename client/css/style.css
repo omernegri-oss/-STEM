@@ -476,13 +476,24 @@ button.den.small { cursor: pointer; }
 /* ---------------------------------------------------------------- phones and tablets (body.touch) */
 #touch[hidden], #rotate-note { display: none; }
 #touch { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
-.tc-stick { position: absolute; left: max(18px, env(safe-area-inset-left, 0px)); bottom: 22px; width: 132px; height: 132px; border-radius: 50%;
+.tc-stick { position: absolute; bottom: 22px; width: 132px; height: 132px; border-radius: 50%;
   background: rgba(14,16,19,.35); border: 2px solid rgba(255,255,255,.25); pointer-events: auto; touch-action: none; display: grid; place-items: center; }
-.tc-stick i { width: 58px; height: 58px; border-radius: 50%; background: rgba(255,255,255,.35); border: 2px solid rgba(255,255,255,.6); transition: transform .05s linear; }
-.tc-btns { position: absolute; right: max(14px, env(safe-area-inset-right, 0px)); bottom: 18px; display: grid; grid-template-columns: repeat(4, 58px); gap: 8px; pointer-events: auto; }
-.tc-btns button { height: 46px; border-radius: 12px; border: 1px solid rgba(255,255,255,.3); background: rgba(14,16,19,.55); color: #fff; font: 700 11px var(--font); letter-spacing: .04em; touch-action: none; -webkit-user-select: none; user-select: none; }
-.tc-btns button.on { background: var(--brand); }
-.tc-btns .tc-main { background: rgba(46,139,87,.8); }
+.tc-walk { left: max(18px, env(safe-area-inset-left, 0px)); }
+.tc-look { right: max(18px, env(safe-area-inset-right, 0px)); }
+.tc-stick i { width: 58px; height: 58px; border-radius: 50%; background: rgba(255,255,255,.35); border: 2px solid rgba(255,255,255,.6); transition: transform .05s linear; pointer-events: none; }
+.tc-view { position: absolute; right: max(46px, calc(env(safe-area-inset-right, 0px) + 28px)); bottom: 168px; width: 52px; height: 52px; border-radius: 50%; pointer-events: auto;
+  border: 1px solid rgba(255,255,255,.3); background: rgba(14,16,19,.55); color: #fff; font-size: 22px; touch-action: none; -webkit-user-select: none; user-select: none; }
+.tc-view.on { background: var(--brand); }
+/* the action buttons: only the ones you can use right now, next to the look stick */
+.tc-acts { position: absolute; right: calc(max(18px, env(safe-area-inset-right, 0px)) + 146px); bottom: 22px; display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 8px; pointer-events: none; }
+.tc-acts button { pointer-events: auto; min-width: 92px; max-width: 210px; height: 46px; padding: 0 14px; border-radius: 14px; border: 1px solid rgba(255,255,255,.3); background: rgba(14,16,19,.62); color: #fff;
+  font: 700 14px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; touch-action: none; -webkit-user-select: none; user-select: none; }
+.tc-acts button[hidden] { display: none; }
+.tc-acts button.on { background: var(--brand); }
+.tc-acts .tc-main { height: 60px; min-width: 130px; font-size: 16px; background: rgba(46,139,87,.88); border-color: rgba(255,255,255,.5); box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+.touch-only { display: none; }
+body.touch .touch-only { display: block; }
+body.touch .kbd-only { display: none; }
 body.touch #emote-hint, body.touch #lookhint, body.touch #dock kbd, body.touch #playerlist { display: none !important; }
 body.touch #chat { bottom: auto; top: 64px; width: 230px; }
 body.touch #chat-log { max-height: 90px; }
@@ -502,8 +513,10 @@ body.touch canvas#game { touch-action: none; }
 #rotate-note p { margin: 0; font-size: 17px; font-weight: 600; }
 @media (max-height: 480px) {
   body.touch .tc-stick { width: 112px; height: 112px; bottom: 14px; }
-  body.touch .tc-btns { grid-template-columns: repeat(4, 52px); gap: 6px; bottom: 12px; }
-  body.touch .tc-btns button { height: 40px; }
+  body.touch .tc-acts { bottom: 14px; right: calc(max(18px, env(safe-area-inset-right, 0px)) + 124px); gap: 6px; }
+  body.touch .tc-acts button { height: 40px; }
+  body.touch .tc-acts .tc-main { height: 52px; }
+  body.touch .tc-view { bottom: 138px; right: max(48px, calc(env(safe-area-inset-right, 0px) + 30px)); width: 46px; height: 46px; }
 }
 /* short screens (a phone held sideways, the itch.io game frame): the main button of the lobby and of the
    help / settings windows stays pinned to the bottom of the screen, so you never have to scroll to find it
@@ -538,7 +551,6 @@ body.touch #chat { top: 56px; }
 .menu-card .help { color: #7d848b; }
 .menu-card .list { background: rgba(20,23,27,.6); }
 @media (max-width: 700px) { #menu { place-items: start center; padding: 18px 14px; } .menu-bg { background: rgba(9,11,13,.86); } }
-.tc-btns button.ready { background: rgba(227,163,59,.85); border-color: #fde047; }
 
 /* your look (character editor) */
 .color-look { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }

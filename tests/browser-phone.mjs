@@ -41,7 +41,7 @@ await sleep(1500);
 await page.screenshot({ path: `${OUT}/93-phone.png` });
 // walk: hold the joystick forward for a moment
 const p0 = await E(() => ({ x: window.__dbg.me.x, z: window.__dbg.me.z }));
-await touch('.tc-stick', 0, -60, 1500);
+await touch('.tc-walk', 0, -60, 1500);
 const p1 = await E(() => ({ x: window.__dbg.me.x, z: window.__dbg.me.z }));
 const walked = Math.hypot(p1.x - p0.x, p1.z - p0.z);
 console.log('walked', walked.toFixed(2), 'm');
@@ -53,11 +53,27 @@ await sleep(300);
 const yaw1 = await E(() => window.__dbg.rig.yaw);
 console.log('yaw', yaw0.toFixed(2), '->', yaw1.toFixed(2));
 assert.ok(Math.abs(yaw1 - yaw0) > 0.05, 'dragging turns the view');
+// look: hold the right stick to the side
+await touch('.tc-look', 50, 0, 800); await sleep(200);
+const yaw2 = await E(() => window.__dbg.rig.yaw);
+console.log('look stick yaw', yaw1.toFixed(2), '->', yaw2.toFixed(2));
+assert.ok(Math.abs(yaw2 - yaw1) > 0.3, 'the look stick turns the view');
+// only the buttons you can use are on the screen: nothing to do yet, so just the camera button (no punch, no baton, no jump)
+const shownNow = await E(() => [...document.querySelectorAll('#touch button')].filter(b => !b.hidden && b.offsetParent).map(b => b.dataset.key));
+console.log('buttons on screen', shownNow.join(','));
+assert.deepEqual(shownNow, ['v'], 'with nothing to do only the camera button shows');
 // a button is a key: VIEW switches the camera
 const fps0 = await E(() => window.__dbg.rig.fps);
 await touch('[data-key="v"]', 0, 0, 120); await sleep(400);
 assert.notEqual(await E(() => window.__dbg.rig.fps), fps0, 'the VIEW button switches the camera');
 await touch('[data-key="v"]', 0, 0, 120); await sleep(300);
+// stand at the computer: the action button appears with what it does, and a tap uses it
+await E(() => { const g = window.__dbg.net.room.game, p = [...g.players.values()][0]; const c = g.s.furniture.find(f => f.type === 'computer'); p.x = c.x + 0.5; p.z = c.z + 1.6; Object.assign(window.__dbg.me, { x: p.x, z: p.z, rot: Math.PI }); window.__dbg.rig.yaw = 0; });
+await waitFor(() => !document.getElementById('tc-use').hidden, 10000);
+console.log('action button:', await E(() => document.getElementById('tc-use').textContent));
+await touch('#tc-use', 0, 0, 120); await sleep(800);
+assert.ok(await E(() => !document.getElementById('panel').classList.contains('hidden')), 'the action button opens the computer');
+await E(() => document.getElementById('p-close').click()); await sleep(300);
 // the dock is tappable: Money panel
 await E(() => document.querySelector('#dock [data-panel="finance"]').click()); await sleep(600);
 assert.ok(await E(() => !document.getElementById('panel').classList.contains('hidden')), 'panels open on the phone');
@@ -68,7 +84,7 @@ const shelfId = await E(() => { const g = window.__dbg.net.room.game; const f = 
 await waitFor(new Function(`return window.__G.world.furniture.some(f => f.id === ${shelfId})`), 20000);
 await E(() => { const m = window.__dbg.me; m.x = 4; m.z = 5.2; m.rot = Math.PI; window.__dbg.rig.yaw = 0; });
 await sleep(500);
-await waitFor(() => document.querySelector('#touch [data-key="t"]').classList.contains('ready'), 10000);
+await waitFor(() => !document.querySelector('#touch [data-key="t"]').hidden, 10000);
 await touch('[data-key="t"]', 0, 0, 120); await sleep(600);
 assert.equal(await E(() => window.__dbg.build.moving), shelfId, 'MOVE lifts the shelf in front of you');
 // tap a free spot on the floor: where the camera sees tile (8, 4) of the store

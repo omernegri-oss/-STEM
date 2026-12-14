@@ -120,6 +120,7 @@ export class CameraRig {
       // first person: look with the (pointer-locked) mouse, eye height 1.37 m (the eyes of the toy people), gentle head bob
       const dx = m.locked ? m.lx : (m.dragging ? m.dx : 0), dy = m.locked ? m.ly : (m.dragging ? m.dy : 0);
       this.yaw -= dx * 0.0024 * this.sens; this.look = Math.max(-1.35, Math.min(1.3, this.look - dy * 0.0022 * this.sens));
+      if (m.stick) { this.yaw -= m.stick.x * dt * 2.6 * this.sens; this.look = Math.max(-1.35, Math.min(1.3, this.look - m.stick.y * dt * 1.8 * this.sens)); } // phone look stick
       if (!input.typing()) { if (input.down('z')) this.yaw += dt * 1.8; if (input.down('c')) this.yaw -= dt * 1.8; }
       this.bob += focus.moving ? dt * 9 : 0;
       // knocked down: the view drops to the floor and tilts, then comes back up
@@ -139,6 +140,7 @@ export class CameraRig {
     if (m.dragging && (m.button === 2 || m.button === 1 || (m.button === 0 && !this.build))) {
       this.yaw -= m.dx * 0.006 * this.sens; this.pitch = Math.min(1.35, Math.max(0.35, this.pitch + m.dy * 0.004 * this.sens));
     }
+    if (m.stick && !this.build) { this.yaw -= m.stick.x * dt * 2.4 * this.sens; this.pitch = Math.min(1.35, Math.max(0.35, this.pitch + m.stick.y * dt * 1.2 * this.sens)); } // phone look stick
     if (!input.typing()) {
       if (input.down('z')) this.yaw += dt * 1.8;
       if (input.down('c')) this.yaw -= dt * 1.8;

@@ -66,6 +66,7 @@ fx.cars = () => traffic.cars; // the delivery truck keeps its distance behind ca
 setTimeout(() => prewarm(S.renderer, S.camera, S.scene, actors), 700);
 const input = new Input(canvas);
 if (window.ST_TOUCH) initTouch({ canvas, input });
+if (window.ST_TOUCH) $('chat-input').placeholder = 'Chat…';
 const me = new LocalPlayer();
 const rig = new CameraRig(S.camera);
 try { rig.fps = localStorage.getItem('st_cam') !== 'tps'; } catch {}
@@ -512,6 +513,22 @@ function maybeFirstHelp() {
 const PANEL_KEYS = { b: 'build', i: 'inventory', m: 'finance', k: 'stats' };
 // 1: baton out / away. 2-7: body gestures (sent as short codes, shown as animations)
 const EMOTES = { 2: 'wave', 3: 'pnt', 4: 'thum', 5: 'shrg', 6: 'clap', 7: 'nod' };
+// phone: only the action buttons you can use right now are on the screen
+let tcFixture = false, tcLast = '';
+const tcShort = (t, n = 22) => { t = String(t || '').split('  ·  ')[0].trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+function syncTouch() {
+  const ready = G.started && G.meta?.phase !== 'naming' && !ui.panel && !me.stunned, play = ready && !build.active, carry = G.carry || [];
+  const a = play && currentInter?.action;
+  const use = !a ? '' : a.a === '_price' ? tcShort('Price: ' + (PRODUCT_MAP[a.pid]?.name || '')) : tcShort(currentInter.label) || 'USE';
+  const alt = play && currentInter?.alt ? tcShort((currentInter.label || '').split('[X]')[1] || 'More', 24) : '';
+  const drop = play && (carry.length || G.cart) ? (G.cart ? 'TAKE OUT' : 'DROP') : '';
+  const fix = play && !carry.length && !G.cart && tcFixture;
+  const st = [use, alt, drop, fix, ready && build.active].join('|');
+  if (st === tcLast) return; tcLast = st;
+  const set = (id, text) => { const b = $(id); b.hidden = !text; if (text && text !== true && b.textContent !== text) b.textContent = text; };
+  set('tc-use', use); set('tc-alt', alt); set('tc-drop', drop);
+  set('tc-move', fix && 'MOVE'); set('tc-turn', (fix || (ready && build.active)) && 'TURN'); set('tc-back', ready && build.active && 'BACK');
+}
 function toggleBaton() {
   if (!G.baton && (G.carry || []).length) { ui.error('Put down what you are carrying first.'); return; }
   G.baton = !G.baton; G.batonHold = performance.now(); net.act('baton'); play('click');
@@ -629,12 +646,13 @@ function frame(now) {
     $('lookhint').classList.toggle('hidden', !fpsView || input.mouse.locked || !!ui.panel || $('chat-input') === document.activeElement);
     window.__dbg.lastInter = currentInter;
     const pr = $('prompt');
-    if (currentInter && currentInter.label) {
+    if (currentInter && currentInter.label && !(window.ST_TOUCH && currentInter.action && !build.active)) { // (phone: the action button already says it)
       const html = `${currentInter.action ? '<kbd>E</kbd>' : ''}<span class="${currentInter.warn ? 'warn' : ''}">${esc(currentInter.label)}</span>`;
       if (pr.innerHTML !== html) pr.innerHTML = html;
       pr.classList.remove('hidden');
     } else pr.classList.add('hidden');
     ui.stationBar(currentInter);
+    if (window.ST_TOUCH) syncTouch();
     // the payment window closes by itself when that customer is done (or leaves)
     if (ui.payFor) { const k = (G.snap?.K || []).find(k => k[0] === G.station); if (!k || k[1] !== ui.payFor) { payGoneT ||= now; if (now - payGoneT > 800) ui.closePayment(k ? `customer ${k[1]} at the register now` : `no register (station ${G.station})`); } else payGoneT = 0; } else payGoneT = 0;
     const carry = G.carry || [];
@@ -676,8 +694,8 @@ function frame(now) {
     }
     tasksT += dt; if (tasksT > 0.5) {
       tasksT = 0; ui.renderSide(); ui.updateHud();
-      // phone: the MOVE and TURN buttons light up when there is a shelf in front of you to move
-      if (window.ST_TOUCH) { const can = !!(G.started && !build.active && !(G.carry || []).length && aimedFixture()); for (const k of ['t', 'r']) document.querySelector(`#touch [data-key="${k}"]`)?.classList.toggle('ready', can); }
+      // phone: is there a shelf in front of you to MOVE / TURN (checked twice a second, it is not cheap)
+      if (window.ST_TOUCH) tcFixture = !!(G.started && !build.active && !(G.carry || []).length && aimedFixture());
     }
     ui.tickHud(dt);
     ui.maybeRender();

@@ -1,4 +1,4 @@
-// Performance benchmark: the same busy store (as the soak test: two floors, 20+ fixtures, full shelves, six
+// Performance benchmark: the same busy store (as the soak test: two floors, 20+ fixtures and the electronics department, full shelves, six
 // staff, customers at 3x speed), the same camera spot, a fixed graphics level. Measures load times, frame
 // times and stutters, draw calls, triangles, GPU objects, shader programs and main-thread time per frame.
 // Compares builds: run it on two dist folders.
@@ -57,8 +57,10 @@ await E(() => {
   P('produce', 12, 5); P('produce', 14, 5); P('checkout', 14, 10); P('checkout', 17, 10); P('selfcheckout', 20, 10); P('plant_tall', 21, 6);
   P('shelf_large', 2, 1, 0, 1); P('shelf', 6, 1, 0, 1); P('checkout', 16, 8, 0, 1);
   const { FURNITURE, PRODUCTS } = window.__benchData;
+  // the electronics department and the security gates (builds that have them)
+  if (FURNITURE.tech_table) { P('tech_table', 12, 7); P('tech_case', 16, 4, 2); P('tv_wall', 18, 1); g.s.upgrades.gates = true; }
   const restock = () => {
-    for (const f of g.s.furniture) { const def = FURNITURE[f.type]; if (f.slots) { const prods = PRODUCTS.filter(pr => pr.cat === def.cat); f.slots.forEach((sl, i) => { if (!sl.pid || sl.qty < 3) { sl.pid = prods[(i + f.id) % prods.length].id; sl.qty = def.cap; sl.exp = g.s.day + 30; } }); } }
+    for (const f of g.s.furniture) { const def = FURNITURE[f.type]; if (f.slots) { const prods = PRODUCTS.filter(pr => pr.cat === def.cat && (!pr.fits || pr.fits.includes(f.type))); f.slots.forEach((sl, i) => { if (!sl.pid || sl.qty < 3) { sl.pid = prods[(i + f.id) % prods.length].id; sl.qty = def.cap; sl.exp = g.s.day + 30; } }); } }
     g.s.licenses = PRODUCTS.map(p => p.id); g.dirtyWorld();
   };
   restock();

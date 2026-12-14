@@ -1,5 +1,6 @@
 // Renders the shared world state: the store building (1 or 2 floors), furniture, labelled products, boxes, dirt.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FURNITURE, PRODUCT_MAP, FLOORS, WALLS, FLOOR_H, stairInfo, SHAPE_DIMS, slotCap, cartBay, shelfPrice, BRANDS } from '/shared/data.js';
 import { Grid, center, dims } from '/shared/grid.js';
 import { B, C, mat, makeFurniture, slotLayout, UNIT_GEOS, makeSprite, setSpriteText, textTexture, makeLabel, makePriceTag, TAG_W, makeCart, mergeStatic, productMaterial, makeBox, makeFBox, beltTexture, disposeOwned } from './models.js';
@@ -146,7 +147,7 @@ export class World {
     }
     { const ex = makeLabel('EXIT', 0.14, { bg: '#1d2023', color: '#e0453b', size: 40, pad: 14, radius: 2, font: 'Barlow Condensed', weight: 700 }, 0.5); ex.material.toneMapped = false; ex.position.set(dx0 + 1, 2.75, fz - 0.12); ex.rotation.y = Math.PI; front.add(ex); }
     const matM = new THREE.Mesh(new THREE.PlaneGeometry(2, 1.2), pbr('rubber', 2, 1.2, { color: 0x4a4d50 })); matM.rotation.x = -Math.PI / 2; matM.position.set(dx0 + 1, 0.006, D - 0.6); this.shell.add(matM);
-    { const bs = basketStack(9); bs.position.set(dx1 + 0.45, 0, D - 0.35); this.shell.add(bs); }
+    { const bs = basketStack(9); bs.position.set(dx1 + 0.45, 0, D - 0.35); this.shell.add(bs); mergeStatic(bs); }
     // security gates (upgrade): three clear pedestals just inside the door, a light strip on top turns red on alarm
     this.gateLights = null; this.gateAlarm = 0;
     if (w.gates) {
@@ -191,6 +192,8 @@ export class World {
     this.ceiling2 = null;
     if (floors > 1) { this.ceiling2 = new THREE.Group(); this.upperShell.add(this.ceiling2); this.buildCeiling(this.ceiling2, W, D, FLOOR_H + 3.35); }
     if (floors > 1) this.buildUpperFloor(w, floorTex, mkWall, glassRow, glassM, frameM, fasciaM);
+    mergeStatic(front, new Set(this.doors), { all: true }); // the frames, posts and signs: a few draws (the doors slide)
+    mergeStatic(this.ceiling); if (this.ceiling2) mergeStatic(this.ceiling2);
     this.setCeilingVisible(this.ceilingOn || false);
   }
 
@@ -262,6 +265,7 @@ export class World {
     for (let i = 0; i <= 4; i++) { const z = s.z1 - i * (s.z1 - s.z0) / 4; C(st, 0.025, 0.025, 1, 0x475569, s.x + 0.02, (s.z1 - z) / (s.z1 - s.z0) * FLOOR_H + 0.5, z); }
     B(st, 2, FLOOR_H, 1, 0, s.x + 1, FLOOR_H / 2, s.z0 - 0.5, { material: pbr('block', 2, FLOOR_H, { color: 0xe9e6df }) }); // closet under the landing
     const lb = makeLabel(w.cafe ? 'UPPER LEVEL · CAFÉ  ↑' : 'UPPER LEVEL  ↑', 0.16, { bg: BRAND_CSS, color: '#fff', size: 34, font: 'Barlow Condensed' }, 1); lb.position.set(s.x + 1, 0.9, s.z1 + 0.02); st.add(lb);
+    mergeStatic(st, undefined, { all: true }); // steps, nosings and rails: a few draw calls instead of ~35
     if (w.cafe) this.buildCafe(U, W, D);
   }
 
@@ -389,6 +393,27 @@ export class World {
       tag.userData.tag = { pid: p.id, fid: f.id };
       e.tags.add(tag);
     });
+    this.atlasTags(e);
+  }
+  // All the labels of one fixture drawn as one mesh (one draw instead of one per label): their pictures stacked
+  // in one texture. The single labels stay, hidden, for aiming at them (see aimTag in main.js).
+  atlasTags(e) {
+    const list = e.tags.children.filter(t => t.userData.tag && t.material.map?.image);
+    if (list.length < 2) return;
+    const TW = 512, TH = 128, n = list.length, c = document.createElement('canvas'); c.width = TW; c.height = TH * n;
+    const g = c.getContext('2d'), geos = [];
+    list.forEach((t, i) => {
+      g.drawImage(t.material.map.image, 0, i * TH, TW, TH);
+      const pg = new THREE.PlaneGeometry(1, 1), uv = pg.attributes.uv;
+      for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / n);
+      t.updateMatrix(); pg.applyMatrix4(t.matrix); geos.push(pg);
+      t.visible = false; t.userData.inAtlas = true;
+    });
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const m = new THREE.Mesh(mergeGeometries(geos, false), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+    geos.forEach(x => x.dispose());
+    m.userData.owned = true; m.userData.ownGeo = true; m.userData.ownTex = true;
+    e.tags.add(m);
   }
   // the row of nested carts in the bay: 8 carts minus the ones shoppers and players are pushing (always at least one)
   setCartsInUse(n) {

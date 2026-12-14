@@ -704,7 +704,7 @@ requestAnimationFrame(frame);
 // which shelf price label is under the crosshair (first person) or the mouse (third person)
 let aimedTag = null;
 const tagRay = new THREE.Raycaster(), tagPos = new THREE.Vector3();
-const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+const shown = (o) => { for (o = o.userData.inAtlas ? o.parent : o; o; o = o.parent) if (!o.visible) return false; return true; }; // labels drawn in a fixture's label atlas are hidden themselves
 function aimTag(ndc, fps) {
   const tags = world.tagMeshes(); if (!tags.length) return null;
   tagRay.setFromCamera(ndc, S.camera); tagRay.far = fps ? 2.6 : 40;

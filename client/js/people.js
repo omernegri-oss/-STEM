@@ -287,14 +287,13 @@ export function addLowDetail(ch) {
   if (ch.userData.lowDone || !ch.userData.look) return;
   ch.userData.lowDone = true;
   Q = LIGHT; const low = buildCharacter(ch.userData.look); Q = FULL;
-  const ja = [], jb = [];
-  ch.traverse(o => { if (o.userData.joint) ja.push(o); });
-  low.traverse(o => { if (o.userData.joint) jb.push(o); });
-  if (ja.length !== jb.length) { disposeCharacter(low); return; }
+  const sk = ch.userData.skeleton, lowSk = low.userData.skeleton;
+  if (!sk || !lowSk || sk.bones.length !== lowSk.bones.length) { disposeCharacter(low); return; }
   const far = !!ch.userData.far;
-  for (const j of ja) for (const m of j.children) if (m.userData.charGeo) { m.userData.lod = 'full'; m.visible = !far; }
-  jb.forEach((j, i) => { for (const m of [...j.children]) if (m.userData.charGeo) { m.userData.lod = 'light'; m.visible = far; ja[i].add(m); } });
-  disposeCharacter(low); // only the empty shell is left
+  for (const m of ch.children) if (m.userData.charGeo) { m.userData.lod = 'full'; m.visible = !far; }
+  // the light meshes move over to this person's own skeleton (same joints, same bind pose)
+  for (const m of [...low.children]) if (m.userData.charGeo) { m.userData.lod = 'light'; m.visible = far; ch.add(m); m.bind(sk, new THREE.Matrix4()); }
+  lowSk.dispose(); disposeCharacter(low); // only the empty shell is left
 }
 export function setCharacterFar(ch, far) {
   if (!!ch.userData.far === far) return;
@@ -395,6 +394,7 @@ function buildCharacter(look) {
 // the merged meshes are this character's own; materials are shared and stay
 export function disposeCharacter(obj) {
   obj.traverse(o => { if (o.userData.charGeo) { o.geometry.dispose(); releasePrint(o); } });
+  if (obj.userData.skeleton) { obj.userData.skeleton.dispose(); obj.userData.skeleton = null; }
 }
 
 // ------------------------------------------------------------------ face
@@ -821,41 +821,44 @@ function handProp(P, L) {
   }
 }
 
-// ------------------------------------------------------------------ merge each joint into one mesh per material
+// ------------------------------------------------------------------ one skinned mesh per material
+// Every piece is fixed to its joint (weight 1), so the whole person is a handful of skinned meshes (one per material,
+// split by whether it casts a shadow) moved by one skeleton made of the joints: a few draws per person instead of one
+// per joint and material. The joints stay ordinary objects that animateCharacter turns.
 function mergeJoints(g) {
   g.updateMatrixWorld(true);
-  const owner = new Map();
-  g.traverse(o => {
-    if (!o.isMesh) return;
-    let j = o.parent; while (j && !j.userData.joint) j = j.parent;
-    if (!j) return;
-    if (!owner.has(j)) owner.set(j, []);
-    owner.get(j).push(o);
-  });
+  const joints = []; g.traverse(o => { if (o.userData.joint) joints.push(o); });
+  const index = new Map(joints.map((j, i) => [j, i]));
   const P = g.userData.parts, noShadow = new Set([P.head, P.elbowL, P.elbowR]);
-  for (const [j, meshes] of owner) {
-    const inv = new THREE.Matrix4().copy(j.matrixWorld).invert(), buckets = new Map();
-    for (const m of meshes) {
-      const geo = m.geometry.clone();
-      for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
-      if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
-      geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
-      const shadow = m.castShadow && !noShadow.has(j);
-      const key = m.material.uuid + (shadow ? 's' : '');
-      if (!buckets.has(key)) buckets.set(key, { mat: m.material, shadow, geos: [], mouth: false });
-      const b = buckets.get(key); b.geos.push(geo); if (m === P.mouth) b.mouth = true;
-      m.geometry.dispose(); m.removeFromParent();
-    }
-    for (const b of buckets.values()) {
-      if (b.geos.some(x => !x.index)) b.geos = b.geos.map(x => { if (!x.index) return x; const n = x.toNonIndexed(); x.dispose(); return n; });
-      const merged = mergeGeometries(b.geos, false); b.geos.forEach(x => x.dispose());
-      const mesh = new THREE.Mesh(merged, b.mat);
-      mesh.castShadow = b.shadow; mesh.receiveShadow = true; mesh.userData.charGeo = true;
-      if (b.mat.userData.print) b.mat.userData.print.refs++;
-      j.add(mesh);
-      if (b.mouth) P.mouth = mesh;
-    }
+  const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), buckets = new Map(), pieces = [];
+  g.traverse(o => { if (o.isMesh) pieces.push(o); });
+  for (const m of pieces) {
+    let j = m.parent; while (j && !j.userData.joint) j = j.parent;
+    if (!j) continue;
+    let geo = m.geometry.clone();
+    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
+    if (geo.index) { const n = geo.toNonIndexed(); geo.dispose(); geo = n; }
+    if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
+    geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+    const n = geo.attributes.position.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), ji = index.get(j);
+    for (let i = 0; i < n; i++) { si[i * 4] = ji; sw[i * 4] = 1; }
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    const shadow = m.castShadow && !noShadow.has(j);
+    const key = m.material.uuid + (shadow ? 's' : '');
+    if (!buckets.has(key)) buckets.set(key, { mat: m.material, shadow, geos: [] });
+    buckets.get(key).geos.push(geo);
+    m.geometry.dispose(); m.removeFromParent();
   }
+  const skeleton = new THREE.Skeleton(joints); // bind pose: the joints as they are now
+  g.userData.skeleton = skeleton;
+  for (const b of buckets.values()) {
+    const merged = mergeGeometries(b.geos, false); b.geos.forEach(x => x.dispose());
+    const mesh = new THREE.SkinnedMesh(merged, b.mat);
+    mesh.castShadow = b.shadow; mesh.receiveShadow = true; mesh.userData.charGeo = true;
+    if (b.mat.userData.print) b.mat.userData.print.refs++;
+    g.add(mesh); mesh.bind(skeleton, new THREE.Matrix4());
+  }
+  P.mouth = null;
   // drop the groups that only held pieces
   const empty = []; g.traverse(o => { if (o.isGroup && !o.userData.joint && !o.children.length && o !== P.hold && o !== P.side) empty.push(o); });
   for (const o of empty) o.removeFromParent();

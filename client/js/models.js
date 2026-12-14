@@ -62,7 +62,9 @@ export function slotLayout(type) { return slotRegions(type); }
 export function disposeOwned(obj) {
   obj.traverse(o => {
     if (o.userData.charGeo) { o.geometry.dispose(); releasePrint(o); } // a person's merged body parts (people.js) and shirt print
+    if (o.userData.skeleton) { o.userData.skeleton.dispose(); o.userData.skeleton = null; } // and the skeleton's bone texture
     if (!o.userData.owned) return;
+    if (o.userData.ownTex && o.material?.map) o.material.map.dispose();
     if (o.material && !o.userData.sharedMat) o.material.dispose();
     if (o.userData.ownGeo && o.geometry) o.geometry.dispose();
   });
@@ -684,7 +686,9 @@ function staffMat(g, x) {
 }
 
 // Merge static meshes of a group into one mesh per material. Objects in `exclude` (and their children) stay separate.
-export function mergeStatic(group, exclude = new Set()) {
+// opts.all: also merge textured and fading (transparent but fully opaque right now) pieces, by material: for parts of
+// the building whose materials fade together (the storefront), never for see-through glass (opacity below 1)
+export function mergeStatic(group, exclude = new Set(), opts = {}) {
   group.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
   const buckets = new Map(), keep = [];
@@ -692,7 +696,7 @@ export function mergeStatic(group, exclude = new Set()) {
   for (const o of exclude) o && o.traverse(c => skip.add(c));
   group.traverse(o => {
     if (o === group || skip.has(o)) return;
-    if (!o.isMesh || o.material.map || o.material.transparent) { if (o.isMesh || o.isSprite) keep.push(o); return; }
+    if (!o.isMesh || Array.isArray(o.material) || (opts.all ? o.material.opacity < 0.99 : (o.material.map || o.material.transparent))) { if (o.isMesh || o.isSprite) keep.push(o); return; }
     const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));

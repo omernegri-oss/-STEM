@@ -505,6 +505,17 @@ body.touch canvas#game { touch-action: none; }
   body.touch .tc-btns { grid-template-columns: repeat(4, 52px); gap: 6px; bottom: 12px; }
   body.touch .tc-btns button { height: 40px; }
 }
+/* short screens (a phone held sideways, the itch.io game frame): the main button of the lobby and of the
+   help / settings windows stays pinned to the bottom of the screen, so you never have to scroll to find it
+   (some phone browsers can't scroll inside the itch.io frame at all) */
+@media (max-height: 560px) {
+  .lobby-card .menu-actions.row { position: sticky; bottom: -24px; z-index: 2; margin: 10px 0 0; padding: 10px 0 14px;
+    background: linear-gradient(to top, rgba(14,16,19,.96) 75%, rgba(14,16,19,0)); }
+  .lobby-card .lobby-players { margin: 8px 0; }
+  .lobby-card h3 { margin-top: 8px; }
+  .ov-actions { position: sticky; bottom: -22px; z-index: 2; margin: 12px -22px -22px !important; padding: 10px 0 14px;
+    background: linear-gradient(to top, var(--panel) 75%, transparent); }
+}
 /* phone top bar: full width, only what matters while playing (no zoom: it pushed the bar off the screen) */
 body.touch #topbar { left: 6px; right: 6px; transform: none; top: 6px; justify-content: space-between; gap: 2px; padding: 3px 4px; overflow: hidden; }
 body.touch #topbar > div { padding: 2px 4px; gap: 3px; }

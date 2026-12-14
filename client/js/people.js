@@ -837,12 +837,14 @@ function mergeJoints(g) {
     if (!j) continue;
     let geo = m.geometry.clone();
     for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
-    if (geo.index) { const n = geo.toNonIndexed(); geo.dispose(); geo = n; }
+    // keep the shared vertices (indexed): far less memory than splitting every triangle apart
+    if (!geo.index) geo.setIndex([...Array(geo.attributes.position.count).keys()]);
     if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
     geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
-    const n = geo.attributes.position.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), ji = index.get(j);
-    for (let i = 0; i < n; i++) { si[i * 4] = ji; sw[i * 4] = 1; }
-    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    // one joint per vertex, full weight: bytes are enough (4 + 4 bytes a vertex instead of 8 + 16)
+    const n = geo.attributes.position.count, si = new Uint8Array(n * 4), sw = new Uint8Array(n * 4), ji = index.get(j);
+    for (let i = 0; i < n; i++) { si[i * 4] = ji; sw[i * 4] = 255; }
+    geo.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Uint8BufferAttribute(sw, 4, true));
     const shadow = m.castShadow && !noShadow.has(j);
     const key = m.material.uuid + (shadow ? 's' : '');
     if (!buckets.has(key)) buckets.set(key, { mat: m.material, shadow, geos: [] });

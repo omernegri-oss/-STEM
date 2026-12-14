@@ -5,7 +5,7 @@ import { FURNITURE, PRODUCT_MAP, FLOORS, WALLS, FLOOR_H, stairInfo, SHAPE_DIMS, 
 import { Grid, center, dims } from '/shared/grid.js';
 import { B, C, mat, makeFurniture, slotLayout, UNIT_GEOS, makeSprite, setSpriteText, textTexture, makeLabel, makePriceTag, TAG_W, makeCart, mergeStatic, productMaterial, makeBox, makeFBox, beltTexture, disposeOwned } from './models.js';
 import { unitGeo, unitGeoLow } from './products3d.js';
-import { pbr, surfaceMaps } from './textures.js';
+import { pbr, surfaceMaps, lowTextures } from './textures.js';
 import { muralTexture, MURALS, hangingSignTexture, departmentName, storeSignTexture, decalTexture, promoTexture, buildTrackLights, basketStack, buildCeilingServices } from './decor.js';
 
 // small repeatable random numbers (the same customer's items always land the same way)
@@ -400,7 +400,8 @@ export class World {
   atlasTags(e) {
     const list = e.tags.children.filter(t => t.userData.tag && t.material.map?.image);
     if (list.length < 2) return;
-    const TW = 512, TH = 128, n = list.length, c = document.createElement('canvas'); c.width = TW; c.height = TH * n;
+    const q = lowTextures() ? 0.5 : 1, TW = 512 * q, TH = 128 * q, n = list.length, c = document.createElement('canvas'); // half size on low: a quarter of the memory
+    c.width = TW; c.height = TH * n;
     const g = c.getContext('2d'), geos = [];
     list.forEach((t, i) => {
       g.drawImage(t.material.map.image, 0, i * TH, TW, TH);

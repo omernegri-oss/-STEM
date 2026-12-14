@@ -53,7 +53,7 @@ export class World {
 
   set(w) {
     this.state = w;
-    const key = [w.w, w.d, w.doorX, w.floor, w.wall, w.name, w.floors, w.brand, w.cafe ? 1 : 0].join('|');
+    const key = [w.w, w.d, w.doorX, w.floor, w.wall, w.name, w.floors, w.brand, w.cafe ? 1 : 0, w.gates ? 1 : 0].join('|');
     if (key !== this.shellKey) { this.shellKey = key; this.buildShell(w); this.shellChanged = true; }
     this.grids = [new Grid(w.w, w.d, w.doorX, 0, w.floors || 1)];
     if ((w.floors || 1) > 1) this.grids.push(new Grid(w.w, w.d, w.doorX, 1, w.floors));
@@ -147,6 +147,21 @@ export class World {
     { const ex = makeLabel('EXIT', 0.14, { bg: '#1d2023', color: '#e0453b', size: 40, pad: 14, radius: 2, font: 'Barlow Condensed', weight: 700 }, 0.5); ex.material.toneMapped = false; ex.position.set(dx0 + 1, 2.75, fz - 0.12); ex.rotation.y = Math.PI; front.add(ex); }
     const matM = new THREE.Mesh(new THREE.PlaneGeometry(2, 1.2), pbr('rubber', 2, 1.2, { color: 0x4a4d50 })); matM.rotation.x = -Math.PI / 2; matM.position.set(dx0 + 1, 0.006, D - 0.6); this.shell.add(matM);
     { const bs = basketStack(9); bs.position.set(dx1 + 0.45, 0, D - 0.35); this.shell.add(bs); }
+    // security gates (upgrade): three clear pedestals just inside the door, a light strip on top turns red on alarm
+    this.gateLights = null; this.gateAlarm = 0;
+    if (w.gates) {
+      const acrylic = new THREE.MeshStandardMaterial({ color: 0xdfe8ee, transparent: true, opacity: 0.35, roughness: 0.08, metalness: 0.1, depthWrite: false });
+      const foot = mat(0x6b7280, { metal: 0.7, rough: 0.35 }), edge = mat(0xd1d5db, { metal: 0.8, rough: 0.25 });
+      const light = new THREE.MeshBasicMaterial({ color: 0x9ae6b4, toneMapped: false });
+      for (const x of [dx0 + 0.1, dx0 + 1.02, dx1 - 0.1]) {
+        const g = new THREE.Group(); g.position.set(x, 0, D - 0.35); this.shell.add(g);
+        B(g, 0.09, 0.06, 0.52, 0, 0, 0.03, 0, { material: foot });
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.38, 0.46), acrylic); pane.position.y = 0.75; g.add(pane);
+        for (const z of [-0.235, 0.235]) B(g, 0.04, 1.4, 0.02, 0, 0, 0.75, z, { material: edge });
+        const top = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.5), light); top.position.y = 1.46; g.add(top);
+      }
+      this.gateLights = light; this.gatePanes = acrylic;
+    }
     // shopping-cart bay on the sidewalk: tube rails, a sign, and a row of nested carts (fewer when carts are in use)
     { const bay = cartBay(w.doorX, D);
       const cb = new THREE.Group(); cb.position.set(bay.x, 0, bay.z); this.shell.add(cb);
@@ -618,6 +633,12 @@ export class World {
       }
       if (near && !this.doorWas) this.onDoor && this.onDoor();
       this.doorWas = near;
+    }
+    if (this.gateLights) { // flashes red for a few seconds after the alarm, otherwise a calm green
+      this.gateAlarm = Math.max(0, this.gateAlarm - dt);
+      const on = this.gateAlarm > 0 && Math.sin(this.time * 18) > 0;
+      this.gateLights.color.setHex(this.gateAlarm > 0 ? (on ? 0xff1a1a : 0x3a0505) : 0x9ae6b4);
+      this.gatePanes.emissive.setHex(on ? 0xff2020 : 0x000000); this.gatePanes.emissiveIntensity = on ? 0.9 : 0; // the clear panes glow red too
     }
     const bt = beltTexture(); if (bt && this.beltItems.length) bt.offset.x -= dt * 0.35;
     for (const e of this.furn.values()) {

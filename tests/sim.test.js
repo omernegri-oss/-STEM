@@ -461,6 +461,18 @@ assert.ok(reachedUp, 'customer climbed the stairs'); assert.equal(climber.basket
   g4.customers = []; g4.s.staff.push({ id: 99, name: 'Gil Guard', role: 'guard', skill: 3, speed: 1, salary: 94, seed: 5, shift: 'full', happiness: 80, present: true, x: 7.5, z: 7.4, rot: 0, floor: 0, state: 'idle', route: null, task: null, post: null, carry: null, timer: 0 });
   c = mk(); c.x = 2; c.z = 3; for (let i = 0; i < 20 * 30 && !c.caught && !c.escaped; i++) g4.tick(0.05);
   assert.equal(c.caught, true, 'the guard stopped the shoplifter'); assert.equal(g4.s.stats.caught, 2);
+  // 4) security gates: a shoplifter with a gadget sets them off and freezes at the door; one with food walks through
+  g4.s.staff = []; g4.customers = []; g4.s.upgrades.gates = true;
+  const fxs = []; g4.fx = (m) => fxs.push(m);
+  c = mk(); c.basket = [{ pid: 'phone', price: 649, src: sh.id }];
+  let frozeAt = null;
+  for (let i = 0; i < 20 * 30 && !c.escaped; i++) { g4.tick(0.05); if (c.alarmed && frozeAt === null) frozeAt = { x: c.x, z: c.z }; if (c.alarmed && c.stunT > 0.5) assert.ok(Math.hypot(c.x - frozeAt.x, c.z - frozeAt.z) < 0.01, 'frozen while the alarm rings'); }
+  assert.equal(c.alarmed, true, 'the gates went off'); assert.ok(fxs.some(m => m.k === 'gate'), 'the alarm is shown to the players');
+  assert.ok(frozeAt.z < g4.s.d + 0.4, 'stopped at the door, before getting out');
+  g4.customers = []; fxs.length = 0; c = mk();
+  for (let i = 0; i < 20 * 30 && !c.escaped; i++) g4.tick(0.05);
+  assert.ok(!c.alarmed && !fxs.some(m => m.k === 'gate'), 'food has no security tag'); assert.equal(c.escaped, true);
+  g4.s.upgrades.gates = false;
   void catchThief;
   console.log('shoplifters ✓ (caught', g4.s.stats.caught + ', stolen $' + g4.s.stats.stolen + ')');
 }

@@ -282,6 +282,7 @@ export const TEAM_UPGRADES = [
   { id: 'led',         name: 'LED Lighting',       icon: '💡', cost: 1500, level: 4, desc: '-30% electricity, +5 store appeal.' },
   { id: 'music',       name: 'In-Store Radio',     icon: '📻', cost: 700,  level: 3, desc: 'Customers are more patient (+20%).' },
   { id: 'loyalty',     name: 'Loyalty Cards',      icon: '💳', cost: 3000, level: 6, desc: '+15% more customers every day.' },
+  { id: 'gates',       name: 'Security Gates',     icon: '🚨', cost: 1500, level: 5, desc: 'Alarm gates at the entrance. A shoplifter walking out with electronics sets them off and freezes for a few seconds.' },
   { id: 'breakroom',   name: 'Staff Break Room',   icon: '☕', cost: 2000, level: 5, desc: 'Employee happiness recovers much faster.' },
   { id: 'adcampaign',  name: 'Billboard Ads',      icon: '📣', cost: 5000, level: 8, desc: '+25% more customers every day.' },
   // these two need the second floor

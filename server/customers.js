@@ -190,6 +190,19 @@ function startSteal(game, c) {
   game.fx({ k: 'thief', id: c.id, x: c.x, z: c.z, floor: c.floor || 0 });
   game.msg(`A shoplifter is walking out without paying! Stop them before the door (baton or punch), or hire a security guard.`, '🚨', `thief:${game.s.day}:${c.id}`);
 }
+// security gates (upgrade): a shoplifter carrying electronics sets off the alarm just inside the door and freezes
+export const GATE_FREEZE = 4;
+function gateAlarm(game, c) {
+  const s = game.s;
+  if (!s.upgrades.gates || !c.stealing || c.caught || c.escaped || c.alarmed || (c.floor || 0) > 0) return false;
+  if (c.z < s.d - 0.45 || c.z > s.d + 0.3 || Math.abs(c.x - (s.doorX + 1)) > 1.3) return false;
+  if (!c.basket.some(b => PRODUCT_MAP[b.pid]?.cat === 'electronics')) return false;
+  c.alarmed = true; c.stunT = GATE_FREEZE; c.moving = false; say(c, '😱', GATE_FREEZE);
+  s.stats.alarms = (s.stats.alarms || 0) + 1;
+  game.fx({ k: 'gate', x: s.doorX + 1, z: s.d - 0.35, floor: 0 });
+  game.msg('The security gates went off! The shoplifter froze at the door. Catch them now.', '🚨');
+  return true;
+}
 function escaped(game, c) {
   c.escaped = true;
   const value = Math.round(c.basket.reduce((a, b) => a + b.price, 0) * 100) / 100;
@@ -456,6 +469,7 @@ export function updateCustomers(game, dt, dMin) {
           c.wp = [[s.doorX + 0.6, s.d + 1.2, 0], [s.doorX + 0.6, s.d + 2.9, 0], [c.exitSide, s.d + 2.9 + rnd(-0.15, 0.15), 0]];
           if (c.z >= s.d) c.path = [];
         }
+        if (gateAlarm(game, c)) break;
         if (c.path && c.path.length) { walk(game, c, dt); break; }
         const list = c.wp;
         if (!list || !list.length) { c.dead = true; break; }

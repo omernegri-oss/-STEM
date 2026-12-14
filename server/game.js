@@ -318,7 +318,7 @@ export class Game {
         if (!this.unlocked(u.level)) return fail(`Unlocks at level ${u.level}.`);
         if (s.cash < u.cost) return fail('Not enough cash!');
         this.spend(u.cost, 'other'); s.upgrades[u.id] = true;
-        this.sound('upgrade'); this.dirtyMeta(); if (u.id === 'cafe') this.dirtyWorld(); return true;
+        this.sound('upgrade'); this.dirtyMeta(); if (u.id === 'cafe' || u.id === 'gates') this.dirtyWorld(); return true;
       }
       case 'payBill': {
         const b = s.bills.find(b => b.id === m.id && !b.paid); if (!b) return false;
@@ -1514,7 +1514,7 @@ export class Game {
   worldView() {
     const s = this.s;
     return {
-      name: s.name, w: s.w, d: s.d, doorX: s.doorX, floors: s.floors, cafe: !!(s.upgrades.cafe && s.floors > 1), floor: s.floor, wall: s.wall, brand: s.brand, lighting: s.lighting, expansion: s.expansion,
+      name: s.name, w: s.w, d: s.d, doorX: s.doorX, floors: s.floors, cafe: !!(s.upgrades.cafe && s.floors > 1), gates: !!s.upgrades.gates, floor: s.floor, wall: s.wall, brand: s.brand, lighting: s.lighting, expansion: s.expansion,
       furniture: s.furniture.map(f => ({ id: f.id, type: f.type, x: f.x, z: f.z, rot: f.rot, floor: f.floor || 0, upg: f.upg, broken: f.broken, repair: f.repair || 0,
         open: !!f.open, techEta: f.techEta, temp: f.temp !== undefined ? Math.round(f.temp) : undefined, slots: f.slots, boxes: f.boxes,
         oven: f.oven ? { pid: f.oven.pid, ready: f.oven.left <= 0 } : undefined })),

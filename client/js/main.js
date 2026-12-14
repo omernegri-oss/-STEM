@@ -484,6 +484,7 @@ net.on('fx', (m) => {
     case 'swing': actors.swing(m.id); break;
     case 'baked': ui.system(`${PRODUCT_MAP[m.pid]?.name || 'Bread'} is baked. Take it out of the oven.`); break;
     case 'thief': ui.error('A shoplifter is walking out without paying. Stop them before the door!'); play('alarm', m.x, m.z); break;
+    case 'gate': ui.error('The security gates went off. The shoplifter froze at the door. Catch them!'); play('alarm', m.x, m.z); world.gateAlarm = 4; break;
     case 'caught': ui.system(`${m.by} caught a shoplifter. ${fmtMoney(m.value)} of goods are back on the shelves.`); play('sparkle', m.x, m.z); break;
     case 'pow': play('punch', m.x, m.z); break;
     case 'fall': actors.fall(m.who, m.id, m.dx, m.dz, m.ms); if (m.who === 'p' && m.id === G.me) rig.fall(m.ms); break;

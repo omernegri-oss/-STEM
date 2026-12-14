@@ -13,6 +13,17 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { pbr, setTextureQuality } from './textures.js';
 import { OUT_SIDE, LOT_W, LOT_BACK } from '/shared/grid.js';
 
+// Trees and flowers are only drawn (nothing picks or tests against them), so once their geometry is on the
+// graphics card the browser's copy is let go: that saves tens of megabytes on phones.
+function freeAfterUpload(obj) {
+  obj.traverse(o => {
+    if (!o.isMesh) return;
+    const g = o.geometry; g.computeBoundingSphere(); g.computeBoundingBox();
+    for (const a of [...Object.values(g.attributes), g.index]) if (a) a.onUpload(function () { this.array = null; });
+  });
+  return obj;
+}
+
 // An electric car charger on the kerb at the head of a parking space (x, z), with the space painted green and an
 // arrow-bolt on it. With a car: it is parked nose in (its centre at carX) with the cable plugged into the front
 // wing and the charger's light green; without one the light is blue and the cable hangs on its hook.
@@ -142,7 +153,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     const keepApart = new Set();
     const obs = []; // what you can't walk through outside: { x, z, r } circles and { x, z, hx, hz } boxes
     const trees = []; // collected here and built together at the end (three draw calls for all of them)
-    const tree = (x, z, s = 1) => { trees.push({ x, z, s }); obs.push({ x, z, r: 0.26 * s }); };
+    const tree = (x, z, s = 1) => { trees.push({ x, z, s, lite: Math.abs(x - W / 2) > W / 2 + 22 || z > D + 21 || z < -8 }); obs.push({ x, z, r: 0.26 * s }); };
     const lamp = (x, z, ry) => { const l = makeStreetLamp(); l.position.set(x, 0, z); l.rotation.y = ry; env.add(l); state.streetLamps.push(l); obs.push({ x, z, r: 0.14 }); };
     const X0 = -OUT_SIDE - 10, X1 = W + OUT_SIDE + 10, LEN = X1 - X0, XC = (X0 + X1) / 2; // the street runs past the walkable ends
     const lotX0 = W + 1.5, lotX1 = W + LOT_W - 0.5, drive0 = W + 4, drive1 = W + 11; // car park beside the store, its driveway
@@ -174,7 +185,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     const swM = pbr('concrete', LEN, 3);
     B(env, LEN, 0.1, 3, 0, XC, 0.03, D + 13.6, { shadow: false, material: swM });
     B(env, LEN, 0.1, 3, 0, XC, 0.03, D + 26.5, { shadow: false, material: swM });
-    for (let x = X0 + 6; x < X1 - 4; x += 7) tree(x + r() * 2, D + 13.5, 0.8);
+    for (let x = X0 + 6; x < X1 - 4; x += 10) tree(x + r() * 2, D + 13.5, 0.8);
     for (let x = X0 + 10; x < X1 - 6; x += 12) lamp(x, D + 12.6, -Math.PI / 2);
 
     // ---- the park between the street and the houses: gravel paths, a fountain on a round plaza, benches,
@@ -214,7 +225,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
       }
       obs.push({ x: bx, z: bz, hx: 1.5, hz: 0.7 });
     }
-    const fl = flowerField(plants, r); fl.position.y = 0.35; env.add(fl); keepApart.add(fl); // (merging would drop the flower colours)
+    const fl = freeAfterUpload(flowerField(plants, r)); fl.position.y = 0.35; env.add(fl); keepApart.add(fl); // (merging would drop the flower colours)
     // benches with backs along the long path, facing it, and bins beside some of them
     const bench = (x, z, face) => {
       const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = face; env.add(g);
@@ -244,7 +255,8 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
       obs.push({ x: sx, z: PZP, hx: 1.5, hz: 0.45 });
     }
     // trees all over the park, clear of the paths, the plaza and the playground
-    for (let x = X0 + 6; x < X1 - 4; x += 5.5) for (const zr of [D + 16.9, D + 23.4]) {
+    for (let x = X0 + 6, i = 0; x < X1 - 4; x += 6, i++) for (const zr of [D + 16.9, D + 23.4]) {
+      if ((i % 2 === 0) !== (zr < D + 20) && Math.abs(x - W / 2) > 30) continue; // further down the street, every other one
       const tx = x + (r() - 0.5) * 2, tz = zr + (r() - 0.5) * 1.6;
       if (Math.hypot(tx - FX, tz - PZ) < 7 || cross.some(c => Math.abs(tx - c) < 2.6) || (Math.abs(tx - PX) < 6.5 && tz > D + 19)) continue;
       tree(tx, tz, 0.75 + r() * 0.55);
@@ -280,7 +292,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     // ---- the store's side of the street: trees and lamps along the pavement, clear of the door, the loading
     // zone and the car park driveway
     const clearFront = (x) => (x > -7 && x < W + 1) || (x > drive0 - 1 && x < drive1 + 1);
-    for (let x = X0 + 8; x < X1 - 6; x += 5.5) if (!clearFront(x)) tree(x, D + 4.2);
+    for (let x = X0 + 8; x < X1 - 6; x += Math.abs(x - W / 2) > 30 ? 9 : 5.5) if (!clearFront(x)) tree(x, D + 4.2);
     for (let x = -58; x < X1 - 6; x += 8) if (!clearFront(x) && !(x > -2 && x < W + 1)) lamp(x, D + 4.6, Math.PI / 2);
     // trees behind and to the left of the store, and past the car park
     for (let i = 0; i < 18; i++) tree(i % 2 ? W + LOT_W + 2 + r() * 16 : -6 - r() * 20, -4 - r() * 14, 0.8 + r() * 0.6);
@@ -309,7 +321,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
       obs.push({ x: cx, z, hx: car.userData.vehicle.len / 2, hz: 0.95 });
     }
     for (const z of [lz0 + 4, (lz0 + lz1) / 2 + 2]) lamp(W + 17.7, z, 0);
-    env.add(treeField(trees, r));
+    env.add(freeAfterUpload(treeField(trees, r)));
     state.obstacles = obs;
     // delivery pad markings
     const padTex = textTexture('LOADING ZONE', { size: 60, bg: null, color: '#e9d27a', font: 'Barlow Condensed', weight: 700 });

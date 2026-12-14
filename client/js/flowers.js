@@ -89,7 +89,7 @@ function stem(a, b, r) { // a thin green cylinder from a to b
   return g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
 }
 function ball(r, color, at, sx = 1, sy = 1) {
-  const g = new THREE.SphereGeometry(r, 8, 6).scale(sx, sy, sx).translate(at.x, at.y, at.z);
+  const g = new THREE.SphereGeometry(r, 6, 4).scale(sx, sy, sx).translate(at.x, at.y, at.z);
   col3.set(color); const n = g.attributes.position.count, cs = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { const k = 0.85 + 0.3 * Math.random(); cs[i * 3] = col3.r * k; cs[i * 3 + 1] = col3.g * k; cs[i * 3 + 2] = col3.b * k; }
   g.setAttribute('color', new THREE.BufferAttribute(cs, 3)); return g;

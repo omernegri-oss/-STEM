@@ -79,7 +79,7 @@ export function treeField(spots, r) {
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
   const place = (geo, x, y, z, rx, ry, rz, s) => { e.set(rx, ry, rz); q.setFromEuler(e); m4.compose(pos.set(x, y, z), q, sc.set(s, s, s)); return geo.applyMatrix4(m4); };
   const col = new THREE.Color();
-  for (const { x, z, s = 1 } of spots) {
+  for (const { x, z, s = 1, lite = false } of spots) { // lite: far from the store, fewer clumps and leaf cards
     const kind = r() < 0.2 ? 'tall' : r() < 0.3 ? 'wide' : 'round';
     const h = (kind === 'tall' ? 2.0 : 2.2 + r() * 1.1) * s, rot = r() * Math.PI * 2;
     const cr = (1.05 + r() * 0.35) * s, rx = cr * (kind === 'tall' ? 0.72 : kind === 'wide' ? 1.35 : 1.1), ry = cr * (kind === 'tall' ? 1.75 : kind === 'wide' ? 0.75 : 0.95);
@@ -97,7 +97,7 @@ export function treeField(spots, r) {
     const y0 = cy - ry, y1 = cy + ry;
     // the core fills the middle, the clumps make the bumpy outline
     crowns.push(tint(clump(1, r() * 50, 1).scale(rx * 0.78, ry * 0.78, rx * 0.78).translate(x, cy, z), col, y0, y1, 0.4));
-    const nc = 10 + Math.floor(r() * 4);
+    const nc = lite ? 6 + Math.floor(r() * 2) : 10 + Math.floor(r() * 4);
     for (let k = 0; k < nc; k++) {
       const a = (k / nc) * Math.PI * 2 + r() * 0.6, el = Math.asin(Math.min(1, r() * 1.7 - 0.7)), d = 0.6 + r() * 0.2;
       const px = x + Math.cos(a) * Math.cos(el) * rx * d, py = cy + Math.sin(el) * ry * d, pz = z + Math.sin(a) * Math.cos(el) * rx * d;
@@ -105,7 +105,7 @@ export function treeField(spots, r) {
       crowns.push(tint(g, col, y0, y1, 0.35));
     }
     // leaf cards over the crown's surface, turned every way, so the outline looks leafy instead of smooth
-    for (let k = 0; k < 30; k++) {
+    for (let k = 0, nk = lite ? 16 : 30; k < nk; k++) {
       const a = r() * Math.PI * 2, el = Math.asin(r() * 1.6 - 0.6), d = 0.88 + r() * 0.22;
       const card = new THREE.PlaneGeometry(cr * 0.85, cr * 0.85);
       cards.push(tint(place(card, x + Math.cos(a) * Math.cos(el) * rx * d, cy + Math.sin(el) * ry * d, z + Math.sin(a) * Math.cos(el) * rx * d, r() * 1.2 - 0.6, -a + Math.PI / 2 + (r() - 0.5), r() * 1.2 - 0.6, 1), col, y0, y1, 0.3));

@@ -138,6 +138,18 @@ const RECIPES = {
     if (mortar) { const m = 0.62 + (n - 0.5) * 0.1; o[0] = m; o[1] = m * 0.97; o[2] = m * 0.92; o[3] = 0.2; o[4] = 0.95; return; }
     o[0] = 0.5 + b * 0.12 + (n - 0.5) * 0.08; o[1] = 0.25 + b * 0.06 + (n - 0.5) * 0.05; o[2] = 0.19 + b * 0.04; o[3] = 0.6 + (n - 0.5) * 0.3; o[4] = 0.85;
   } },
+  // garden soil for the flower beds: dark crumbly earth in lumps, damper patches, small stones and bits of bark
+  soil: { meters: 0.9, normal: 3.2, fn(u, v, o) {
+    const clump = fbm(u, v, 14, 4, 91), crumb = vnoise(u, v, 340, 92), crumb2 = vnoise(u, v, 170, 96), wet = fbm(u, v, 3, 3, 93);
+    const stone = vnoise(u, v, 110, 94), bark = vnoise(u, v, 70, 95) * vnoise(u, v, 140, 97);
+    let r = 0.25, g = 0.165, b = 0.105, h = clump * 0.55 + crumb * 0.25 + crumb2 * 0.2, rough = 0.97;
+    const k = 0.78 + (clump - 0.5) * 0.5 + (crumb - 0.5) * 0.22 - (crumb2 > 0.75 ? 0.12 : 0); // lumps catch the light, gaps between them are dark
+    r *= k; g *= k; b *= k;
+    const d = 1 - (wet - 0.35) * 0.55; r *= d; g *= d; b *= d; if (wet > 0.6) rough = 0.82; // damp patches: darker and a little shinier
+    if (bark > 0.62) { const t = Math.min(1, (bark - 0.62) * 8); r = mix(r, 0.42, t); g = mix(g, 0.26, t); b = mix(b, 0.15, t); h += t * 0.35; }
+    if (stone > 0.88) { const t = Math.min(1, (stone - 0.88) * 14); r = mix(r, 0.55, t); g = mix(g, 0.5, t); b = mix(b, 0.44, t); h += t * 0.6; rough = mix(rough, 0.7, t); }
+    o[0] = r; o[1] = g; o[2] = b; o[3] = h; o[4] = rough;
+  } },
   // lawn
   grass: { meters: 3, normal: 1.5, fn(u, v, o) {
     const blade = vnoise(u, v, 380, 71), clump = fbm(u, v, 8, 4, 72), dry = fbm(u, v, 3, 3, 73);

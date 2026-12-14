@@ -236,6 +236,7 @@ export class Game {
     const s = this.s;
     const fail = (text) => { this.fx({ k: 'err', text, to: player.id }); return false; };
     const a = m.a;
+    if (a === 'carHit') return this.carHit(player, m);
     if (s.phase === 'bankrupt' && a !== 'restart') return fail('The store is closed.');
     if (s.phase === 'naming' && !['nameDraft', 'nameVote'].includes(a)) return fail('Agree on a store name first!');
     if (COMPUTER_ACTIONS.has(a) && !this.nearComputer(player)) return fail('Use the store computer for that.');
@@ -750,6 +751,27 @@ export class Game {
       this.msg(`${st.name} didn't appreciate being ${baton ? 'hit with a baton' : 'punched'} (happiness −${hurt}).`, '💢');
       this.dirtyMeta();
     }
+    return true;
+  }
+
+  // A car on the street knocked this player over. The traffic is drawn on each computer, so the player's own
+  // computer reports the hit; the server makes it count: everyone sees them fly and fall, and whatever they
+  // were carrying drops onto the nearer pavement (not the road).
+  carHit(player, m = {}) {
+    const now = Date.now(), D = this.s.d;
+    if ((player.floor || 0) !== 0 || player.z < D + 4 || player.z > D + 13.5) return false;
+    if (player.stunUntil && now < player.stunUntil + 400) return false;
+    let dx = +m.dx || 0, dz = +m.dz || 0; const n = Math.hypot(dx, dz) || 1; dx /= n; dz /= n;
+    const ms = 2600, pz = player.z < D + 8.6 ? D + 4.3 : D + 12.9;
+    player.stunUntil = now + ms;
+    player.carry.forEach((b, i) => {
+      if (b.dept) { this.s.ledger.waste += b.qty; return; }
+      this.respawnBox(b, player.x + ((i % 3) - 1) * 0.45, pz + (Math.floor(i / 3) % 2 ? 0.4 : 0) * (pz < D + 8 ? -1 : 1), 0);
+    });
+    player.carry = []; player.station = null;
+    this.sound('punch', player.x, player.z);
+    this.fx({ k: 'fall', who: 'p', id: player.id, dx, dz, ms, fly: 1 });
+    this.dirtyWorld();
     return true;
   }
 

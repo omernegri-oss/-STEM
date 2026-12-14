@@ -18,7 +18,7 @@ import { World } from './world.js';
 import { Actors, carryModel } from './actors.js';
 import { makeBaton, makeCart } from './models.js';
 import { FX } from './fx.js';
-import { Input, LocalPlayer, CameraRig, findInteraction, keyName } from './player.js';
+import { Input, LocalPlayer, CameraRig, findInteraction, keyName, outdoor } from './player.js';
 import { BuildMode } from './build.js';
 import { UI, esc } from './ui.js';
 import { initAudio, play, audio, setVolumes, setMusicStyle } from './audio.js';
@@ -116,7 +116,7 @@ const ownServer = window.ST_STATIC || window.desktopApp; // the store runs on th
 if (ownServer) document.querySelector('label.check')?.classList.add('hidden');
 if (!onlineAvailable()) $('m-online-note').textContent = 'Online play is not available in this browser.';
 let envKey = '';
-S.buildEnvironment(12, 9);
+S.buildEnvironment(12, 9); outdoor.list = S.obstacles;
 world.set({ name: 'Supermarket', w: 12, d: 9, doorX: 5, floor: 'checker', wall: 'cream', furniture: demoFurniture(), boxes: [], dirt: [], prices: {} });
 
 const ui = new UI({ G, net, onPanel: (p) => togglePanel(p) });
@@ -325,7 +325,7 @@ if (onlineJoin) setTimeout(async () => {
 for (const [id, ic] of [['h-sfx', 'speaker'], ['h-music', 'music'], ['h-settings', 'settings'], ['h-help', 'help'], ['h-exit', 'exit']]) setIcon($(id), ic, 16);
 setIcon(document.querySelector('[data-speed="0"]'), 'pause', 14);
 for (const [p, ic] of [['build', 'layout'], ['inventory', 'box'], ['finance', 'chart'], ['stats', 'award']]) setIcon(document.querySelector(`#dock [data-panel="${p}"] i`), ic, 22);
-window.__dbg = { net, me, rig, ui, world, S, fx, actors, inspector, inspectProduct, warmState, traffic };
+window.__dbg = { net, me, rig, ui, world, S, fx, actors, inspector, inspectProduct, warmState, traffic, input };
 const build = new BuildMode({ scene: S.scene, camera: S.camera, world, net, G, ui, rig });
 window.__dbg.build = build;
 if (/[?&]bench\b/.test(location.search)) import('./bench.js'); // benchmark mode: measures a busy store on this computer
@@ -429,7 +429,7 @@ net.on('saveCopy', async (m) => {
 net.on('w', (m) => {
   const w = m.world; G.world = w;
   const key = `${w.w}x${w.d}`;
-  if (key !== envKey) { envKey = key; S.buildEnvironment(w.w, w.d); if (build.active) build.showGrid(true); }
+  if (key !== envKey) { envKey = key; S.buildEnvironment(w.w, w.d); outdoor.list = S.obstacles; if (build.active) build.showGrid(true); }
   world.set(w);
   ui.markDirty(); if (build.active) build.render();
   if (!G.started) { G.started = true; enterGame(); }
@@ -488,10 +488,21 @@ net.on('fx', (m) => {
     case 'gate': ui.error('The security gates went off. The shoplifter froze at the door. Catch them!'); play('alarm', m.x, m.z); world.gateAlarm = 4; break;
     case 'caught': ui.system(`${m.by} caught a shoplifter. ${fmtMoney(m.value)} of goods are back on the shelves.`); play('sparkle', m.x, m.z); break;
     case 'pow': play('punch', m.x, m.z); break;
-    case 'fall': actors.fall(m.who, m.id, m.dx, m.dz, m.ms); if (m.who === 'p' && m.id === G.me) rig.fall(m.ms); break;
+    case 'fall': actors.fall(m.who, m.id, m.dx, m.dz, m.ms, !!m.fly); if (m.who === 'p' && m.id === G.me) rig.fall(m.ms); break;
     case 'knock': if (m.id === G.me) { me.knock(m.dx, m.dz, m.baton ? 3200 : 2200); rig.shake = m.baton ? 0.9 : 0.6; ui.error(m.baton ? `${m.by} hit you with a baton.` : `${m.by} punched you.`); } break;
   }
 });
+
+// a car on the road hit you: you fly through the air (further the faster it was going), land on your back and drop
+// whatever you were carrying; the server shows everyone your fall
+function carHit(c) {
+  const side = Math.sign(me.z - c.lane) || 1, n = Math.hypot(1, 0.35);
+  const dx = c.dir / n, dz = side * 0.35 / n, sp = 6 + c.v * 0.8;
+  me.knock(dx * sp, dz * sp, 2600); me.jv = 5.2; me.jy = Math.max(me.jy, 0.01);
+  rig.shake = 1; play('punch', me.x, me.z);
+  ui.error('A car hit you! 🚗💥');
+  net.act('carHit', { dx, dz });
+}
 
 function enterGame() {
   showScreen('hud');
@@ -709,7 +720,10 @@ function frame(now) {
   S.setBlackout(!!G.meta && (G.meta.events || []).some(e => e.type === 'blackout' && !e.done) && (G.snap ? G.snap.phase : G.meta.phase) !== 'report');
   const lighting = S.updateLighting(G.snap ? G.snap.time : 11 * 60, G.snap ? G.snap.phase : 'open', ls.id, ls.color);
   actors.update(dt, inGame ? me : null, S.camera);
-  if (G.world) traffic.update(dt, G.world.w, G.world.d, inGame ? [me, ...actors.positions()] : actors.positions(), { night: lighting.night, obstacles: fx.obstacles() });
+  if (G.world) {
+    traffic.update(dt, G.world.w, G.world.d, inGame ? [me, ...actors.positions().filter(e => !e.local)] : actors.positions(), { night: lighting.night, obstacles: fx.obstacles(), me: inGame ? me : null, onHit: carHit });
+    outdoor.cars = inGame ? traffic.boxes : [];
+  }
   const chars = actors.positions(); if (inGame) chars.push(me);
   world.update(dt, chars, S.camera, inGame ? me : null);
   fx.update(dt);

@@ -307,9 +307,10 @@ export class Actors {
   }
   swing(id) { const e = this.players.get(id); if (e) e.swingT = 0.3; }
   // knocked down: tip over backwards along the push, lie on the floor, then get back up
-  fall(who, id, dx, dz, ms = 2200) {
+  // fly: hit by a car, a somersault through the air first
+  fall(who, id, dx, dz, ms = 2200, fly = false) {
     const n = Math.hypot(dx, dz) || 1;
-    (this.falls ||= new Map()).set(`${who}:${id}`, { t0: performance.now(), dur: Math.max(900, ms || 2200), axis: new THREE.Vector3(dz / n, 0, -dx / n) });
+    (this.falls ||= new Map()).set(`${who}:${id}`, { t0: performance.now(), dur: Math.max(900, ms || 2200), axis: new THREE.Vector3(dz / n, 0, -dx / n), fly });
   }
   fallPose(e) {
     const f = this.falls && e.fk && this.falls.get(e.fk);
@@ -320,7 +321,8 @@ export class Actors {
     const k = t < down ? 1 - (1 - t / down) ** 3 : t > f.dur - up ? 1 - (t - (f.dur - up)) / up : 1;
     // a little bounce when hitting the floor
     const bounce = t > down && t < down + 220 ? Math.sin((t - down) / 220 * Math.PI) * 0.06 : 0;
-    FALL_Q.setFromAxisAngle(f.axis, k * Math.PI * 0.48 - bounce);
+    const spin = f.fly && t < 720 ? (t / 720) * Math.PI * 2 : 0;
+    FALL_Q.setFromAxisAngle(f.axis, k * Math.PI * 0.48 - bounce + spin);
     YAW_Q.setFromAxisAngle(UP, e.rot);
     e.obj.quaternion.copy(FALL_Q).multiply(YAW_Q);
     e.obj.position.y += k * 0.2; // the round body lies on its back

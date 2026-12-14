@@ -1,7 +1,9 @@
 // Renderer, camera, lighting with a day/night cycle, and the street environment around the store.
 import * as THREE from 'three';
 import { B, C, S, mat, makeStreetLamp, rng, textTexture, mergeStatic } from './models.js';
-import { treeField, makeCar } from './street.js';
+import { treeField, makeCar, CAR_KINDS } from './street.js';
+import { flowerField } from './flowers.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -9,6 +11,41 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { pbr, setTextureQuality } from './textures.js';
+import { OUT_SIDE, LOT_W, LOT_BACK } from '/shared/grid.js';
+
+// An electric car charger on the kerb at the head of a parking space (x, z), with the space painted green and an
+// arrow-bolt on it. With a car: it is parked nose in (its centre at carX) with the cable plugged into the front
+// wing and the charger's light green; without one the light is blue and the cable hangs on its hook.
+const chargerM = { body: new THREE.MeshStandardMaterial({ color: 0xe9ecef, roughness: 0.35, metalness: 0.2 }), dark: new THREE.MeshStandardMaterial({ color: 0x23272b, roughness: 0.6 }),
+  screen: new THREE.MeshStandardMaterial({ color: 0x0b1620, emissive: 0x2a7fd4, emissiveIntensity: 0.55, roughness: 0.1 }),
+  busy: new THREE.MeshStandardMaterial({ color: 0x0f3d1f, emissive: 0x22e06a, emissiveIntensity: 1.4 }), free: new THREE.MeshStandardMaterial({ color: 0x0f2a3d, emissive: 0x38a0ff, emissiveIntensity: 1.4 }),
+  cable: new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.5 }), paint: new THREE.MeshStandardMaterial({ color: 0x1f8a4c, roughness: 0.8 }), white: new THREE.MeshStandardMaterial({ color: 0xf1f1ea, roughness: 0.7 }) };
+let boltGeo = null;
+function charger(parent, x, z, car, carX, obs) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); parent.add(g);
+  const len = 4.6;
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(len, 0.008, 2.3), chargerM.paint); pad.position.set(-len / 2 - 0.25, 0.006, 0); g.add(pad);
+  if (!boltGeo) { const s = new THREE.Shape([[0.12, 0.5], [-0.22, -0.02], [0.0, -0.02], [-0.1, -0.5], [0.24, 0.06], [0.02, 0.06], [0.12, 0.5]].map(([a, b]) => new THREE.Vector2(a, b))); boltGeo = new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2).scale(1.3, 1, 1.3); }
+  const bolt = new THREE.Mesh(boltGeo, chargerM.white); bolt.position.set(-len / 2 - 0.25, 0.012, 0); bolt.rotation.y = Math.PI / 2; g.add(bolt);
+  // the post: a base, a tall rounded body, a screen and a light strip, a holster with the connector
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.42), chargerM.dark); base.position.y = 0.06; g.add(base);
+  const body = new THREE.Mesh(new RoundedBoxGeometry(0.32, 1.45, 0.3, 3, 0.06), chargerM.body); body.position.y = 0.84; body.castShadow = true; g.add(body);
+  const scr = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.24, 0.18), chargerM.screen); scr.position.set(-0.17, 1.2, 0); g.add(scr);
+  const led = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.5, 0.03), car ? chargerM.busy : chargerM.free); led.position.set(-0.165, 0.7, 0); g.add(led);
+  const hol = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.1), chargerM.dark); hol.position.set(-0.03, 0.95, 0.19); g.add(hol);
+  let pts;
+  if (car) {
+    car.position.set(carX - x, 0, 0); car.rotation.y = Math.PI; g.add(car); // nose towards the charger
+    const fx = carX - x + car.userData.vehicle.len / 2 - 0.55; // the charge port on the front wing
+    pts = [[-0.03, 0.95, 0.24], [-0.15, 0.5, 0.45], [-0.35, 0.05, 0.75], [fx + 0.2, 0.1, 0.92], [fx, 0.72, 0.93]];
+    obs.push({ x: carX, z, hx: car.userData.vehicle.len / 2, hz: 0.95 });
+  } else {
+    const plug = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.07), chargerM.dark); plug.position.set(-0.05, 0.98, 0.26); g.add(plug);
+    pts = [[-0.05, 0.9, 0.26], [-0.12, 0.35, 0.3], [-0.1, 0.12, 0.2], [-0.04, 0.5, 0.17], [0, 0.88, 0.16]];
+  }
+  const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), 24, 0.018, 6), chargerM.cable); g.add(cable);
+  obs.push({ x, z, r: 0.3 });
+}
 
 // quality: 'low' (no shadows, no effects), 'medium' (shadows, one render pass: the default), 'high' (adds ambient
 // occlusion and bloom, which draw the whole scene again and need a good graphics card)
@@ -74,7 +111,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
   for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xfff1d0, 0, 18, 1.6); l.visible = false; scene.add(l); interior.push(l); }
 
   const env = new THREE.Group(); scene.add(env);
-  const state = { W: 12, D: 9, streetLamps: [], windows: [] };
+  const state = { W: 12, D: 9, streetLamps: [], windows: [], obstacles: [] };
 
   function resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -102,82 +139,178 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     state.W = W; state.D = D;
     env.clear(); state.streetLamps = []; state.windows = [];
     const r = rng(1234);
+    const keepApart = new Set();
+    const obs = []; // what you can't walk through outside: { x, z, r } circles and { x, z, hx, hz } boxes
     const trees = []; // collected here and built together at the end (three draw calls for all of them)
-    const makeTree = () => ({ position: { set: (x, y, z) => trees.push({ x, z, s: 1 }) }, scale: { setScalar: (v) => { trees[trees.length - 1].s = v; } } });
+    const tree = (x, z, s = 1) => { trees.push({ x, z, s }); obs.push({ x, z, r: 0.26 * s }); };
+    const lamp = (x, z, ry) => { const l = makeStreetLamp(); l.position.set(x, 0, z); l.rotation.y = ry; env.add(l); state.streetLamps.push(l); obs.push({ x, z, r: 0.14 }); };
+    const X0 = -OUT_SIDE - 10, X1 = W + OUT_SIDE + 10, LEN = X1 - X0, XC = (X0 + X1) / 2; // the street runs past the walkable ends
+    const lotX0 = W + 1.5, lotX1 = W + LOT_W - 0.5, drive0 = W + 4, drive1 = W + 11; // car park beside the store, its driveway
     // ground
-    const grass = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), pbr('grass', 260, 260));
+    const grass = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), pbr('grass', 300, 300));
     grass.rotation.x = -Math.PI / 2; grass.position.set(W / 2, -0.02, D / 2); grass.receiveShadow = true; env.add(grass);
     // sidewalk with tile texture
-    const sw = new THREE.Mesh(new THREE.PlaneGeometry(W + 60, 4.4), pbr('concrete', W + 60, 4.4));
-    sw.rotation.x = -Math.PI / 2; sw.position.set(W / 2, 0.005, D + 2.7); sw.receiveShadow = true; env.add(sw);
-    // kerb, dropped at the loading zone so the delivery truck can back onto the pavement
-    const kerbM = pbr('concrete', W + 60, 0.4, { color: 0xbdbbb6 }), kx0 = -1.6, kx1 = 5.6, kl = -30, kr = W + 30;
-    B(env, kx0 - kl, 0.14, 0.25, 0, (kl + kx0) / 2, 0.05, D + 4.95, { shadow: false, material: kerbM });
-    B(env, kr - kx1, 0.14, 0.25, 0, (kx1 + kr) / 2, 0.05, D + 4.95, { shadow: false, material: kerbM });
-    { const ramp = B(env, kx1 - kx0, 0.04, 0.5, 0, (kx0 + kx1) / 2, 0.0, D + 4.95, { shadow: false, material: kerbM }); ramp.rotation.x = 0.05; }
+    const sw = new THREE.Mesh(new THREE.PlaneGeometry(LEN, 4.4), pbr('concrete', LEN, 4.4));
+    sw.rotation.x = -Math.PI / 2; sw.position.set(XC, 0.005, D + 2.7); sw.receiveShadow = true; env.add(sw);
+    // kerb, dropped at the loading zone (the delivery truck backs onto the pavement) and at the car park driveway
+    const kerbM = pbr('concrete', LEN, 0.4, { color: 0xbdbbb6 });
+    const kerbs = [[X0, -1.6], [5.6, drive0], [drive1, X1]];
+    for (const [a, b] of kerbs) B(env, b - a, 0.14, 0.25, 0, (a + b) / 2, 0.05, D + 4.95, { shadow: false, material: kerbM });
+    for (const [a, b] of [[-1.6, 5.6], [drive0, drive1]]) { const ramp = B(env, b - a, 0.04, 0.5, 0, (a + b) / 2, 0.0, D + 4.95, { shadow: false, material: kerbM }); ramp.rotation.x = 0.05; }
     // store apron / patio in front
     const ap = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.4, 0.6), pbr('concrete', W, 0.6, { color: 0xcfcdc8 })); ap.rotation.x = -Math.PI / 2; ap.position.set(W / 2, 0.008, D + 0.8); env.add(ap);
     // road
-    const road = new THREE.Mesh(new THREE.PlaneGeometry(W + 140, 7), pbr('asphalt', W + 140, 7));
-    road.rotation.x = -Math.PI / 2; road.position.set(W / 2, -0.005, D + 8.6); road.receiveShadow = true; env.add(road);
-    // a zebra crossing beside the store, then centre-line dashes that stop short of it
-    const zx = W + 2.6;
-    for (let z = D + 5.95; z < D + 11.4; z += 1.0) B(env, 2.6, 0.01, 0.5, 0xeceae3, zx, 0.006, z, { shadow: false, rough: 0.6 });
-    for (let x = -60; x < W + 70; x += 6) if (Math.abs(x - zx) > 3.4) B(env, 3, 0.01, 0.12, 0xe8e6df, x, 0.005, D + 8.6, { shadow: false, rough: 0.7 });
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(LEN + 60, 7), pbr('asphalt', LEN + 60, 7));
+    road.rotation.x = -Math.PI / 2; road.position.set(XC, -0.005, D + 8.6); road.receiveShadow = true; env.add(road);
+    // zebra crossings beside the store and further down, then centre-line dashes that stop short of them
+    const zebras = [W + 2.6, -16, W + 34];
+    for (const zx of zebras) for (let z = D + 5.95; z < D + 11.4; z += 1.0) B(env, 2.6, 0.01, 0.5, 0xeceae3, zx, 0.006, z, { shadow: false, rough: 0.6 });
+    for (let x = X0 - 20; x < X1 + 20; x += 6) if (zebras.every(zx => Math.abs(x - zx) > 3.4)) B(env, 3, 0.01, 0.12, 0xe8e6df, x, 0.005, D + 8.6, { shadow: false, rough: 0.7 });
     // drains along both kerbs and manhole covers in the road
-    for (let x = -26; x < W + 30; x += 13) { B(env, 0.55, 0.012, 0.28, 0x26282b, x, 0.006, D + 5.6, { shadow: false, metal: 0.6, rough: 0.6 }); B(env, 0.55, 0.012, 0.28, 0x26282b, x + 6, 0.006, D + 11.6, { shadow: false, metal: 0.6, rough: 0.6 }); }
-    for (const [mx, mz] of [[-14, D + 7.6], [W / 2 + 3, D + 9.8], [W + 14, D + 7.2]]) C(env, 0.36, 0.36, 0.012, 0x34363a, mx, 0.006, mz, { shadow: false, metal: 0.7, rough: 0.45, seg: 20 });
-    for (const z of [D + 5.4, D + 11.8]) B(env, W + 140, 0.01, 0.1, 0xe8e6df, W / 2, 0.004, z, { shadow: false, rough: 0.7 });
-    // sidewalk across the street + buildings
-    const swM = pbr('concrete', W + 140, 3);
-    B(env, W + 140, 0.1, 3, 0, W / 2, 0.03, D + 13.6, { shadow: false, material: swM });
-    B(env, W + 140, 0.1, 3, 0, W / 2, 0.03, D + 26.5, { shadow: false, material: swM });
-    // a little park between the street and the far buildings
-    for (let i = 0; i < 14; i++) { const t = makeTree(r); t.position.set(-20 + r() * (W + 40), 0, D + 16.5 + r() * 7); t.scale.setScalar(0.7 + r() * 0.5); }
-    for (let x = -24; x < W + 26; x += 9) { B(env, 1.6, 0.08, 0.5, 0x92400e, x, 0.45, D + 15.6); B(env, 0.1, 0.45, 0.4, 0x334155, x - 0.7, 0.22, D + 15.6); B(env, 0.1, 0.45, 0.4, 0x334155, x + 0.7, 0.22, D + 15.6); }
+    for (let x = X0 + 4; x < X1 - 4; x += 13) { B(env, 0.55, 0.012, 0.28, 0x26282b, x, 0.006, D + 5.6, { shadow: false, metal: 0.6, rough: 0.6 }); B(env, 0.55, 0.012, 0.28, 0x26282b, x + 6, 0.006, D + 11.6, { shadow: false, metal: 0.6, rough: 0.6 }); }
+    for (const [mx, mz] of [[-14, D + 7.6], [W / 2 + 3, D + 9.8], [W + 14, D + 7.2], [-41, D + 9.6], [W + 45, D + 7.4]]) C(env, 0.36, 0.36, 0.012, 0x34363a, mx, 0.006, mz, { shadow: false, metal: 0.7, rough: 0.45, seg: 20 });
+    for (const z of [D + 5.4, D + 11.8]) B(env, LEN + 60, 0.01, 0.1, 0xe8e6df, XC, 0.004, z, { shadow: false, rough: 0.7 });
+    // sidewalks across the street (by the road and in front of the houses)
+    const swM = pbr('concrete', LEN, 3);
+    B(env, LEN, 0.1, 3, 0, XC, 0.03, D + 13.6, { shadow: false, material: swM });
+    B(env, LEN, 0.1, 3, 0, XC, 0.03, D + 26.5, { shadow: false, material: swM });
+    for (let x = X0 + 6; x < X1 - 4; x += 7) tree(x + r() * 2, D + 13.5, 0.8);
+    for (let x = X0 + 10; x < X1 - 6; x += 12) lamp(x, D + 12.6, -Math.PI / 2);
+
+    // ---- the park between the street and the houses: gravel paths, a fountain on a round plaza, benches,
+    // flower beds, a playground, lots of trees
+    const PZ = D + 20, FX = W / 2; // the long path and the fountain
+    const pathM = pbr('concrete', LEN, 2.2, { color: 0xd9ccb0 });
+    B(env, LEN - 16, 0.02, 2.2, 0, XC, 0.012, PZ, { shadow: false, material: pathM });
+    const cross = [FX, -30, W + 30];
+    for (const x of cross) B(env, 2, 0.02, 9.8, 0, x, 0.011, D + 20, { shadow: false, material: pathM });
+    C(env, 5.2, 5.2, 0.022, 0, FX, 0.013, PZ, { shadow: false, material: pathM, seg: 40 });
+    // fountain: stone basin, water, a pedestal with a bowl that spills over
+    const stone = 0xc9c3b6, waterM = new THREE.MeshStandardMaterial({ color: 0x4f9cc4, roughness: 0.04, metalness: 0.15, emissive: 0x0b2a3a, emissiveIntensity: 0.4 });
+    C(env, 2.5, 2.6, 0.55, stone, FX, 0.27, PZ, { seg: 36, rough: 0.8 });
+    C(env, 2.25, 2.25, 0.05, 0, FX, 0.5, PZ, { seg: 36, material: waterM, shadow: false });
+    C(env, 0.22, 0.32, 1.35, stone, FX, 1.0, PZ, { seg: 16, rough: 0.8 });
+    C(env, 0.95, 0.35, 0.28, stone, FX, 1.72, PZ, { seg: 24, rough: 0.8 });
+    C(env, 0.85, 0.85, 0.04, 0, FX, 1.85, PZ, { seg: 24, material: waterM, shadow: false });
+    C(env, 0.12, 0.16, 0.5, stone, FX, 2.05, PZ, { seg: 12, rough: 0.8 });
+    const spill = new THREE.Mesh(new THREE.CylinderGeometry(0.97, 1.5, 1.15, 28, 1, true), new THREE.MeshStandardMaterial({ color: 0xbfe3f5, transparent: true, opacity: 0.35, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide }));
+    spill.position.set(FX, 1.15, PZ); env.add(spill);
+    obs.push({ x: FX, z: PZ, r: 2.6 });
+    // flower beds on the plaza corners: roses, cyclamen, tulips, and daisies with lavender behind them
+    const soilM = pbr('soil', 2.8, 1.2), plants = [];
+    const beds = [['rose', 0.42], ['cyclamen', 0.28], ['tulip', 0.16], ['daisy', 0.2]];
+    for (const [bi, [ax, az]] of [[-1, -1], [1, -1], [-1, 1], [1, 1]].entries()) {
+      const bx = FX + ax * 4.7, bz = PZ + az * 3.3, [kind, step] = beds[bi];
+      B(env, 3.0, 0.32, 1.4, 0x8b8378, bx, 0.16, bz, { rough: 0.9 });
+      { // the earth heaped a little in the middle, lumpy
+        const g = new THREE.PlaneGeometry(2.8, 1.2, 28, 12).rotateX(-Math.PI / 2), p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) { const x = p.getX(i) / 1.4, z = p.getZ(i) / 0.6; p.setY(i, 0.05 * Math.max(0, 1 - x * x) ** 0.5 * Math.max(0, 1 - z * z) ** 0.5 + (r() - 0.5) * 0.012); }
+        g.computeVertexNormals(); const m = new THREE.Mesh(g, soilM); m.position.set(bx, 0.328, bz); m.receiveShadow = true; env.add(m);
+      }
+      for (let x = -1.3 + step / 2; x < 1.3; x += step) for (let z = -0.5 + step / 2; z < 0.5; z += step) {
+        const k = kind === 'daisy' && z * az > 0.15 ? 'lavender' : kind; // lavender along the back of the daisy bed
+        if (k === 'lavender' && (Math.round(x / step) % 2)) continue;
+        plants.push({ x: bx + x + (r() - 0.5) * step * 0.4, z: bz + z + (r() - 0.5) * step * 0.4, kind: k });
+      }
+      obs.push({ x: bx, z: bz, hx: 1.5, hz: 0.7 });
+    }
+    const fl = flowerField(plants, r); fl.position.y = 0.35; env.add(fl); keepApart.add(fl); // (merging would drop the flower colours)
+    // benches with backs along the long path, facing it, and bins beside some of them
+    const bench = (x, z, face) => {
+      const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = face; env.add(g);
+      for (const k of [-0.13, 0, 0.13]) B(g, 1.7, 0.05, 0.11, 0x92400e, 0, 0.46, k, { rough: 0.7 });
+      for (const k of [0.62, 0.78]) B(g, 1.7, 0.1, 0.04, 0x92400e, 0, k, -0.24, { rough: 0.7 });
+      for (const s of [-0.72, 0.72]) { B(g, 0.07, 0.46, 0.4, 0x2f3438, s, 0.23, 0, { metal: 0.6 }); B(g, 0.07, 0.5, 0.06, 0x2f3438, s, 0.68, -0.24, { metal: 0.6 }); }
+      obs.push({ x, z, hx: 0.9, hz: 0.9 }); // (turned either way along the path, so square)
+    };
+    for (let x = X0 + 14, i = 0; x < X1 - 14; x += 9, i++) {
+      if (Math.abs(x - FX) < 7 || cross.some(c => Math.abs(x - c) < 2.5)) continue;
+      const side = i % 2 ? 1 : -1;
+      bench(x, PZ + side * 1.75, side > 0 ? Math.PI : 0);
+      if (i % 3 === 0) { C(env, 0.24, 0.22, 0.8, 0x3f4a3c, x + 1.3, 0.4, PZ + side * 1.6, { rough: 0.6 }); obs.push({ x: x + 1.3, z: PZ + side * 1.6, r: 0.26 }); }
+    }
+    for (const x of [FX - 12, FX + 12, -30, W + 30, X0 + 20, X1 - 20]) lamp(x, PZ - 1.4, 0);
+    // playground: sand, a swing set and a slide
+    const PX = -40, PZP = D + 22.4;
+    B(env, 9, 0.03, 4.4, 0xe2cf9f, PX, 0.012, PZP, { shadow: false, rough: 1 });
+    for (const s of [-1.6, 1.6]) for (const k of [-0.6, 0.6]) { const p = C(env, 0.05, 0.05, 2.5, 0xdc2626, PX - 2 + s, 1.2, PZP + k * 0.75, { metal: 0.4 }); p.rotation.x = k * 0.5; obs.push({ x: PX - 2 + s, z: PZP + k * 1.1, r: 0.1 }); }
+    { const bar = C(env, 0.05, 0.05, 3.4, 0xdc2626, PX - 2, 2.35, PZP, { metal: 0.4 }); bar.rotation.z = Math.PI / 2; }
+    for (const s of [-0.7, 0.7]) { for (const k of [-0.2, 0.2]) C(env, 0.01, 0.01, 1.8, 0x6b7280, PX - 2 + s + k, 1.45, PZP, { shadow: false }); B(env, 0.48, 0.04, 0.22, 0x1f2937, PX - 2 + s, 0.55, PZP); }
+    { const sx = PX + 2.4;
+      for (const s of [-0.3, 0.3]) for (const k of [0, 0.5]) C(env, 0.035, 0.035, 1.7, 0x2563eb, sx - 1.1 + k, 0.85, PZP + s, { metal: 0.4 });
+      for (let y = 0.3; y < 1.6; y += 0.32) B(env, 0.06, 0.04, 0.6, 0x2563eb, sx - 1.1, y, PZP, { metal: 0.4 });
+      B(env, 0.6, 0.06, 0.7, 0xfacc15, sx - 0.85, 1.65, PZP);
+      const sl = B(env, 2.4, 0.05, 0.6, 0xfacc15, sx + 0.35, 0.92, PZP, { rough: 0.3 }); sl.rotation.z = -0.62;
+      obs.push({ x: sx, z: PZP, hx: 1.5, hz: 0.45 });
+    }
+    // trees all over the park, clear of the paths, the plaza and the playground
+    for (let x = X0 + 6; x < X1 - 4; x += 5.5) for (const zr of [D + 16.9, D + 23.4]) {
+      const tx = x + (r() - 0.5) * 2, tz = zr + (r() - 0.5) * 1.6;
+      if (Math.hypot(tx - FX, tz - PZ) < 7 || cross.some(c => Math.abs(tx - c) < 2.6) || (Math.abs(tx - PX) < 6.5 && tz > D + 19)) continue;
+      tree(tx, tz, 0.75 + r() * 0.55);
+    }
+
+    // ---- houses and closed-up shops along the far side
     const colors = [0xb9a68d, 0xd2cbbd, 0x8f9a9e, 0xc8b8a2, 0xa89f94, 0xd9d3c7, 0x9c8f80]; // plaster tones (brick facades alternate)
     const awnCols = [0x2d4a3a, 0x5a2a2a, 0x24324a, 0x3b3b3b];
-    const brickM = pbr('brick', 12, 12), plasterM = pbr('plaster', 12, 12);
+    const brickM = pbr('brick', 12, 12), plasterM = pbr('plaster', 12, 12), plaster = new Map();
+    const plasterOf = (c) => { if (!plaster.has(c)) { const m = plasterM.clone(); m.color.setHex(c); plaster.set(c, m); } return plaster.get(c); };
     const winOn = new THREE.MeshStandardMaterial({ color: 0x2c3a44, emissive: 0xffd9a0, emissiveIntensity: 0, roughness: 0.08, metalness: 0.4 });
     const winOff = new THREE.MeshStandardMaterial({ color: 0x27323a, roughness: 0.08, metalness: 0.5 });
     state.windows = [winOn]; let wi = 0;
-    for (let x = -40, i = 0; x < W + 44; i++) {
+    for (let x = X0 + 2, i = 0; x < X1 - 2; i++) {
       const w = 5 + Math.floor(r() * 5), h = 4 + Math.floor(r() * 7), d = 6;
-      const bx = x + w / 2, bz = D + 31;
-      const fac = i % 3 === 0 ? brickM : plasterM.clone(); if (fac !== brickM) fac.color.setHex(colors[i % colors.length]);
+      const bx = x + w / 2, bz = D + 31, fz = bz - d / 2;
+      const fac = i % 3 === 0 ? brickM : plasterOf(colors[i % colors.length]);
       B(env, w - 0.3, h, d, 0, bx, h / 2, bz, { material: fac });
       B(env, w - 0.1, 0.3, d + 0.2, 0x55595d, bx, h + 0.15, bz);
       for (let fy = 1.6; fy < h - 0.6; fy += 2.2) for (let fx = -w / 2 + 1.2; fx < w / 2 - 0.6; fx += 1.6) {
-        B(env, 0.8, 1.0, 0.05, 0x93c5fd, bx + fx, fy, bz - d / 2 - 0.02, { shadow: false, material: (wi++ * 7919) % 3 ? winOn : winOff });
+        if (fy < 2 && Math.abs(fx - (-w / 2 + 1.2)) < 0.1) continue; // the door goes here
+        B(env, 0.8, 1.0, 0.05, 0x93c5fd, bx + fx, fy, fz - 0.02, { shadow: false, material: (wi++ * 7919) % 3 ? winOn : winOff });
       }
+      // a front door with a step (closed: these are homes and shops that aren't open)
+      B(env, 1.0, 2.1, 0.08, [0x3b2f25, 0x24324a, 0x4b5320, 0x5a2a2a][i % 4], bx - w / 2 + 1.2, 1.05, fz - 0.04, { rough: 0.6 });
+      B(env, 1.3, 0.12, 0.4, 0x9ca3af, bx - w / 2 + 1.2, 0.06, fz - 0.2, { shadow: false });
       if (r() < 0.5) { // awning
-        for (let k = 0; k < 4; k++) { const a = B(env, (w - 1) / 4, 0.05, 1.0, k % 2 ? 0xffffff : awnCols[(i + k) % 2 ? i % awnCols.length : (i + 1) % awnCols.length], bx - (w - 1) / 2 + (w - 1) / 8 + k * (w - 1) / 4, 2.6, bz - d / 2 - 0.4, { shadow: false }); a.rotation.x = 0.3; }
+        for (let k = 0; k < 4; k++) { const a = B(env, (w - 1) / 4, 0.05, 1.0, k % 2 ? 0xffffff : awnCols[(i + k) % 2 ? i % awnCols.length : (i + 1) % awnCols.length], bx - (w - 1) / 2 + (w - 1) / 8 + k * (w - 1) / 4, 2.6, fz - 0.4, { shadow: false }); a.rotation.x = 0.3; }
       }
       x += w;
     }
-    // trees along both sidewalks, avoiding the door and delivery pad
-    for (let x = -18; x < W + 20; x += 5.5) {
-      if (x > -7 && x < W + 1) continue;
-      const t = makeTree(r); t.position.set(x, 0, D + 4.2);
+
+    // ---- the store's side of the street: trees and lamps along the pavement, clear of the door, the loading
+    // zone and the car park driveway
+    const clearFront = (x) => (x > -7 && x < W + 1) || (x > drive0 - 1 && x < drive1 + 1);
+    for (let x = X0 + 8; x < X1 - 6; x += 5.5) if (!clearFront(x)) tree(x, D + 4.2);
+    for (let x = -58; x < X1 - 6; x += 8) if (!clearFront(x) && !(x > -2 && x < W + 1)) lamp(x, D + 4.6, Math.PI / 2);
+    // trees behind and to the left of the store, and past the car park
+    for (let i = 0; i < 18; i++) tree(i % 2 ? W + LOT_W + 2 + r() * 16 : -6 - r() * 20, -4 - r() * 14, 0.8 + r() * 0.6);
+    for (let i = 0; i < 10; i++) { const x = W / 2 + (r() - 0.5) * (W + 20); tree(x > W - 1 ? -2 - r() * 8 : x, -5 - r() * 10, 0.9 + r() * 0.5); }
+    for (let z = -LOT_BACK + 1; z < D; z += 4.5) tree(W + LOT_W + 1.2 + r(), z, 0.9);
+
+    // ---- the car park beside the store: one row of spaces along the store, a double row past the aisle
+    const lz0 = -LOT_BACK, lz1 = D + 0.4;
+    const lot = new THREE.Mesh(new THREE.PlaneGeometry(lotX1 - lotX0, lz1 - lz0), pbr('asphalt', lotX1 - lotX0, lz1 - lz0));
+    lot.rotation.x = -Math.PI / 2; lot.position.set((lotX0 + lotX1) / 2, 0.004, (lz0 + lz1) / 2); lot.receiveShadow = true; env.add(lot);
+    { const dw = new THREE.Mesh(new THREE.PlaneGeometry(drive1 - drive0, 4.6), pbr('asphalt', drive1 - drive0, 4.6)); dw.rotation.x = -Math.PI / 2; dw.position.set((drive0 + drive1) / 2, 0.009, D + 2.6); env.add(dw); }
+    B(env, 0.25, 0.15, lz1 - lz0, 0, lotX1 + 0.1, 0.07, (lz0 + lz1) / 2, { shadow: false, material: kerbM }); // kerbs round the car park
+    B(env, lotX1 - lotX0, 0.15, 0.25, 0, (lotX0 + lotX1) / 2, 0.07, lz0 - 0.1, { shadow: false, material: kerbM });
+    const carCols = [0xc7cacd, 0x1c1f22, 0xf2f2f0, 0x3d4b5c, 0x7a1e1e, 0x5d6166, 0x2f4f3a, 0x8a7458, 0xb3121b, 0x1d3f8f, 0xe8b70f];
+    const kinds = CAR_KINDS;
+    const rows = [[W + 4.3, Math.PI], [W + 15.2, 0], [W + 20.2, Math.PI]]; // centre x of each row, which way the noses point
+    for (const [cx] of rows) for (let z = lz0 + 0.6; z < lz1; z += 2.6) B(env, 4.6, 0.01, 0.08, 0xffffff, cx, 0.008, z, { shadow: false });
+    // three electric car chargers at the end of the far row, their spaces painted green; two cars plugged in
+    const chargeZ = [0, 1, 2].map(k => lz0 + 1.9 + k * 2.6);
+    for (const [k, z] of chargeZ.entries()) charger(env, lotX1 - 0.32, z, k < 2 ? makeCar([0xf2f2f0, 0xb3121b][k], 'ev') : null, rows[2][0], obs);
+    for (const [ri, [cx, rot]] of rows.entries()) for (let z = lz0 + 1.9, i = 0; z < lz1 - 1.2; z += 2.6, i++) {
+      if (ri === 2 && i < 3) continue; // the charging spaces
+      if (r() < 0.4 || (ri === 0 && z > D - 2)) continue;
+      const car = makeCar(carCols[(i * 3 + ri) % carCols.length], kinds[Math.floor(r() * kinds.length)]);
+      car.position.set(cx, 0, z); car.rotation.y = r() < 0.15 ? rot + Math.PI : rot; env.add(car);
+      obs.push({ x: cx, z, hx: car.userData.vehicle.len / 2, hz: 0.95 });
     }
-    for (let x = -30; x < W + 34; x += 7) { const t = makeTree(r); t.position.set(x + r() * 2, 0, D + 13.5); t.scale.setScalar(0.8); }
-    for (let x = -36; x < W + 40; x += 12) { const l = makeStreetLamp(); l.position.set(x, 0, D + 12.6); l.rotation.y = -Math.PI / 2; env.add(l); state.streetLamps.push(l); }
-    // trees and fence behind/beside the store
-    for (let i = 0; i < 18; i++) { const t = makeTree(r); t.position.set(-6 - r() * 20 + (i % 2 ? W + 32 * r() + 6 : 0), 0, -4 - r() * 14); t.scale.setScalar(0.8 + r() * 0.6); }
-    for (let i = 0; i < 10; i++) { const t = makeTree(r); t.position.set(W / 2 + (r() - 0.5) * (W + 20), 0, -5 - r() * 10); t.scale.setScalar(0.9 + r() * 0.5); }
-    // street lamps
-    for (let x = -10; x < W + 12; x += 8) {
-      if (x > -2 && x < W + 1) continue;
-      const l = makeStreetLamp(); l.position.set(x, 0, D + 4.6); l.rotation.y = Math.PI / 2; env.add(l); state.streetLamps.push(l);
-    }
-    // parking lot to the right with cars
-    const lot = new THREE.Mesh(new THREE.PlaneGeometry(10, D + 1), pbr('asphalt', 10, D + 1));
-    lot.rotation.x = -Math.PI / 2; lot.position.set(W + 6.5, 0.004, (D + 1) / 2 - 0.3); lot.receiveShadow = true; env.add(lot);
-    for (let z = 0.5; z < D; z += 2.4) B(env, 4, 0.01, 0.08, 0xffffff, W + 6.5, 0.008, z, { shadow: false });
-    const carCols = [0xc7cacd, 0x1c1f22, 0xf2f2f0, 0x3d4b5c, 0x7a1e1e, 0x5d6166];
-    const kinds = ['sedan', 'hatch', 'suv'];
-    for (let i = 0, z = 1.2; z < D - 1; z += 2.4, i++) { if (r() < 0.35) continue; const car = makeCar(carCols[i % carCols.length], kinds[Math.floor(r() * 3)]); car.position.set(W + 6.5, 0, z); car.rotation.y = r() < 0.5 ? 0 : Math.PI; env.add(car); }
+    for (const z of [lz0 + 4, (lz0 + lz1) / 2 + 2]) lamp(W + 17.7, z, 0);
     env.add(treeField(trees, r));
+    state.obstacles = obs;
     // delivery pad markings
     const padTex = textTexture('LOADING ZONE', { size: 60, bg: null, color: '#e9d27a', font: 'Barlow Condensed', weight: 700 });
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(4, 2), new THREE.MeshBasicMaterial({ color: 0xe9d27a, transparent: true, opacity: 0.06 }));
@@ -189,7 +322,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     // overflow pad (beside the building)
     const pad2 = new THREE.Mesh(new THREE.PlaneGeometry(5, 2), new THREE.MeshBasicMaterial({ color: 0xd8c26a, transparent: true, opacity: 0.05 }));
     pad2.rotation.x = -Math.PI / 2; pad2.position.set(-2.5, 0.011, D + 2); env.add(pad2);
-    mergeStatic(env);
+    mergeStatic(env, keepApart);
     // sun & shadow frustum around the store
     const cx = W / 2, cz = D / 2 + 2;
     sun.target.position.set(cx, 0, cz);
@@ -252,7 +385,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     else if (!composer) { try { makeComposer(); } catch { composer = null; } }
     resize();
   }
-  return { renderer, scene, camera, sun, hemi, resize, buildEnvironment, updateLighting, setBlackout, setQuality, render, get composer() { return composer; }, get quality() { return level; } };
+  return { renderer, scene, camera, sun, hemi, resize, buildEnvironment, get obstacles() { return state.obstacles; }, updateLighting, setBlackout, setQuality, render, get composer() { return composer; }, get quality() { return level; } };
 }
 
 export function tileTexture(a, b, px = 64, n = 2, opts = {}) {

@@ -61,6 +61,29 @@ export class Input {
   endFrame() { this.pressed.clear(); this.mouse.dx = 0; this.mouse.dy = 0; this.mouse.lx = 0; this.mouse.ly = 0; this.mouse.wheel = 0; this.mouse.clicked = null; }
 }
 
+// Things standing outside that you can't walk through: { x, z, r } circles (trees, lamps, the fountain) and
+// { x, z, hx, hz } boxes (benches, parked cars), filled by the scene; `cars` are the moving cars, refreshed
+// by the traffic every frame (boxes along the road).
+export const outdoor = { list: [], cars: [] };
+export function pushOut(x, z, r, list) {
+  for (const o of list) {
+    if (o.r) {
+      const dx = x - o.x, dz = z - o.z, d2 = dx * dx + dz * dz, m = o.r + r;
+      if (d2 >= m * m) continue;
+      const d = Math.sqrt(d2) || 1e-4; x = o.x + dx / d * m; z = o.z + dz / d * m;
+    } else {
+      const cx = Math.max(o.x - o.hx, Math.min(x, o.x + o.hx)), cz = Math.max(o.z - o.hz, Math.min(z, o.z + o.hz));
+      const dx = x - cx, dz = z - cz, d2 = dx * dx + dz * dz;
+      if (d2 >= r * r) continue;
+      if (d2 < 1e-8) { // inside the box: out through the nearest side
+        const l = x - (o.x - o.hx), rr = o.x + o.hx - x, t = z - (o.z - o.hz), b = o.z + o.hz - z, m = Math.min(l, rr, t, b);
+        if (m === l) x = o.x - o.hx - r; else if (m === rr) x = o.x + o.hx + r; else if (m === t) z = o.z - o.hz - r; else z = o.z + o.hz + r;
+      } else { const d = Math.sqrt(d2); x += dx / d * (r - d); z += dz / d * (r - d); }
+    }
+  }
+  return [x, z];
+}
+
 export class LocalPlayer {
   constructor() { this.x = 6; this.z = 6; this.rot = Math.PI; this.moving = false; this.vx = 0; this.vz = 0; this.floor = 0; this.stunUntil = 0; this.kx = 0; this.kz = 0; this.jy = 0; this.jv = 0; }
   knock(dx, dz, ms = 2000) { this.kx = dx; this.kz = dz; this.stunUntil = performance.now() + ms; }
@@ -106,6 +129,7 @@ export class LocalPlayer {
       this.floor = 0; nx = clampLane(nx); nz = Math.max(nz, st.z0 + 0.02); // stepping down into the stairwell, onto the top step
     } else if (world) {
       [nx, nz] = resolveCollision(world.gridFor(this.floor), nx, nz, 0.28);
+      if (this.floor === 0 && this.jy < 0.5) { [nx, nz] = pushOut(nx, nz, 0.28, outdoor.list); [nx, nz] = pushOut(nx, nz, 0.28, outdoor.cars); [nx, nz] = resolveCollision(world.gridFor(0), nx, nz, 0.28); }
     }
     this.moving = Math.hypot(nx - this.x, nz - this.z) > 0.3 * dt;
     this.x = nx; this.z = nz;

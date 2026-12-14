@@ -339,16 +339,20 @@ export function route(grids, from, to) {
 
 // Client-side circle collision vs the store's solid tiles. Outside the grid (left/right of the
 // store on the sidewalk) is open ground.
+// The walkable world outside (ground floor): the street in front runs 60 m each way past the store, across the
+// road there is a park up to the house fronts (OUT_FAR metres from the store front), and the big car park
+// beside the store reaches LOT_BACK metres behind it. Trees, benches, parked and moving cars are round or
+// box obstacles the client adds on top (client/js/player.js).
+export const OUT_SIDE = 60, OUT_FAR = 28, LOT_W = 24, LOT_BACK = 12;
 export function solidAt(grid, tx, tz) {
-  if (tz < 0) return true;
-  if (grid.floor > 0) { if (tz >= grid.D || tx < 0 || tx >= grid.W) return true; return grid.isBlocked(tx, tz); }
-  if (tz < grid.D) { if (tx < 0 || tx >= grid.W) return true; return grid.isBlocked(tx, tz); }
-  if (tz === grid.D) {
-    if (tx < 0 || tx >= grid.W) return false; // walking around the building corner outside
-    return grid.isBlocked(tx, tz);
+  if (grid.floor > 0) { if (tz < 0 || tz >= grid.D || tx < 0 || tx >= grid.W) return true; return grid.isBlocked(tx, tz); }
+  if (tz < grid.D) {
+    if (tx >= 0 && tx < grid.W) return tz < 0 || grid.isBlocked(tx, tz);
+    return !(tx >= grid.W && tx < grid.W + LOT_W && tz >= -LOT_BACK); // only the car park beside the store
   }
-  if (tz >= grid.D + OUTSIDE_ROWS + 3) return true;
-  if (tx < -14 || tx >= grid.W + 14) return true;
+  if (tz === grid.D && tx >= 0 && tx < grid.W) return grid.isBlocked(tx, tz);
+  if (tz >= grid.D + OUT_FAR) return true;
+  if (tx < -OUT_SIDE || tx >= grid.W + OUT_SIDE) return true;
   return false;
 }
 

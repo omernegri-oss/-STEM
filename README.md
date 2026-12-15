@@ -1,7 +1,7 @@
 # 🛒 Supermarket
 
 A cooperative **1–4 player** multiplayer supermarket building and management game that runs in the browser.
-You and your friends start in an **empty building** with $5,000. You agree on a store name, then build, stock,
+You and your friends start in an **empty building** with $500. You agree on a store name, then build, stock,
 staff and grow the biggest supermarket in town together.
 
 ![stylized 3D, Three.js, Node.js WebSocket multiplayer](https://img.shields.io/badge/3D-Three.js-orange) ![multiplayer](https://img.shields.io/badge/co--op-1--4%20players-blue)

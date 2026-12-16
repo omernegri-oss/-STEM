@@ -4,6 +4,7 @@ import { B, C, S, mat, makeStreetLamp, rng, textTexture, mergeStatic } from './m
 import { treeField, makeCar, CAR_KINDS, outdoor, setOutdoorEnv, setOutdoorLevel } from './street.js';
 import { flowerField } from './flowers.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -287,32 +288,79 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
       tree(tx, tz, 0.75 + r() * 0.55);
     }
 
-    // ---- houses and closed-up shops along the far side
+    // ---- houses and closed-up shops along the far side. Homes have pitched roofs of clay tiles with gable
+    // ends, a chimney now and then, and framed windows with sills and glazing bars; shops have a flat roof
+    // behind a cornice, a wide shop window and a sign band. Walls and roofs carry their texture at its real
+    // size (UVs in metres) and are merged per material, so the whole row costs a handful of draw calls.
     const colors = [0xb9a68d, 0xd2cbbd, 0x8f9a9e, 0xc8b8a2, 0xa89f94, 0xd9d3c7, 0x9c8f80]; // plaster tones (brick facades alternate)
     const awnCols = [0x2d4a3a, 0x5a2a2a, 0x24324a, 0x3b3b3b];
-    const brickM = pbr('brick', 12, 12), plasterM = pbr('plaster', 12, 12), plaster = new Map();
+    const brickM = pbr('brick', 1, 1), plasterM = pbr('plaster', 1, 1), roofM = pbr('rooftile', 1, 1, { normalScale: 1.4 }), plaster = new Map();
     const plasterOf = (c) => { if (!plaster.has(c)) { const m = plasterM.clone(); m.color.setHex(c); plaster.set(c, m); } return plaster.get(c); };
     const winOn = outdoor(new THREE.MeshStandardMaterial({ color: 0x2c3a44, emissive: 0xffd9a0, emissiveIntensity: 0, roughness: 0.08, metalness: 0.4 }));
     const winOff = outdoor(new THREE.MeshStandardMaterial({ color: 0x27323a, roughness: 0.08, metalness: 0.5 }));
     state.windows = [winOn]; let wi = 0;
+    const hr = rng(4321); // the new details draw from their own dice so the trees and cars stay where they were
+    const walls = new Map(); // material -> geometries to merge
+    const addWall = (m, g, x, y, z) => { g = g.index ? g.toNonIndexed() : g; g.translate(x, y, z); if (!walls.has(m)) walls.set(m, []); walls.get(m).push(g); };
+    const metreBox = (w, h, d) => { // a box whose UVs are in metres on every face
+      const g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv, dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+      for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) uv.setXY(f * 4 + k, uv.getX(f * 4 + k) * dims[f][0], uv.getY(f * 4 + k) * dims[f][1]);
+      return g;
+    };
+    const frameCol = [0xf3f1ea, 0xf3f1ea, 0x2b2e31, 0xe9e2d0];
+    const windowAt = (x, y, z, ww, wh, fc, glass) => {
+      B(env, ww + 0.14, wh + 0.14, 0.05, fc, x, y, z - 0.01, { shadow: false, rough: 0.5 }); // frame
+      B(env, ww, wh, 0.03, 0, x, y, z - 0.04, { shadow: false, material: glass });
+      B(env, 0.04, wh, 0.02, fc, x, y, z - 0.06, { shadow: false, rough: 0.5 }); // glazing bars
+      B(env, ww, 0.04, 0.02, fc, x, y + wh * 0.18, z - 0.06, { shadow: false, rough: 0.5 });
+      B(env, ww + 0.28, 0.06, 0.16, 0xd8d4cb, x, y - wh / 2 - 0.1, z - 0.06, { shadow: false, rough: 0.7 }); // sill
+    };
     for (let x = X0 + 2, i = 0; x < X1 - 2; i++) {
       const w = 5 + Math.floor(r() * 5), h = 4 + Math.floor(r() * 7), d = 6;
-      const bx = x + w / 2, bz = D + 31, fz = bz - d / 2;
+      const bx = x + w / 2, bz = D + 31, fz = bz - d / 2, bw = w - 0.3;
       const fac = i % 3 === 0 ? brickM : plasterOf(colors[i % colors.length]);
-      B(env, w - 0.3, h, d, 0, bx, h / 2, bz, { material: fac });
-      B(env, w - 0.1, 0.3, d + 0.2, 0x55595d, bx, h + 0.15, bz);
-      for (let fy = 1.6; fy < h - 0.6; fy += 2.2) for (let fx = -w / 2 + 1.2; fx < w / 2 - 0.6; fx += 1.6) {
-        if (fy < 2 && Math.abs(fx - (-w / 2 + 1.2)) < 0.1) continue; // the door goes here
-        B(env, 0.8, 1.0, 0.05, 0x93c5fd, bx + fx, fy, fz - 0.02, { shadow: false, material: (wi++ * 7919) % 3 ? winOn : winOff });
+      const shop = h <= 6 && hr() < 0.6, fc = frameCol[i % frameCol.length];
+      addWall(fac, metreBox(bw, h, d), bx, h / 2, bz);
+      B(env, bw + 0.04, 0.45, 0.06, 0x6b6a66, bx, 0.22, fz - 0.02, { shadow: false, rough: 0.85 }); // plinth
+      if (shop) {
+        // flat roof: a cornice and a dark roof deck behind it
+        B(env, bw + 0.2, 0.22, 0.3, 0xe6e1d6, bx, h - 0.1, fz - 0.1, { rough: 0.7 });
+        B(env, bw, 0.08, d - 0.2, 0x3a3c3e, bx, h + 0.04, bz, { shadow: false, rough: 0.95 });
+        B(env, bw + 0.04, 0.5, 0.08, awnCols[(i + 2) % awnCols.length], bx, 3.15, fz - 0.03, { shadow: false, rough: 0.6 }); // sign band
+        const sw = bw - 2.4; // the shop window, beside the door
+        B(env, sw + 0.16, 2.06, 0.06, 0x2b2e31, bx + 0.9, 1.55, fz - 0.01, { shadow: false, rough: 0.4, metal: 0.4 });
+        B(env, sw, 1.9, 0.03, 0, bx + 0.9, 1.55, fz - 0.045, { shadow: false, material: (wi++ * 7919) % 3 ? winOn : winOff });
+        for (let fy = 4.4; fy < h - 0.6; fy += 2.2) for (let fx = -bw / 2 + 1; fx < bw / 2 - 0.5; fx += 1.6) windowAt(bx + fx, fy, fz, 0.8, 1.0, fc, (wi++ * 7919) % 3 ? winOn : winOff);
+      } else {
+        for (let fy = 1.6; fy < h - 0.6; fy += 2.2) for (let fx = -w / 2 + 1.2; fx < w / 2 - 0.6; fx += 1.6) {
+          if (fy < 2 && Math.abs(fx - (-w / 2 + 1.2)) < 0.1) continue; // the door goes here
+          windowAt(bx + fx, fy, fz, 0.8, 1.0, fc, (wi++ * 7919) % 3 ? winOn : winOff);
+        }
+        // pitched roof: an attic of the wall material with gable ends, two tiled slopes that overhang, a ridge
+        const rh = 1.4 + hr() * 1.0, run = d / 2 + 0.35, slope = Math.hypot(run, rh * run / (d / 2)), ang = Math.atan2(rh, d / 2);
+        const tri = new THREE.Shape([new THREE.Vector2(-d / 2, 0), new THREE.Vector2(d / 2, 0), new THREE.Vector2(0, rh)]);
+        const attic = new THREE.ExtrudeGeometry(tri, { depth: bw, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-bw / 2, 0, 0);
+        addWall(fac, attic, bx, h, bz);
+        for (const sd of [-1, 1]) {
+          const g = metreBox(bw + 0.5, 0.06, slope).rotateX(sd * ang);
+          addWall(roofM, g, bx, h + rh * (0.5 - 0.35 / d) + 0.04, bz + sd * run / 2);
+        }
+        B(env, bw + 0.52, 0.12, 0.2, 0x7a3b2a, bx, h + rh + 0.02, bz, { rough: 0.8 }); // ridge tiles
+        B(env, bw + 0.5, 0.08, 0.1, 0xe9e6df, bx, h - 0.06, fz - 0.33, { shadow: false, rough: 0.6 }); // gutter / fascia
+        if (hr() < 0.55) addWall(brickM, metreBox(0.55, rh + 0.8, 0.55), bx + (hr() - 0.5) * (bw - 1.5), h + rh / 2 + 0.6, bz + 1.1); // chimney
       }
-      // a front door with a step (closed: these are homes and shops that aren't open)
-      B(env, 1.0, 2.1, 0.08, [0x3b2f25, 0x24324a, 0x4b5320, 0x5a2a2a][i % 4], bx - w / 2 + 1.2, 1.05, fz - 0.04, { rough: 0.6 });
-      B(env, 1.3, 0.12, 0.4, 0x9ca3af, bx - w / 2 + 1.2, 0.06, fz - 0.2, { shadow: false });
+      // a front door with a frame and a step (closed: these are homes and shops that aren't open)
+      const dx = bx - w / 2 + 1.2;
+      B(env, 1.16, 2.2, 0.05, fc, dx, 1.1, fz - 0.01, { shadow: false, rough: 0.5 });
+      B(env, 1.0, 2.1, 0.08, [0x3b2f25, 0x24324a, 0x4b5320, 0x5a2a2a][i % 4], dx, 1.05, fz - 0.04, { rough: 0.6 });
+      B(env, 0.05, 0.05, 0.08, 0xc9a24a, dx + 0.36, 1.05, fz - 0.1, { shadow: false, metal: 0.9, rough: 0.3 }); // handle
+      B(env, 1.3, 0.12, 0.4, 0x9ca3af, dx, 0.06, fz - 0.2, { shadow: false });
       if (r() < 0.5) { // awning
         for (let k = 0; k < 4; k++) { const a = B(env, (w - 1) / 4, 0.05, 1.0, k % 2 ? 0xffffff : awnCols[(i + k) % 2 ? i % awnCols.length : (i + 1) % awnCols.length], bx - (w - 1) / 2 + (w - 1) / 8 + k * (w - 1) / 4, 2.6, fz - 0.4, { shadow: false }); a.rotation.x = 0.3; }
       }
       x += w;
     }
+    for (const [m, geos] of walls) { const mesh = new THREE.Mesh(mergeGeometries(geos, false), m); mesh.castShadow = mesh.receiveShadow = true; env.add(mesh); }
 
     // ---- the store's side of the street: trees and lamps along the pavement, clear of the door, the loading
     // zone and the car park driveway

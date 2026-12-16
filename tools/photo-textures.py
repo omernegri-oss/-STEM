@@ -23,6 +23,7 @@ KINDS = {
     'brick':      ('red_brick',            (0.55, 0.29, 0.22), False, 0.85, 1024),
     'soil':       ('brown_mud_dry',        (0.22, 0.15, 0.10), False, 0.93, 1024),
     'grass':      ('leafy_grass',          (0.24, 0.36, 0.13), False, 0.95, 1024),
+    'rooftile':   ('clay_roof_tiles_02',   (0.48, 0.25, 0.18), False, 0.75, 1024),
 }
 
 def get(url):

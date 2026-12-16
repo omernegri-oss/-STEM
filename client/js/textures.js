@@ -142,6 +142,16 @@ const RECIPES = {
     if (mortar) { const m = 0.62 + (n - 0.5) * 0.1; o[0] = m; o[1] = m * 0.97; o[2] = m * 0.92; o[3] = 0.2; o[4] = 0.95; return; }
     o[0] = 0.5 + b * 0.12 + (n - 0.5) * 0.08; o[1] = 0.25 + b * 0.06 + (n - 0.5) * 0.05; o[2] = 0.19 + b * 0.04; o[3] = 0.6 + (n - 0.5) * 0.3; o[4] = 0.85;
   } },
+  // clay roof tiles: overlapping rows, each tile's lower edge standing proud and shading the row below
+  rooftile: { meters: 1.6, normal: 3, fn(u, v, o) {
+    const rows = 6, cols = 5, rv = v * rows, row = Math.floor(rv), cu = u * cols + (row % 2 ? 0.5 : 0), ci = Math.floor(cu), fu = cu - ci, fv = rv - row;
+    const b = hash(ci, row, 71), n = fbm(u, v, 30, 3, 72), dirt = fbm(u, v, 6, 2, 73);
+    const roll = Math.sin(fu * Math.PI), gap = Math.min(fu, 1 - fu) < 0.03;
+    const shade = 0.55 + 0.45 * Math.min(1, fv / 0.25); // darker where the row above overlaps
+    const c = (gap ? 0.45 : 1) * shade * (0.92 + (n - 0.5) * 0.12 - dirt * 0.12);
+    o[0] = (0.6 + b * 0.1) * c; o[1] = (0.3 + b * 0.05) * c; o[2] = (0.2 + b * 0.03) * c;
+    o[3] = gap ? 0 : roll * 0.4 + fv * 0.6; o[4] = 0.7 + n * 0.15;
+  } },
   // garden soil for the flower beds: dark crumbly earth in lumps, damper patches, small stones and bits of bark
   soil: { meters: 0.9, normal: 3.2, fn(u, v, o) {
     const clump = fbm(u, v, 14, 4, 91), crumb = vnoise(u, v, 340, 92), crumb2 = vnoise(u, v, 170, 96), wet = fbm(u, v, 3, 3, 93);
@@ -185,7 +195,7 @@ function base(kind) {
 }
 
 // ------------------------------------------------------------------ photo textures
-const PHOTO_KINDS = ['vct', 'porcelain', 'paintbrick', 'block', 'plaster', 'wood', 'concrete', 'asphalt', 'brick', 'soil', 'grass'];
+const PHOTO_KINDS = ['vct', 'porcelain', 'paintbrick', 'block', 'plaster', 'wood', 'concrete', 'asphalt', 'brick', 'soil', 'grass', 'rooftile'];
 const photos = new Map();   // kind -> { map, normalMap, roughnessMap, meters } once loaded
 const handedOut = new Map(); // kind -> [{ t: texture, w, h }] textures given out before its photo came
 let photoLoading = null;

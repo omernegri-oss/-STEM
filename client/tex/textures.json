@@ -42,5 +42,9 @@
  "grass": {
   "source": "https://polyhaven.com/a/leafy_grass",
   "meters": 2.0
+ },
+ "rooftile": {
+  "source": "https://polyhaven.com/a/clay_roof_tiles_02",
+  "meters": 2.5
  }
 }

@@ -7,7 +7,7 @@ import { slotCap } from '/shared/data.js';
 import { Net } from './net.js';
 import { OnlineHost, OnlineNet, localServerSocket, onlineAvailable } from './online.js';
 import { createScene } from './scene.js';
-import { prewarmTextures } from './textures.js';
+import { prewarmTextures, loadPhotoTextures } from './textures.js';
 import { initTelemetry, reportBug, telemetryAllowed, setTelemetry, sendFeedback } from './telemetry.js';
 import { openLook, closeLook, lookOpen } from './looks.js';
 import { checkForUpdate } from './updates.js';
@@ -56,6 +56,7 @@ else if (!gfxChoice && (matchMedia('(pointer: coarse)').matches || (navigator.de
 let gfxAuto = true; try { gfxAuto = localStorage.getItem('st_gfx_auto') !== '0'; } catch {}
 setSimpleDetail(gfx === 'low'); // before any product or person is built
 const S = createScene(canvas, { quality: gfx });
+if (gfx !== 'low') loadPhotoTextures(); // photo textures for floors, walls and the street (not on low graphics)
 prewarmTextures();
 const world = new World(S.scene);
 const actors = new Actors(S.scene);

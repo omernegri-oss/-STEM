@@ -1,7 +1,7 @@
 // Renderer, camera, lighting with a day/night cycle, and the street environment around the store.
 import * as THREE from 'three';
 import { B, C, S, mat, makeStreetLamp, rng, textTexture, mergeStatic } from './models.js';
-import { treeField, makeCar, CAR_KINDS } from './street.js';
+import { treeField, makeCar, CAR_KINDS, outdoor, setOutdoorEnv, setOutdoorLevel } from './street.js';
 import { flowerField } from './flowers.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -15,6 +15,29 @@ import { OUT_SIDE, LOT_W, LOT_BACK } from '/shared/grid.js';
 
 // Trees and flowers are only drawn (nothing picks or tests against them), so once their geometry is on the
 // graphics card the browser's copy is let go: that saves tens of megabytes on phones.
+// The outdoor panorama: plain (uncompressed) Radiance RGBE written by tools/hdri-env.py, turned into half
+// floats and blurred into the same kind of reflection map the room gives (256 a side, so the materials
+// that use it share their shader programs with the rest).
+async function loadOutdoorEnv(pmrem) {
+  const buf = new Uint8Array(await (await fetch('tex/outdoor.hdr')).arrayBuffer());
+  let p = 0;
+  const line = () => { const s = p; while (buf[p] !== 10) p++; return String.fromCharCode(...buf.subarray(s, p++)); };
+  while (line() !== '');
+  const [, h, , w] = line().split(' ').map(Number);
+  const data = new Uint16Array(w * h * 4), toHalf = THREE.DataUtils.toHalfFloat;
+  for (let i = 0; i < w * h; i++, p += 4) {
+    const f = buf[p + 3] ? 2 ** (buf[p + 3] - 136) : 0;
+    data[i * 4] = toHalf(buf[p] * f); data[i * 4 + 1] = toHalf(buf[p + 1] * f); data[i * 4 + 2] = toHalf(buf[p + 2] * f); data[i * 4 + 3] = 0x3c00;
+  }
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
+  tex.mapping = THREE.EquirectangularReflectionMapping; tex.colorSpace = THREE.LinearSRGBColorSpace;
+  tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.flipY = true; tex.needsUpdate = true;
+  const room = new THREE.Scene(); room.background = tex;
+  const env = pmrem.fromScene(room, 0, 0.1, 10).texture;
+  tex.dispose();
+  return env;
+}
+
 function freeAfterUpload(obj) {
   obj.traverse(o => {
     if (!o.isMesh) return;
@@ -107,6 +130,8 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.4;
+  // a photo panorama of a real car park for what shines outside (see street.js); not on low graphics
+  if (quality !== 'low') loadOutdoorEnv(pmrem).then(setOutdoorEnv, e => console.warn('outdoor reflections unavailable', e));
   const hemi = new THREE.HemisphereLight(0xdfe7f0, 0x6f6658, 1.0);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff1de, 2.6);
@@ -267,8 +292,8 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     const awnCols = [0x2d4a3a, 0x5a2a2a, 0x24324a, 0x3b3b3b];
     const brickM = pbr('brick', 12, 12), plasterM = pbr('plaster', 12, 12), plaster = new Map();
     const plasterOf = (c) => { if (!plaster.has(c)) { const m = plasterM.clone(); m.color.setHex(c); plaster.set(c, m); } return plaster.get(c); };
-    const winOn = new THREE.MeshStandardMaterial({ color: 0x2c3a44, emissive: 0xffd9a0, emissiveIntensity: 0, roughness: 0.08, metalness: 0.4 });
-    const winOff = new THREE.MeshStandardMaterial({ color: 0x27323a, roughness: 0.08, metalness: 0.5 });
+    const winOn = outdoor(new THREE.MeshStandardMaterial({ color: 0x2c3a44, emissive: 0xffd9a0, emissiveIntensity: 0, roughness: 0.08, metalness: 0.4 }));
+    const winOff = outdoor(new THREE.MeshStandardMaterial({ color: 0x27323a, roughness: 0.08, metalness: 0.5 }));
     state.windows = [winOn]; let wi = 0;
     for (let x = X0 + 2, i = 0; x < X1 - 2; i++) {
       const w = 5 + Math.floor(r() * 5), h = 4 + Math.floor(r() * 7), d = 6;
@@ -380,6 +405,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     for (const l of state.streetLamps) l.userData.bulb.material.emissiveIntensity = lampOn ? 1.5 : 0.1;
     for (const w of state.windows) w.emissiveIntensity = lampOn ? 0.7 : 0;
     renderer.toneMappingExposure = 0.98 + night * 0.1;
+    setOutdoorLevel((1 - night * 0.9) * (1 - dusk * 0.35));
     return { night, dusk };
   }
 

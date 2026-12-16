@@ -164,7 +164,22 @@ const headLive = new THREE.MeshStandardMaterial({ color: 0xf4f6f7, emissive: 0xf
 const tailLive = new THREE.MeshStandardMaterial({ color: 0x8b1013, emissive: 0xb0100c, emissiveIntensity: 0.35, roughness: 0.2 });
 const brakeLive = new THREE.MeshStandardMaterial({ color: 0xff3b30, emissive: 0xff1a10, emissiveIntensity: 2.6, roughness: 0.2 });
 const paintCache = new Map();
-const paint = (color) => { if (!paintCache.has(color)) paintCache.set(color, new THREE.MeshPhysicalMaterial({ color, roughness: 0.3, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.3 })); return paintCache.get(color); };
+const paint = (color) => { if (!paintCache.has(color)) paintCache.set(color, outdoor(new THREE.MeshPhysicalMaterial({ color, roughness: 0.3, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.3 }))); return paintCache.get(color); };
+
+// Things outside that shine (car paint, glass, chrome, shop windows) reflect a photo of a real car park
+// instead of the plain studio room the store uses. It arrives after the start; until then, and on low
+// graphics, they keep the room. Its strength follows the time of day.
+const OUTDOOR_GAIN = 0.32;
+const outdoorMats = new Set();
+let outdoorEnv = null, outdoorLevel = 1;
+const applyOutdoor = (m) => {
+  if (m.userData.envBase === undefined) m.userData.envBase = m.envMapIntensity;
+  if (m.envMap !== outdoorEnv) { m.envMap = outdoorEnv; m.needsUpdate = true; }
+  m.envMapIntensity = m.userData.envBase * outdoorLevel * OUTDOOR_GAIN;
+};
+export function outdoor(m) { outdoorMats.add(m); if (outdoorEnv) applyOutdoor(m); return m; }
+export function setOutdoorEnv(tex) { outdoorEnv = tex; outdoorMats.forEach(applyOutdoor); }
+export function setOutdoorLevel(v) { if (Math.abs(v - outdoorLevel) < 0.01) return; outdoorLevel = v; if (outdoorEnv) outdoorMats.forEach(applyOutdoor); }
 
 // the pool of light thrown on the road in front of a car at night
 let glowM = null;
@@ -298,6 +313,7 @@ function clipX(poly, x, keepLess) { // Sutherland-Hodgman against a vertical lin
 // ---- someone at the wheel: a toy-style driver (head, hair, shirt, arms on the wheel) and the seats and
 // dashboard around them, one mesh per material. x runs from the car's nose (0) backwards, +z is the driver's left.
 const glassLiveM = new THREE.MeshStandardMaterial({ color: 0x14202a, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.38, depthWrite: false });
+for (const m of [glassM, glassLiveM, rimM, steelRimM, chromeM, lensM, headLive]) outdoor(m);
 const SKIN = [0xf3cfb3, 0xe8b48f, 0xc98e68, 0x9a6444, 0x6b4129], HAIR = [0x2b1d14, 0x4a3020, 0x151515, 0x8a6a3a, 0xd2b07a, 0xa3a3a3, 0x7c2d12];
 const SHIRT = [0x2563eb, 0xdc2626, 0x16a34a, 0xf8fafc, 0x111827, 0xf59e0b, 0x7c3aed, 0x0891b2, 0xdb2777];
 const softM = new Map();

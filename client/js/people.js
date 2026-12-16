@@ -15,25 +15,77 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SKIN_TONES, HAIR_COLOURS, CLOTH, INKS, cleanSkin, hasPrint } from '/shared/skin.js';
 import { drawPrint, randomPrint } from './prints.js';
-import { detailed } from './detail.js';
+import { detailed, simpleDetail } from './detail.js';
 
 const BASE = 1.2; // the body is modelled ~1.4 units tall and scaled up to game size
 
 // ------------------------------------------------------------------ shared materials and shapes
 const mats = new Map();
 function mat(color, o = {}) {
-  const key = [color, o.rough, o.metal, o.flat, o.double, o.opacity, o.basic, o.emissive, o.tex].join('|');
+  const key = [color, o.rough, o.metal, o.flat, o.double, o.opacity, o.basic, o.emissive, o.tex, o.tips].join('|');
   let m = mats.get(key);
   if (!m) {
+    const hairy = o.tex === 'hair' || o.tex === 'curl' || o.tex === 'hairCap', fabric = o.tex === 'cloth' || o.tex === 'knit';
+    const base = { color, roughness: o.rough ?? (hairy ? 0.5 : o.tex === 'skin' ? 0.52 : 0.8), metalness: o.metal ?? 0, flatShading: !!o.flat, emissive: o.emissive ?? 0 };
+    // soft materials: fabric and hair catch a sheen at the edges, skin a warm glow where light passes the edge
+    // (a cheap stand-in for light under the skin); everything else stays a plain standard material
+    const lift = (k, t) => new THREE.Color(color).lerp(new THREE.Color(0xffffff), t).multiplyScalar(k);
     m = o.basic ? new THREE.MeshBasicMaterial({ color })
-      : new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? (o.tex === 'hair' || o.tex === 'curl' ? 0.62 : 0.8), metalness: o.metal ?? 0, flatShading: !!o.flat, emissive: o.emissive ?? 0 });
+      : fabric ? new THREE.MeshPhysicalMaterial({ ...base, sheen: 1, sheenColor: lift(0.55, 0.45), sheenRoughness: 0.75 })
+      // hair: a shine that runs round the head across the strands (anisotropic, like real hair), a soft sheen
+      : hairy ? new THREE.MeshPhysicalMaterial({ ...base, roughness: 0.5, specularIntensity: 0.6, specularColor: lift(1, 0.5), anisotropy: o.tex === 'curl' ? 0.25 : 0.65, anisotropyRotation: Math.PI / 2, sheen: 0.35, sheenColor: lift(0.5, 0.15), sheenRoughness: 0.45 })
+      : o.tex === 'skin' ? new THREE.MeshPhysicalMaterial({ ...base, sheen: 0.6, sheenColor: new THREE.Color(0.55, 0.22, 0.16), sheenRoughness: 0.55 })
+      : new THREE.MeshStandardMaterial(base);
     const t = !o.basic && o.tex && surface(o.tex);
-    if (t) { if (t.map) m.map = t.map; if (t.bump) { m.bumpMap = t.bump; m.bumpScale = t.scale; } }
+    if (t) { if (t.map) m.map = t.map; if (t.bump) { m.bumpMap = t.bump; m.bumpScale = t.scale; } if (t.alpha) { m.alphaMap = t.alpha; m.alphaTest = 0.5; } }
+    // fabric: soft creases over the fine weave
+    if (o.tex === 'cloth' && typeof document !== 'undefined') { m.normalMap = folds(); m.normalScale.set(0.55, 0.55); }
+    if (!o.basic) personShading(m);
     if (o.double) m.side = THREE.DoubleSide;
     if (o.opacity != null) { m.transparent = true; m.opacity = o.opacity; m.depthWrite = false; }
     mats.set(key, m);
   }
   return detailed(m); // on low graphics: the same colour without the fabric and hair texture
+}
+
+// Light on people: the undersides (under the chin, the arms, the hem) get less of the room's light, as if the body
+// shaded them, and the edges facing away from the camera catch a little more of it, so a figure stands out from
+// what is behind it. A few lines added to the standard shader; one program key for every person material.
+function personShading(m) {
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      {
+        vec3 wn = inverseTransformDirection(normal, viewMatrix);
+        float rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
+        reflectedLight.indirectDiffuse *= mix(0.62, 1.06, wn.y * 0.5 + 0.5) * (1.0 + rim * 0.9);
+      }`);
+  };
+  m.customProgramCacheKey = () => 'person';
+}
+
+// soft creases in cloth: a normal map of gentle, mostly sideways folds (drawn once)
+let foldTex = null;
+function folds() {
+  if (foldTex) return foldTex;
+  const n = 128, r = rng(4242), hgt = new Float32Array(n * n);
+  for (let k = 0; k < 14; k++) { // each crease: a soft ridge along a gently curving line
+    const y0 = r() * n, a = (r() - 0.5) * 0.6, amp = 0.4 + r() * 0.6, w = 3 + r() * 6, ph = r() * 6, len = 0.4 + r() * 0.6, x0 = r() * n;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      let dx = x - x0; dx -= Math.round(dx / n) * n;
+      const along = Math.abs(dx) / (n * len * 0.5); if (along > 1) continue;
+      let dy = y - (y0 + dx * a + Math.sin(dx * 0.07 + ph) * 3); dy -= Math.round(dy / n) * n;
+      hgt[y * n + x] += amp * Math.exp(-(dy * dy) / (w * w)) * (1 - along * along);
+    }
+  }
+  const c = document.createElement('canvas'); c.width = c.height = n;
+  const g = c.getContext('2d'), img = g.createImageData(n, n), H = (x, y) => hgt[((y + n) % n) * n + ((x + n) % n)];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const nx = (H(x - 1, y) - H(x + 1, y)) * 2.2, ny = (H(x, y - 1) - H(x, y + 1)) * 2.2, l = Math.hypot(nx, ny, 1), i = (y * n + x) * 4;
+    img.data[i] = (nx / l * 0.5 + 0.5) * 255; img.data[i + 1] = (ny / l * 0.5 + 0.5) * 255; img.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  foldTex = new THREE.CanvasTexture(c); foldTex.wrapS = foldTex.wrapT = THREE.RepeatWrapping; foldTex.repeat.set(2, 1.5); foldTex.anisotropy = 4;
+  return foldTex;
 }
 
 // ------------------------------------------------------------------ surface textures (drawn once, shared by everyone)
@@ -70,30 +122,57 @@ function surface(kind) {
       }
     }, [12, 8]);
     out = { bump, scale: 1.4 };
-  } else if (kind === 'hair' || kind === 'curl') {
-    const curl = kind === 'curl';
-    const draw = (g, n, alpha) => {
-      g.fillStyle = curl ? '#c8c8c8' : '#d2d2d2'; g.fillRect(0, 0, n, n);
+  } else if (kind === 'hair' || kind === 'curl' || kind === 'hairCap') {
+    // Hair: many fine strands in locks (a darker gap between locks, strands lighter and darker within one), the
+    // crown at the top of the texture and the ends at the bottom. The cap over the head also gets ragged ends
+    // (an alpha map: locks that end in points), so the hairline is not a clean cut.
+    const curl = kind === 'curl', n = 256;
+    const locks = []; for (let x = 0; x < n;) { const w = 9 + r() * 16; locks.push([x + w / 2, w, 0.55 + r() * 0.45]); x += w; }
+    const draw = (g, alpha, bump) => {
       if (curl) {
-        for (let i = 0; i < 420; i++) {
-          const x = r() * n, y = r() * n, rad = 2 + r() * 3.5, k = 120 + r() * 135 | 0;
-          g.strokeStyle = `rgba(${k},${k},${k},${alpha})`; g.lineWidth = 1.4;
-          g.beginPath(); g.arc(x, y, rad, r() * 6, r() * 6 + 4.2); g.stroke();
+        g.fillStyle = bump ? '#707070' : '#bcbcbc'; g.fillRect(0, 0, n, n);
+        for (let i = 0; i < 1500; i++) { // little coils, overlapping
+          const x = r() * n, y = r() * n, rad = 2.5 + r() * 4, k = bump ? 140 + r() * 115 | 0 : 95 + r() * 160 | 0;
+          g.strokeStyle = `rgba(${k},${k},${k},${alpha})`; g.lineWidth = 1 + r() * 1.2;
+          g.beginPath(); g.arc(x, y, rad, r() * 6, r() * 6 + 4.6); g.stroke();
         }
-      } else {
-        for (let i = 0; i < 520; i++) { // strands: long, gently wavy, lighter and darker
-          const x = r() * n, k = 110 + r() * 145 | 0, w = 0.6 + r() * 1.4, len = n * (0.3 + r() * 0.7), y0 = r() * n;
-          g.strokeStyle = `rgba(${k},${k},${k},${alpha})`; g.lineWidth = w;
-          g.beginPath(); g.moveTo(x, y0);
-          for (let y = 0; y <= len; y += 8) g.lineTo(x + Math.sin((y0 + y) * 0.05 + x) * 1.6, y0 + y);
-          g.stroke();
-        }
+        return;
+      }
+      g.fillStyle = bump ? '#5a5a5a' : '#a8a8a8'; g.fillRect(0, 0, n, n);
+      // each lock: a soft band, brighter in the middle (rounded), the gaps between locks dark
+      for (const [cx, w, lit] of locks) for (const dx of [-n, 0, n]) {
+        const gr = g.createLinearGradient(cx + dx - w / 2, 0, cx + dx + w / 2, 0);
+        const k = bump ? 200 : 150 + lit * 70 | 0, e = bump ? 70 : 105;
+        gr.addColorStop(0, `rgb(${e},${e},${e})`); gr.addColorStop(0.5, `rgb(${k},${k},${k})`); gr.addColorStop(1, `rgb(${e},${e},${e})`);
+        g.fillStyle = gr; g.fillRect(cx + dx - w / 2, 0, w, n);
+      }
+      for (let i = 0; i < 2600; i++) { // fine strands along the locks, gently wavy
+        const x = r() * n, k = bump ? 90 + r() * 165 | 0 : 70 + r() * 185 | 0, len = n * (0.25 + r() * 0.75), y0 = r() * n - n * 0.2;
+        g.strokeStyle = `rgba(${k},${k},${k},${alpha})`; g.lineWidth = 0.35 + r() * 0.9;
+        g.beginPath(); g.moveTo(x, y0);
+        for (let y = 0; y <= len; y += 6) g.lineTo(x + Math.sin((y0 + y) * 0.04 + x * 0.3) * 1.3, y0 + y);
+        g.stroke();
+      }
+      if (!bump) { // ends a little lighter than the roots
+        const gr = g.createLinearGradient(0, 0, 0, n); gr.addColorStop(0, 'rgba(0,0,0,0.18)'); gr.addColorStop(0.6, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(255,255,255,0.12)');
+        g.fillStyle = gr; g.fillRect(0, 0, n, n);
       }
     };
-    const map = canvasTex(128, (g, n) => draw(g, n, 0.55), curl ? [6, 6] : [5, 1]);
-    map.colorSpace = THREE.SRGBColorSpace;
-    const bump = canvasTex(128, (g, n) => draw(g, n, 0.9), curl ? [6, 6] : [5, 1]);
-    out = { map, bump, scale: curl ? 2.2 : 1.6 };
+    const rep = curl ? [5, 5] : [4, 1];
+    const map = canvasTex(n, (g) => draw(g, 0.5, false), rep); map.colorSpace = THREE.SRGBColorSpace;
+    const bump = canvasTex(n, (g) => draw(g, 0.85, true), rep);
+    out = { map, bump, scale: curl ? 2.4 : 2 };
+    if (kind === 'hairCap') { // locks ending in points along the bottom edge
+      out.alpha = canvasTex(n, (g) => {
+        g.fillStyle = '#fff'; g.fillRect(0, 0, n, n); g.fillStyle = '#000';
+        for (const [cx, w] of locks) {
+          const tip = n - 3 - r() * 10, deep = 10 + r() * 22;
+          g.beginPath(); g.moveTo(cx - w / 2 - 1, n); g.lineTo(cx - w / 2 - 1, tip - deep); g.quadraticCurveTo(cx - w * 0.15, tip - deep * 0.2, cx, tip);
+          g.quadraticCurveTo(cx + w * 0.15, tip - deep * 0.2, cx + w / 2 + 1, tip - deep); g.lineTo(cx + w / 2 + 1, n); g.fill();
+          for (let i = 0; i < 4; i++) { const x = cx + (r() - 0.5) * w; g.fillRect(x, tip - deep * r(), 0.7, n); } // a few stray gaps
+        }
+      }, rep);
+    }
   } else if (kind === 'skin') {
     const bump = canvasTex(64, (g, n) => {
       g.fillStyle = '#808080'; g.fillRect(0, 0, n, n);
@@ -109,7 +188,7 @@ let CUR = null;
 function autoTex(color, o) {
   if (!CUR || o.tex || o.basic || o.opacity != null || color == null || color.isMaterial) return o;
   if (color === CUR.skin) return { ...o, tex: 'skin' };
-  if (color === CUR.hair || color === CUR.beard) return { ...o, tex: CUR.curl ? 'curl' : 'hair' };
+  if (color === CUR.hair || color === CUR.beard) return { ...o, tex: CUR.curl ? 'curl' : o.tips ? 'hairCap' : 'hair' };
   if (CUR.knit != null && color === CUR.knit) return { ...o, tex: 'knit' };
   if (CUR.cloth.has(color)) return { ...o, tex: 'cloth' };
   return o;
@@ -126,7 +205,7 @@ function add(parent, geo, color, p = [0, 0, 0], s = 1, r = [0, 0, 0], o = {}) {
 }
 // smooth, rounded shapes: more segments than a low-poly look (small details keep few, they are tiny on screen)
 // Q: segments of the round parts. Everyone is built at FULL; far away a light copy (LIGHT) takes over (addLowDetail)
-const FULL = 1.5, LIGHT = 0.6;
+const FULL = 1.5, FULL_HQ = 1.7, LIGHT = 0.6;
 let Q = FULL;
 const sg = n => n >= 8 ? Math.max(6, Math.round(n * Q)) : n;
 const ball = (r, w = 12, h = 9) => new THREE.SphereGeometry(r, sg(w), sg(h));
@@ -274,7 +353,7 @@ function normalize(look) {
 
 // ------------------------------------------------------------------ the character
 export function makeCharacter(look) {
-  Q = FULL;
+  Q = simpleDetail() ? FULL : FULL_HQ; // rounder outlines unless graphics are on low
   const g = buildCharacter(look);
   g.userData.look = look;
   return g;
@@ -286,7 +365,7 @@ export function makeCharacter(look) {
 export function addLowDetail(ch) {
   if (ch.userData.lowDone || !ch.userData.look) return;
   ch.userData.lowDone = true;
-  Q = LIGHT; const low = buildCharacter(ch.userData.look); Q = FULL;
+  Q = LIGHT; const low = buildCharacter(ch.userData.look); Q = simpleDetail() ? FULL : FULL_HQ;
   const sk = ch.userData.skeleton, lowSk = low.userData.skeleton;
   if (!sk || !lowSk || sk.bones.length !== lowSk.bones.length) { disposeCharacter(low); return; }
   const far = !!ch.userData.far;
@@ -328,6 +407,13 @@ function buildCharacter(look) {
     if (L.cuffs) add(knee, cyl(0.1, 0.1, 0.05, 10), L.cuffs, [0, -0.03, 0]);
     add(knee, ball(0.5, 10, 7), L.shoes, [0, -0.1, 0.045], [0.21, 0.14, 0.33]);
     add(knee, ball(0.5, 12, 6), L.sole ?? 0x3b3430, [0, -0.152, 0.045], [0.205, 0.045, 0.335]);
+    // laces across the top of the shoe (in the sole's colour, so they join its mesh)
+    if (!L.uniform || !L.female) for (const z of [0.07, 0.1, 0.13]) {
+      const dz = (z - 0.045) / 0.165, y = -0.1 + 0.07 * Math.sqrt(1 - dz * dz); // on the shoe's top
+      add(knee, caps(0.0055, 0.05, 4), L.laces ?? L.sole ?? 0xf4f4f2, [0, y + 0.002, z], 1, [0, 0, Math.PI / 2]);
+    }
+    // a turned-up hem where long trousers meet the shoe
+    if (!L.shorts && !L.legs && !L.skirt) add(knee, torus(0.087, 0.009, Math.PI * 2, 14), L.pants, [0, -0.05, 0], 1, [Math.PI / 2, 0, 0]);
     P[sd < 0 ? 'legL' : 'legR'] = hip; P[sd < 0 ? 'kneeL' : 'kneeR'] = knee;
   }
 
@@ -340,6 +426,11 @@ function buildCharacter(look) {
   if (patM) heightUV(torsoGeo, 0.03, 0.6);
   add(torso, torsoGeo, patM ?? top, [0, 0, 0], [W, 1, 0.8 * D]);
   add(torso, cyl(0.1, 0.115, 0.12, 10), skin, [0, 0.6, 0]);
+  // a ribbed collar round the neck and a hem at the bottom of the top (same colour: they show by their shape)
+  if (!L.jacket && !(L.extras ?? []).includes('hoodie')) add(torso, torus(0.112, 0.013, Math.PI * 2, 18), patM ?? top, [0, 0.578, 0.004], [W, 1, 1], [Math.PI / 2, 0, 0]);
+  add(torso, cyl(R(0.05) + 0.006, R(0.035) + 0.008, 0.028, 18, true), patM ?? top, [0, 0.045, 0], [W, 1, 0.8 * D]);
+  // back pockets on the trousers
+  if (!L.skirt) for (const sd of [-1, 1]) add(hips, box(0.1, 0.085, 0.012), L.pants, [sd * 0.1 * W, -0.035, -0.2 * 0.82 * D - 0.006], 1, [0.42, sd * 0.4, 0]);
 
   // arms: shoulder ball, upper arm, elbow, forearm, a mitten hand with a thumb
   const ar = L.arm ?? 0.068, sleeve = (patM && !L.sleeve) ? patM : L.jacket ?? L.sleeve ?? L.shirt;
@@ -347,7 +438,10 @@ function buildCharacter(look) {
     const sh = joint(torso, [sd * (R(0.3) * W + ar * 0.65), 0.465, 0]);
     add(sh, ball(ar * 1.12, 10, 8), L.sleeves === 'none' ? skin : sleeve);
     add(sh, caps(ar * 1.03, 0.1), L.sleeves === 'long' ? sleeve : skin, [0, -0.09, 0]);
-    if (L.sleeves === 'short') add(sh, cyl(ar * 1.14, ar * 1.2, 0.11, 10), sleeve, [0, -0.05, 0]);
+    if (L.sleeves === 'short') {
+      add(sh, cyl(ar * 1.14, ar * 1.2, 0.11, 10), sleeve, [0, -0.05, 0]);
+      add(sh, torus(ar * 1.2, 0.006, Math.PI * 2, 14), sleeve, [0, -0.105, 0], 1, [Math.PI / 2, 0, 0]); // the sleeve's hem
+    }
     const el = joint(sh, [0, -0.18, 0]);
     const fore = L.sleeves === 'long' ? sleeve : skin;
     add(el, ball(ar * 0.99, 10, 8), fore);
@@ -402,7 +496,7 @@ function face(f, L) {
   const dark = 0x1f1a24;
   for (const sd of [-1, 1]) {
     // big glossy oval eyes with a white glint
-    add(f, ball(0.5, 12, 8), dark, [sd * 0.085, 0.025, 0.211], [0.062, 0.086, 0.042], [0, 0, 0], { smooth: true, rough: 0.25, shadow: false });
+    add(f, ball(0.5, 12, 8), dark, [sd * 0.085, 0.025, 0.211], [0.062, 0.086, 0.042], [0, 0, 0], { smooth: true, rough: 0.08, shadow: false });
     add(f, ball(0.0115, 6, 4), 0xffffff, [sd * 0.085 + 0.012, 0.047, 0.232], 1, [0, 0, 0], { basic: true, shadow: false });
     const bw = L.browW ?? 1;
     add(f, caps(0.012 * bw, 0.05 * bw, 6), L.brows ?? L.hair, [sd * 0.088, 0.1, 0.205], [1, 1, 0.8], [0, 0, Math.PI / 2 + sd * (L.browTilt ?? 0)], { shadow: false });
@@ -425,8 +519,10 @@ function face(f, L) {
 
 // ------------------------------------------------------------------ hair
 function hairCap(f, c, cover = 0.52, tilt = -0.6, r = 0.266) {
-  return add(f, dome(r, cover), c, [0, 0.012, -0.012], [1, 0.97, 0.97], [tilt, 0, 0], { double: true });
+  return add(f, dome(r, cover), c, [0, 0.012, -0.012], [1, 0.97, 0.97], [tilt, 0, 0], { double: true, tips: true });
 }
+// a lock of fringe: a flattened ball with its poles at the sides, so the strands run across it (no pinch at the front)
+const lock = () => ball(0.5, 14, 8).rotateZ(Math.PI / 2);
 const BIG_ON_TOP = new Set(['afro', 'quiff', 'topknot', 'mohawk', 'spiky']); // flattened under a hat
 function hair(f, L) {
   const c = L.hair, s0 = L.hairStyle ?? 'short';
@@ -490,17 +586,17 @@ function hair(f, L) {
       add(f, ball(0.5, 12, 8), c, [0, 0.02 - len * 0.45, -0.13], [0.52, len + 0.14, 0.3]);
       for (const sd of [-1, 1]) add(f, ball(0.5, 10, 8), c, [sd * 0.205, 0.04 - len * 0.38, -0.04], [0.13, len + 0.02, 0.27]);
     }
-    if (!covered) add(f, ball(0.5, 10, 6), c, [-0.06, 0.155, 0.16], [0.3, 0.1, 0.16], [0.45, 0, 0.4]);
+    if (!covered) add(f, lock(), c, [-0.06, 0.155, 0.16], [0.3, 0.1, 0.16], [0.45, 0, 0.4]);
   }
   if (covered) return;
-  if (s === 'short') add(f, ball(0.5, 10, 6), c, [0.05, 0.16, 0.15], [0.32, 0.09, 0.15], [0.55, 0, -0.25]);
-  if (s === 'quiff') add(f, ball(0.5, 12, 8), c, [0, 0.215, 0.1], [0.36, 0.17, 0.27], [0.45, 0, 0]); // swept up and back
-  if (s === 'sidepart') add(f, ball(0.5, 12, 8), c, [-0.06, 0.17, 0.145], [0.36, 0.1, 0.19], [0.5, 0, 0.32]); // a side-swept fringe
+  if (s === 'short') add(f, lock(), c, [0.05, 0.16, 0.15], [0.32, 0.09, 0.15], [0.55, 0, -0.25]);
+  if (s === 'quiff') add(f, lock(), c, [0, 0.215, 0.1], [0.36, 0.17, 0.27], [0.45, 0, 0]); // swept up and back
+  if (s === 'sidepart') add(f, lock(), c, [-0.06, 0.17, 0.145], [0.36, 0.1, 0.19], [0.5, 0, 0.32]); // a side-swept fringe
   if (s === 'pixie') {
-    add(f, ball(0.5, 10, 6), c, [0.06, 0.135, 0.17], [0.3, 0.09, 0.13], [0.6, 0, -0.5]);
+    add(f, lock(), c, [0.06, 0.135, 0.17], [0.3, 0.09, 0.13], [0.6, 0, -0.5]);
     for (const sd of [-1, 1]) add(f, ball(0.5, 8, 6), c, [sd * 0.215, -0.01, 0.05], [0.07, 0.14, 0.1]);
   }
-  if (s === 'pigtails' || s === 'braids' || s === 'locs') add(f, ball(0.5, 10, 6), c, [0, 0.17, 0.15], [0.34, 0.08, 0.14], [0.55, 0, 0]); // a short fringe
+  if (s === 'pigtails' || s === 'braids' || s === 'locs') add(f, lock(), c, [0, 0.17, 0.15], [0.34, 0.08, 0.14], [0.55, 0, 0]); // a short fringe
   if (s === 'spiky') for (const i of [-1, 0, 1]) add(f, new THREE.ConeGeometry(0.06, 0.15, 6), c, [i * 0.085, 0.17, 0.15], 1, [1.85, 0, -i * 0.35]);
 }
 

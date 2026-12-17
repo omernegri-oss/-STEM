@@ -543,21 +543,53 @@ export class UI {
     return ['Staff', h + '</div>'];
   }
 
+  chainPanel(M) {
+    const { list, current, cost } = M.chain;
+    const can = this.G.host && M.phase === 'prep';
+    const places = ['Old Town','North Park','Harbour','Central','West End','Marina'];
+    const managers = ['Maya','Leo','Noa','Amir','Ella','Ari'];
+    const flow = [0,12,8,16,10,14];
+    const selected = this.district ?? list.find(b => b.id === current).district;
+    const shop = list.find(b => b.district === selected);
+    const block = !can ? 'disabled' : '';
+    const pins = places.map((name,i) => {
+      const b = list.find(b => b.district === i);
+      return `<button data-act="district" data-id="${i}" class="cityPin ${b ? 'owned' : ''} ${selected === i ? 'selected' : ''}" aria-pressed="${selected === i}">
+        <b>${b ? '#' + b.id : '+'} · ${name}</b><small>${b ? b.phase.toUpperCase() : '+' + flow[i] + '% traffic'}</small></button>`;
+    }).join('');
+    const detail = shop ? `
+      <div class="cityFact">Day ${shop.day} · Level ${shop.level} · ${shop.floors}F</div>
+      <strong>${shop.manager ? managers[selected] + ' · Manager' : 'No manager'}</strong>
+      <p>Checkout cover, cleaning, restocking from boxes and remote bill payments. $40 per day.</p>
+      <button class="btn small" data-act="manager" data-id="${shop.id}" data-hire="${!shop.manager}" ${!can || (!shop.manager && M.cash < 100) ? 'disabled' : ''}>${shop.manager ? 'Dismiss manager' : 'Hire ' + managers[selected] + ' · $100'}</button>
+      ${shop.id === current ? '' : `<button class="btn small primary" data-act="branch" data-id="${shop.id}" ${block}>Visit branch</button>`}
+      ` : `<div class="cityFact">+${flow[selected]}% customer traffic</div>
+      <p>New store with a checkout and a computer. Add shelves and stock before opening.</p>
+      ${cost ? `<button class="btn primary" data-act="branch" data-id="new" data-district="${selected}" ${!can || M.cash < cost ? 'disabled' : ''}>Open #${list.length + 1} · ${fmtMoney(cost)}</button>` : 'All five branches open'}`;
+    return `<section class="city">
+      <div class="cityTitle"><b>City map</b><span>${list.length} / 5 branches · Shared cash ${fmtMoney(M.cash)}</span></div>
+      <div class="cityLayout"><div class="cityMap">
+        <svg viewBox="0 0 510 230" preserveAspectRatio="none" aria-hidden="true">
+          <defs><pattern id="blocks" width="52" height="39" patternUnits="userSpaceOnUse"><rect width="52" height="39" fill="#b6cabe"/><rect x="2" y="2" width="48" height="35" rx="4" fill="#dfe5d9"/><path d="M6 7h20v11H6zM30 7h15v24H30zM6 22h20v9H6z" fill="#c0cfc6"/></pattern></defs>
+          <rect width="510" height="230" fill="url(#blocks)"/>
+          <path fill="#85bd89" d="M184 0h144v73l-71 19-73-33zM0 147l73-10 58 93H0z"/>
+          <path d="M425 -20Q340 58 395 103T342 255" fill="none" stroke="#6bb8d1" stroke-width="44"/>
+          <path d="M0 112H510M164 0v230M332 0v230M0 14L510 212" stroke="#e7bd7e" stroke-width="12"/>
+          <path d="M0 112H510M164 0v230M332 0v230M0 14L510 212" stroke="#fff7e5" stroke-width="7"/>
+        </svg>${pins}</div>
+        <div class="cityInfo"><h3>${places[selected]}</h3>${detail}</div></div>
+      <div class="cityTitle"><b>Branch activity</b><span>${can ? 'Select a district to manage it' : 'Host manages branches during prep'}</span></div>
+      <div class="cityRow labels"><span>Branch</span><span>Manager</span><span>Stock</span><span>Served</span><span>Sales</span><span>Bills</span></div>
+      ${list.map(b => `<button class="cityRow" data-act="district" data-id="${b.district}"><b>${b.id === current ? '● ' : ''}${places[b.district]}</b><span>${b.manager ? managers[b.district] : '—'}</span><span>${b.units}</span><span>${b.served}</span><span>${fmtMoney(b.revenue)}</span><span>${fmtMoney(b.due)}</span></button>`).join('')}
+      <p>All stores open together. Staff each checkout or hire a manager. Switch during prep with empty hands and carts returned.</p>
+    </section>`;
+  }
+
   pUpgrades() {
     const M = this.G.meta;
     const cur = EXPANSIONS[M.expansion], next = EXPANSIONS[M.expansion + 1];
     let h = `<div class="section-title">Store size</div><div class="sel-card">Now: ${cur.w}×${cur.d}${M.floors > 1 ? ' on 2 floors' : ''} · rent ${fmtMoney(M.mode === 'easy' ? 0 : cur.rent)}/day`;
-    if (M.chain) {
-      const { list, current, cost } = M.chain;
-      const can = this.G.host && M.phase === 'prep';
-      h = `<div class="section-title">Your chain · ${list.length}/5 stores</div>
-        <div class="sel-card">Shared cash · Only the current branch runs. Each branch can expand to two floors.
-        <p>Switch during prep as host, with empty hands and carts returned.</p>
-        ${list.map(b => `<p><b>#${b.id}</b> · Day ${b.day} · Lv ${b.level} · ${b.floors}F · ${b.units} units · Due ${fmtMoney(b.due)}
-        ${b.id === current ? '<strong> · Here</strong>' : `<button class="btn small" data-act="branch" data-id="${b.id}" ${can ? '' : 'disabled'}>Visit</button>`}</p>`).join('')}
-        ${cost ? `<button class="btn primary" data-act="branch" data-id="new" ${can && M.cash >= cost ? '' : 'disabled'}>Open branch #${list.length+1} · ${fmtMoney(cost)}</button>` : 'All five branches open!'}
-        </div>` + h;
-    }
+    if (M.chain) h = this.chainPanel(M) + h;
     if (M.rival) {
       const { scores, rival, traffic } = M.rival;
       h = `<div class="section-title">You vs FreshCo · ${traffic}% customer traffic</div>
@@ -705,7 +737,9 @@ export class UI {
       case 'buyf': net.act('buyFurniture', { type: b.dataset.type, n: 1 }); break;
       case 'paybill': net.act('payBill', { id: +b.dataset.id }); break;
       case 'sale': net.act('sale', { accept: b.dataset.v === '1' }); break;
-      case 'branch': net.act('branch', { target: b.dataset.id === 'new' ? 'new' : Number(b.dataset.id) }); break;
+      case 'district': this.district = Number(b.dataset.id); this.renderPanel(); break;
+      case 'manager': net.act('manager', { id: Number(b.dataset.id), hire: b.dataset.hire === 'true' }); break;
+      case 'branch': net.act('branch', { district: Number(b.dataset.district), target: b.dataset.id === 'new' ? 'new' : Number(b.dataset.id) }); break;
       case 'expand': net.act('expand'); break;
       case 'price': {
         const pid = b.dataset.pid; const p = PRODUCT_MAP[pid]; const [lo, hi] = priceLimits(p);

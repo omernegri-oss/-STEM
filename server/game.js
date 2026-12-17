@@ -56,24 +56,94 @@ export class Game {
     if (s.mode === 'easy') s.cash = 1000;
     if (s.mode === 'chain') {
       s.cash = 800;
-      s.branch = 1;
+      s.branch = 1; s.district = 0;
       s.stores = [];
     }
   }
 
-  // Only the active branch advances. Inactive stores never contain nested portfolios.
+  // Every store runs the same customer, staff and inventory simulation. Only the
+  // host game owns the wallet and the list of other stores.
+  initDistricts() {
+    const s = this.s;
+    if (!s.stores) return;
+    for (const b of [s, ...s.stores]) b.district ??= b.branch - 1;
+  }
+
+  setManager(player, m, fail) {
+    const s = this.s;
+    if (!player.host || !s.stores || s.phase !== 'prep' || !this.nearComputer(player)) return false;
+    const b = [s, ...s.stores].find(x => x.branch === m.id);
+    if (!b || typeof m.hire !== 'boolean' || !!b.manager === m.hire) return false;
+    if (m.hire && s.cash < 100) return fail('Hiring costs $100.');
+    if (m.hire) this.spend(100);
+    b.manager = m.hire;
+    this.dirtyMeta(); this.hooks.save?.();
+    return true;
+  }
+
+  managerShift(dt) {
+    const s = this.s;
+    if (!s.manager || !['open','closing'].includes(s.phase)) return;
+    this.managerTime = (this.managerTime || 0) + dt;
+    if (this.managerTime < 1) return;
+    this.managerTime -= 1;
+    for (const f of this.fixtures('checkout')) {
+      if (f.broken || this.operatorOf(f)) continue;
+      const c = this.customerAtRegister(f);
+      if (!c) continue;
+      if (c.scanned < c.basket.length) c.scanned++;
+      else this.completeCheckout(c, f, null);
+      return;
+    }
+    if (s.dirt.length) { s.dirt.shift(); this.dirtyWorld(); return; }
+    for (const b of s.boxes) {
+      if (!b.pid || b._claim || b.expired || b.raw || !b.qty) continue;
+      for (const f of s.furniture) {
+        if (!f.slots || f.broken || !fitsFixture(b.pid, f.type)) continue;
+        if (!this.stockInto(f, b, 4).n) continue;
+        if (!b.qty) this.removeBox(b);
+        this.dirtyWorld(); this.dirtyMeta(); return;
+      }
+    }
+  }
+
+  startBranches() {
+    this.remotes = (this.s.stores || []).map(b => {
+      const game = new Game(this.code, b);
+      game.s.cash = this.s.cash;
+      if (b.phase === 'prep') game.act({}, { a: 'open' });
+      return game;
+    });
+  }
+
+  runBranches(dt, finish = false) {
+    for (const game of this.remotes || []) {
+      const b = game.s;
+      b.cash = this.s.cash;
+      b.speed = this.s.speed;
+      if (finish) {
+        if (b.phase === 'open' || b.phase === 'closing') game.endDay();
+      } else if (b.phase !== 'report') game.tick(dt);
+      if (game.metaDirty || this.s.cash !== b.cash) this.dirtyMeta();
+      this.s.cash = b.cash;
+      game.metaDirty = false;
+    }
+  }
+
   branchView() {
     const s = this.s;
-    if (s.mode !== 'chain') return null;
+    if (!s.stores) return null;
+    this.initDistricts();
     const list = [s, ...s.stores].map(b => ({
-      id: b.branch, day: b.day, level: b.level, floors: b.floors,
+      id: b.branch, district: b.district, manager: !!b.manager, phase: b.phase,
+      revenue: b.ledger.revenue, served: b.ledger.served, day: b.day, level: b.level, floors: b.floors,
       units: b.furniture.reduce((n,f) => n + (f.slots || []).reduce((v,x) => v + x.qty, 0), 0),
       due: b.bills.reduce((n,x) => n + (x.paid ? 0 : x.total), 0)
     })).sort((a,b) => a.id - b.id);
     return { list, current: s.branch, cost: list.length < 5 ? 1000 * list.length : null };
   }
 
-  changeBranch(player, target, fail) {
+  changeBranch(player, target, fail, district) {
     const s = this.s, view = this.branchView();
     if (!view || !player.host || s.phase !== 'prep' || !this.nearComputer(player))
       return fail('The host can manage branches at the computer during prep.');
@@ -82,9 +152,12 @@ export class Game {
     let next, cash = s.cash;
     if (target === 'new') {
       if (!view.cost || cash < view.cost) return fail('Cannot open another branch.');
+      const free = [0,1,2,3,4,5].filter(i => !view.list.some(b => b.district === i));
+      if (district === undefined) district = free[0];
+      if (!free.includes(district)) return fail('Choose an available district.');
       cash = round2(cash - view.cost);
       next = new Game(this.code).s;
-      Object.assign(next, { mode: 'chain', name: s.name, phase: 'prep', branch: view.list.length + 1 });
+      Object.assign(next, { mode: 'chain', district, name: s.name, phase: 'prep', branch: view.list.length + 1 });
     } else {
       next = s.stores.find(b => b.branch === target);
       if (!next) return false;
@@ -147,6 +220,7 @@ export class Game {
 
   load(save) {
     this.s = save;
+    this.initDistricts();
     const def = { eventLog: [], licenses: [...STARTER_PRODUCTS], bills: [], inbox: [], floors: 1, bankruptReason: '', promos: [] };
     for (const k in def) if (this.s[k] === undefined) this.s[k] = def[k];
     if (!this.s.furniture.some(f => f.type === 'computer')) this.s.furniture.push(this.newFixture('computer', 0, this.s.d - 3, 1));
@@ -163,6 +237,9 @@ export class Game {
 
   serialize() {
     const s = { ...this.s };
+    if (this.remotes?.length) s.stores = this.remotes.map(g => {
+      const b = g.serialize(); delete b.cash; return b;
+    });
     s.staff = this.s.staff.map(st => ({ id: st.id, name: st.name, role: st.role, skill: st.skill, speed: st.speed,
       salary: st.salary, happiness: st.happiness, shift: st.shift, seed: st.seed, hiredDay: st.hiredDay, absent: false, served: 0 }));
     s.boxes = this.s.boxes.map(b => { const c = { ...b }; delete c._claim; return c; });
@@ -315,7 +392,8 @@ export class Game {
 
     switch (a) {
       // ---------------- naming
-      case 'branch': return this.changeBranch(player, m.target, fail);
+      case 'manager': return this.setManager(player, m, fail);
+      case 'branch': return this.changeBranch(player, m.target, fail, m.district);
       case 'nameDraft': {
         if (s.phase !== 'naming') return false;
         const name = String(m.name || '').slice(0, 28);
@@ -737,6 +815,7 @@ export class Game {
         s.ledger.customers = 0;
         this.sound('open');
         this.startDayEvents();
+        if (s.stores) this.startBranches();
         this.dirtyMeta(); this.dirtyWorld(); return true;
       }
       case 'speed': { s.speed = [1, 2, 3].includes(m.v) ? m.v : 1; s.paused = false; this.dirtyMeta(); return true; }
@@ -745,7 +824,7 @@ export class Game {
       case 'restart': {
         if (s.phase !== 'bankrupt') return false;
         const name = s.name;
-        this.customers = []; this.rt.clear(); this.fresh(); this.configureMode(s.mode);
+        this.remotes = []; this.customers = []; this.rt.clear(); this.fresh(); this.configureMode(s.mode);
         this.s.name = name; this.s.phase = 'prep';
         for (const p of this.players.values()) { p.carry = []; p.station = null; p.floor = 0; }
         this.rebuildGrid(); this.dirtyWorld(); this.dirtyMeta();
@@ -1326,6 +1405,7 @@ export class Game {
   }
 
   endDay() {
+    this.runBranches(0, true);
     const s = this.s;
     this.checkChallenge(true);
     s.phase = 'report';
@@ -1341,7 +1421,7 @@ export class Game {
     for (const b of s.boxes) delete b._claim;
     const L = s.ledger;
     // salaries are paid automatically from the bank account
-    let salaries = 0;
+    let salaries = s.manager ? 40 : 0;
     const quits = [];
     for (const st of s.staff) {
       if (st.absent) { st.served = 0; continue; }
@@ -1409,6 +1489,21 @@ export class Game {
 
   beginNewDay() {
     const s = this.s;
+    if (s.stores) {
+      this.remotes = [];
+      for (const b of s.stores) {
+        if (b.phase !== 'report') continue;
+        const game = new Game(this.code, b);
+        b.cash = s.cash;
+        const computer = b.furniture.find(f => f.type === 'computer');
+        if (b.manager && computer) for (const bill of b.bills) {
+          if (!bill.paid && bill.total <= b.cash) game.act(computer, { a:'payBill', id: bill.id });
+        }
+        game.beginNewDay();
+        s.cash = b.cash;
+        delete b.cash;
+      }
+    }
     s.day++;
     s.minute = 7 * 60; s.phase = 'prep';
     s.ledger = newLedger(); s.demand = {}; s.events = []; s.saleActive = false; s.pendingSale = false;
@@ -1448,6 +1543,8 @@ export class Game {
     }
     const dMin = simDt / REAL_SECONDS_PER_MINUTE;
     if (s.phase === 'open' || s.phase === 'closing') {
+      this.runBranches(dt);
+      this.managerShift(simDt);
       const prevHour = Math.floor(s.minute / 60);
       s.minute += dMin;
       if (s.phase === 'open' && s.minute >= CLOSE_HOUR * 60) { s.phase = 'closing'; this.dirtyMeta(); }
@@ -1469,7 +1566,7 @@ export class Game {
     }
     updateCustomers(this, simDt, dMin);
     updateStaff(this, simDt, dMin);
-    this.updateWalkers(dt);
+    if (s.mode !== 'chain' || s.stores) this.updateWalkers(dt);
     this.lastAchCheck += dt;
     if (this.lastAchCheck > 1) { this.lastAchCheck = 0; this.checkAchievements(); if (s.phase === 'open' || s.phase === 'closing') this.checkChallenge(); }
   }
@@ -1540,6 +1637,7 @@ export class Game {
     if (s.upgrades.loyalty) perHour *= 1.15;
     if (s.upgrades.adcampaign) perHour *= 1.25;
     if (s.mode === 'hard') perHour *= this.competition().traffic / 100;
+    if (s.mode === 'chain') perHour *= [1, 1.12, 1.08, 1.16, 1.10, 1.14][s.district ?? 0];
     this.spawnAcc = (this.spawnAcc || 0) + perHour * dMin / 60;
     while (this.spawnAcc >= 1 && this.customers.length < MAX_CUSTOMERS) { this.spawnAcc -= 1; spawnCustomer(this); }
     if (this.spawnAcc > 1) this.spawnAcc = 1;

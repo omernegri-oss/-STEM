@@ -613,3 +613,34 @@ body.touch #chat { top: 56px; }
 .insp-bottom .seg button.on { background: var(--brand); color: #fff; }
 @media (max-width: 560px) { .insp-hint { display: none; } .insp-bottom { justify-content: center; } .insp-top #insp-sub { display: none; } }
 body.inspecting #hud { visibility: hidden; }
+
+/* StoreOS city map */
+.city { color:#ecf5ef; font: 15px Barlow, sans-serif; }
+.cityTitle,.cityLayout { display:flex; gap:12px; align-items:center; }
+.cityTitle { justify-content:space-between; margin:12px 0 9px; }
+.cityTitle b { font-size:20px; }
+.cityTitle span,.city p,.cityFact,.cityRow.labels { color:#a7bdb4; font-size:13px; }
+.cityLayout { align-items:stretch; }
+.cityMap { position:relative; display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(2,1fr); flex: 1; min-height:212px; border-radius:12px; overflow:hidden; }
+.cityMap svg { position:absolute; width:100%; height:100%; inset:0; }
+.cityPin { position:relative; place-self:center; border:2px solid white; border-radius:10px; padding:8px 5px; width:88%; background:#fffcf2; color:#193e37; box-shadow:0 3px 7px #193e3755; font: 14px Barlow,sans-serif; cursor:pointer; }
+.cityPin small { display:block; font-size:12px; margin-top:3px; }
+.cityPin.owned { background:#115948; color:white; }
+.cityPin.selected,.cityPin:hover { outline:4px solid #ffb644; }
+.cityInfo { width:32%; padding:14px; background:#20312c; border-radius:12px; }
+.cityInfo h3 { margin:0; color:#9cecc4; font-size:21px; }
+.cityFact { margin:3px 0 10px; }
+.city p { margin:6px 0; line-height:1.35; }
+.cityInfo .btn { margin:4px 4px 0 0; }
+.cityRow { display:grid; grid-template-columns:1.55fr 1fr .65fr .7fr 1fr 1fr; gap:4px; align-items:center; padding:7px 9px; width:100%; background:#19221f; border:0; border-bottom:1px solid #31413a; color:#d9e9e0; text-align:right; font:14px Barlow,sans-serif; font-variant-numeric:tabular-nums; }
+.cityRow>*:nth-child(-n+2) { text-align:left; }
+button.cityRow { cursor:pointer; }
+button.cityRow:hover { background:#234739; }
+.cityRow span:nth-child(5) { color:#86dfac; }
+@media(max-width:720px){
+ .cityLayout { flex-direction:column; }
+ .cityInfo { width:auto; }
+ .cityPin {font-size:12px;padding:5px 1px;}
+ .cityRow {font-size:11px; padding:6px 2px; overflow-wrap:anywhere;}
+ .cityTitle span { text-align:right; }
+}

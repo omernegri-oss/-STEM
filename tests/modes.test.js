@@ -66,3 +66,51 @@ for(let i=1;i<=5;i++){
   assert.ok(g.s.stores.every(b=>!b.stores));
 }
 console.log('Modes, competition, five branches, second floors and saves passed');
+
+const [city,owner] = start('chain');
+function manage(a, props) {
+  const f = city.s.furniture.find(f=>f.type==='computer');
+  Object.assign(owner,{x:f.x+0.5,z:f.z+0.5});
+  return city.act(owner,{a,...props});
+}
+city.s.cash = 20000;
+for (const [i,district] of [0,4,3,1,5].entries()) {
+  if (i) {
+    assert.equal(manage('branch',{target:'new',district:0}),false);
+    assert.equal(manage('branch',{target:'new',district:99}),false);
+    assert.ok(manage('branch',{target:'new',district}));
+  }
+  assert.ok(manage('manager',{id:i+1,hire:true}));
+  assert.equal(manage('manager',{id:i+1,hire:true}),false);
+  const f=city.newFixture('shelf',2,2,0);
+  city.s.furniture.push(f);
+  city.spawnBox('flour',10,90,1,2);
+  city.rebuildGrid();
+}
+assert.equal(city.s.cash,9500);
+assert.ok(manage('manager',{id:2,hire:false}));
+assert.ok(manage('manager',{id:2,hire:true}));
+assert.ok(manage('open',{}));
+assert.equal(manage('manager',{id:1,hire:false}),false);
+for(let i=0;i<65;i++) city.tick(0.05);
+const branches = city.branchView().list;
+assert.ok(branches.every(b=>b.phase==='open' && b.manager && b.units>0));
+assert.ok(city.s.stores.every(b=>b.minute===city.s.minute));
+city.s.paused=true;
+const now=city.s.minute;
+city.tick(1);
+assert.ok(city.s.stores.every(b=>b.minute===now));
+city.s.paused=false;
+const saved=city.serialize();
+assert.ok(saved.stores.every(b=>!b.stores && b.cash===undefined));
+const [restored]=start('normal',saved);
+assert.equal(restored.branchView().list.filter(b=>b.manager).length,5);
+for(let i=0;i<8000 && city.s.phase!=='report';i++) city.tick(0.05);
+assert.ok(city.s.stores.every(b=>b.phase==='report' && b.ledger.salaries===40));
+assert.equal(city.s.phase,'report');
+console.log('Parallel sales',city.branchView().list.map(b=>b.revenue));
+city.beginNewDay();
+assert.ok(city.s.stores.every(b=>b.day===2 && b.phase==='prep'));
+assert.ok(manage('branch',{target:1}));
+assert.equal(city.s.district,0);
+console.log('City and manager tests passed');

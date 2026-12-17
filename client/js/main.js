@@ -364,7 +364,7 @@ $('m-mode').onchange = e => {
     normal: 'The original supermarket experience.',
     easy: 'No weekly bills. Your balance stays at or above zero.',
     hard: 'Beat FreshCo across the street on price, service, cleanliness and stock. Compare results under Upgrades.',
-    chain: 'One shared wallet. Visit Upgrades on the store computer to open or switch branches during prep.'
+    chain: 'All stores run together. Choose districts and hire managers in Computer → Upgrades during prep.'
   }[e.target.value];
 };
 $('m-create').onclick = async () => { initAudio(); await ensureNet(); net.send({ t: 'create', name: prefs.name || 'Player', color: prefs.color, isPublic: $('m-public').checked }); };

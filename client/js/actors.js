@@ -117,6 +117,14 @@ export class Actors {
   }
 
   // the store brand colour (Style tab) changes the aprons of cashiers and stockers
+  resetBranch() {
+    // Local IDs may refer to different shoppers and staff in another store.
+    for (const group of [this.customers, this.staff, this.walkers, this.pigeons]) {
+      for (const e of group.values()) { this.root.remove(e.obj); disposeOwned(e.obj); }
+      group.clear();
+    }
+    for (const e of this.players.values()) e.buf = [];
+  }
   setBrand(id) {
     if (id === this.brandId) return;
     this.brandId = id;

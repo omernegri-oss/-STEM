@@ -551,7 +551,12 @@ export class UI {
     const flow = [0,12,8,16,10,14];
     const selected = this.district ?? list.find(b => b.id === current).district;
     const shop = list.find(b => b.district === selected);
-    const block = !can ? 'disabled' : '';
+    const visit = this.G.host && (can || (M.phase === 'open' && shop?.phase === 'open'));
+    const activity = (shop?.log || []).map(e => {
+      const action = e.pid ? 'Ordered ' + e.boxes + ' × ' + esc(PRODUCT_MAP[e.pid]?.name || e.pid)
+        : 'Hired ' + esc(e.name) + ' · ' + esc(ROLES[e.role]?.name || e.role) + ' · ' + fmtMoney(e.wage) + '/day';
+      return `<div class="managerEvent"><span>Day ${e.day} · ${fmtTime(e.minute)}</span><b>${action}</b><span>−${fmtMoney(e.cost)}</span></div>`;
+    }).join('');
     const pins = places.map((name,i) => {
       const b = list.find(b => b.district === i);
       return `<button data-act="district" data-id="${i}" class="cityPin ${b ? 'owned' : ''} ${selected === i ? 'selected' : ''}" aria-pressed="${selected === i}">
@@ -560,9 +565,9 @@ export class UI {
     const detail = shop ? `
       <div class="cityFact">Day ${shop.day} · Level ${shop.level} · ${shop.floors}F</div>
       <strong>${shop.manager ? managers[selected] + ' · Manager' : 'No manager'}</strong>
-      <p>Checkout cover, cleaning, restocking from boxes and remote bill payments. $40 per day.</p>
+      <p>Orders low stock, hires staff, covers checkout, cleans and restocks. $40/day.</p>
       <button class="btn small" data-act="manager" data-id="${shop.id}" data-hire="${!shop.manager}" ${!can || (!shop.manager && M.cash < 100) ? 'disabled' : ''}>${shop.manager ? 'Dismiss manager' : 'Hire ' + managers[selected] + ' · $100'}</button>
-      ${shop.id === current ? '' : `<button class="btn small primary" data-act="branch" data-id="${shop.id}" ${block}>Visit branch</button>`}
+      ${shop.id === current ? '' : `<button class="btn small primary" data-act="branch" data-id="${shop.id}" ${visit ? '' : 'disabled'}>Visit branch</button>`}
       ` : `<div class="cityFact">+${flow[selected]}% customer traffic</div>
       <p>New store with a checkout and a computer. Add shelves and stock before opening.</p>
       ${cost ? `<button class="btn primary" data-act="branch" data-id="new" data-district="${selected}" ${!can || M.cash < cost ? 'disabled' : ''}>Open #${list.length + 1} · ${fmtMoney(cost)}</button>` : 'All five branches open'}`;
@@ -578,10 +583,13 @@ export class UI {
           <path d="M0 112H510M164 0v230M332 0v230M0 14L510 212" stroke="#fff7e5" stroke-width="7"/>
         </svg>${pins}</div>
         <div class="cityInfo"><h3>${places[selected]}</h3>${detail}</div></div>
-      <div class="cityTitle"><b>Branch activity</b><span>${can ? 'Select a district to manage it' : 'Host manages branches during prep'}</span></div>
+      ${shop ? `<div class="cityTitle"><b>Manager log · ${places[selected]}</b><span>${shop.staffCount} staff · ${shop.deliveries} deliveries pending</span></div>
+      ${activity || '<p>No manager activity yet.</p>'}
+      <p>Managers check stock every 10 game minutes. From day 6 they can hire one eligible worker per day. They reserve $200 plus payroll and bills across the chain.</p>` : ''}
+      <div class="cityTitle"><b>Branch activity</b><span>${can ? 'Select a district to manage it' : M.phase === 'open' ? 'Live sales · Select an open branch to visit' : 'Manage branches during prep'}</span></div>
       <div class="cityRow labels"><span>Branch</span><span>Manager</span><span>Stock</span><span>Served</span><span>Sales</span><span>Bills</span></div>
       ${list.map(b => `<button class="cityRow" data-act="district" data-id="${b.district}"><b>${b.id === current ? '● ' : ''}${places[b.district]}</b><span>${b.manager ? managers[b.district] : '—'}</span><span>${b.units}</span><span>${b.served}</span><span>${fmtMoney(b.revenue)}</span><span>${fmtMoney(b.due)}</span></button>`).join('')}
-      <p>All stores open together. Staff each checkout or hire a manager. Switch during prep with empty hands and carts returned.</p>
+      <p>The host can move the team during prep or opening hours. Empty hands, return carts and leave checkout stations first.</p>
     </section>`;
   }
 

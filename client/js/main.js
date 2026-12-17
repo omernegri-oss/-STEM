@@ -438,7 +438,8 @@ net.on('w', (m) => {
   const w = m.world;
   if (G.world && w.branch && G.world.branch !== w.branch) {
     firstSnap = true;
-    ui.closePanel(); ui.cart = {};
+    actors.resetBranch();
+    ui.closePanel(); ui.cart = {}; ui.district = null;
     me.x = w.doorX + 1; me.z = w.d - 2; me.floor = 0;
   }
   G.world = w;

@@ -81,12 +81,97 @@ export class Game {
     return true;
   }
 
+  hireStaff(m, fail) {
+    const s = this.s;
+    const c = s.candidates.find(c => c.id === m.id); if (!c) return false;
+    if (s.day < HIRE_FROM_DAY) return fail(`You can hire staff from day ${HIRE_FROM_DAY}. Until then the team runs the store.`);
+    if (!this.unlocked(ROLES[c.role].level)) return fail('Role not unlocked yet.');
+    if (s.staff.length >= 4 + s.expansion * 3) return fail('Expand the store to hire more staff.');
+    const fee = Math.round(c.salary * HIRE_FEE_DAYS);
+    if (s.cash < fee) return fail(`Hiring ${c.name.split(' ')[0]} costs a ${fmtMoney(fee)} recruitment fee.`);
+    this.spend(fee, 'salaries');
+    s.candidates = s.candidates.filter(x => x !== c);
+    const st = { ...c, shift: m.shift && SHIFTS[m.shift] ? m.shift : 'full', happiness: 75, hiredDay: s.day, absent: false, served: 0 };
+    this.resetStaffRuntime(st);
+    s.staff.push(st);
+    this.sound('hire'); this.unlockAch('first_hire');
+    this.dirtyMeta(); return true;
+  }
+
+  // Count assigned shelf space, back stock and incoming deliveries before buying.
+  managerPlan() {
+    const s = this.s;
+    const log = s.managerLog ||= [];
+    const record = event => {
+      log.unshift({ day: s.day, minute: Math.floor(s.minute), ...event });
+      log.length = Math.min(log.length, 6);
+      this.dirtyMeta();
+    };
+    const available = () => s.cash - (this.managerReserve || 200);
+    const stock = new Map();
+    for (const f of s.furniture) {
+      if (f.broken) continue;
+      for (const sl of f.slots || []) {
+        if (!sl.pid || sl.expired || !this.licensed(sl.pid)) continue;
+        const item = stock.get(sl.pid) || { units: 0, capacity: 0 };
+        item.units += sl.qty;
+        item.capacity += slotCap(f.type, sl.pid);
+        stock.set(sl.pid, item);
+      }
+    }
+    const boxes = [...s.boxes, ...s.furniture.flatMap(f => f.boxes || []),
+      ...s.staff.map(st => st.carry), ...[...this.players.values()].flatMap(p => p.carry)];
+    for (const b of boxes) if (b && !b.expired && stock.has(b.pid)) stock.get(b.pid).units += b.qty;
+    const pending = new Set(s.orders.flatMap(o => o.items.map(i => i.pid)));
+    for (const [pid, item] of stock) {
+      const p = PRODUCT_MAP[pid];
+      if (pending.has(pid) || item.units > Math.min(p.box / 2, item.capacity / 4)) continue;
+      const sup = SUPPLIERS.find(x => x.cats.includes(p.cat) && this.unlocked(x.level));
+      if (!sup || s.events.some(e => e.type === 'shortage' && e.pid === pid)) continue;
+      const count = sup.minOrder;
+      if (available() < round2(count * p.box * p.cost * sup.markup + sup.fee)) continue;
+      const before = s.cash;
+      if (this.placeOrder({ name: 'Manager' }, { supplier: sup.id, items: [{ pid, boxes: count }] }, () => false)) {
+        record({ pid, boxes: count, cost: round2(before - s.cash) });
+        break;
+      }
+    }
+
+    // One recruitment per branch per day, only when work is backing up.
+    if (s.day < HIRE_FROM_DAY || s.autoHireDay === s.day || s.minute >= (CLOSE_HOUR - 2) * 60) return;
+    const tills = this.fixtures('checkout').filter(f => !f.broken);
+    const queue = tills.reduce((n,f) => n + (this.rt.get(f.id)?.queue.length || 0), 0);
+    const waiting = s.boxes.filter(b => b.pid && !b.expired && !b.raw && !b._claim && stock.has(b.pid)).length;
+    const needs = [
+      ['cashier', queue >= 3 ? Math.min(tills.length, Math.ceil(queue / 4)) : 0],
+      ['stocker', waiting >= 3 ? 1 : 0],
+      ['cleaner', s.dirt.length >= 3 ? 1 : 0]
+    ];
+    for (const [role, needed] of needs) {
+      if (s.staff.filter(st => st.role === role).length >= needed) continue;
+      const c = s.candidates.filter(c => c.role === role).sort((a,b) => a.salary - b.salary)[0];
+      if (!c || available() < Math.round(c.salary * HIRE_FEE_DAYS) + c.salary) continue;
+      const before = s.cash;
+      if (this.hireStaff({ id: c.id }, () => false)) {
+        s.autoHireDay = s.day;
+        this.managerReserve = (this.managerReserve || 200) + c.salary;
+        record({ role, name: c.name, cost: round2(before - s.cash), wage: c.salary });
+        break;
+      }
+    }
+  }
+
   managerShift(dt) {
     const s = this.s;
     if (!s.manager || !['open','closing'].includes(s.phase)) return;
     this.managerTime = (this.managerTime || 0) + dt;
     if (this.managerTime < 1) return;
     this.managerTime -= 1;
+    if (s.phase === 'open' && (s.planDay !== s.day || s.minute >= s.planNext)) {
+      s.planDay = s.day;
+      s.planNext = s.minute + 10;
+      this.managerPlan();
+    }
     for (const f of this.fixtures('checkout')) {
       if (f.broken || this.operatorOf(f)) continue;
       const c = this.customerAtRegister(f);
@@ -117,7 +202,13 @@ export class Game {
   }
 
   runBranches(dt, finish = false) {
+    if (!this.s.stores) return;
+    const stores = [this.s, ...this.s.stores];
+    const reserve = () => 200 + stores.reduce((sum,b) => sum + (b.manager ? 40 : 0)
+      + b.staff.reduce((n,st) => n + st.salary, 0)
+      + b.bills.reduce((n,bill) => n + (bill.paid ? 0 : bill.total), 0), 0);
     for (const game of this.remotes || []) {
+      game.managerReserve = reserve();
       const b = game.s;
       b.cash = this.s.cash;
       b.speed = this.s.speed;
@@ -128,6 +219,7 @@ export class Game {
       this.s.cash = b.cash;
       game.metaDirty = false;
     }
+    this.managerReserve = reserve();
   }
 
   branchView() {
@@ -136,6 +228,7 @@ export class Game {
     this.initDistricts();
     const list = [s, ...s.stores].map(b => ({
       id: b.branch, district: b.district, manager: !!b.manager, phase: b.phase,
+      log: b.managerLog || [], staffCount: b.staff.length, deliveries: b.orders.length,
       revenue: b.ledger.revenue, served: b.ledger.served, day: b.day, level: b.level, floors: b.floors,
       units: b.furniture.reduce((n,f) => n + (f.slots || []).reduce((v,x) => v + x.qty, 0), 0),
       due: b.bills.reduce((n,x) => n + (x.paid ? 0 : x.total), 0)
@@ -143,12 +236,31 @@ export class Game {
     return { list, current: s.branch, cost: list.length < 5 ? 1000 * list.length : null };
   }
 
+  visitOpenStore(target, fail) {
+    const other = this.remotes?.find(g => g.s.branch === target);
+    if (!other || other.s.phase !== 'open') return fail('That branch is not open.');
+    // Swap live simulations without loading a save or rebuilding the checkout queues.
+    const { cash, speed, paused, stores } = this.s;
+    stores[stores.indexOf(other.s)] = this.s;
+    delete this.s.stores;
+    for (const key of ['s','customers','rt','grids','grid','gridVersion','walkers','pigeons',
+      'managerTime','spawnAcc','hintT','lastAchCheck']) {
+      [this[key], other[key]] = [other[key], this[key]];
+    }
+    Object.assign(this.s, { stores, cash, speed, paused });
+    other.s.paused = false;
+    for (const p of this.players.values()) Object.assign(p, { floor: 0, x: this.s.doorX + 1, z: this.s.d - 2, ready: false });
+    this.dirtyWorld(); this.dirtyMeta();
+    return true;
+  }
+
   changeBranch(player, target, fail, district) {
     const s = this.s, view = this.branchView();
-    if (!view || !player.host || s.phase !== 'prep' || !this.nearComputer(player))
-      return fail('The host can manage branches at the computer during prep.');
+    if (!view || !player.host || !['prep','open'].includes(s.phase) || !this.nearComputer(player))
+      return fail('Visit a branch from the host’s store computer during prep or opening hours.');
     if ([...this.players.values()].some(p => p.carry.length || p.station || p.cart))
       return fail('Everyone must put down items, leave checkouts and return carts first.');
+    if (s.phase === 'open') return this.visitOpenStore(target, fail);
     let next, cash = s.cash;
     if (target === 'new') {
       if (!view.cost || cash < view.cost) return fail('Cannot open another branch.');
@@ -535,21 +647,7 @@ export class Game {
         for (const p of PRODUCTS) { const [lo, hi] = priceLimits(p); s.prices[p.id] = round2(clamp(p.price * mult, lo, hi)); }
         this.dirtyWorld(); this.dirtyMeta(); return true;
       }
-      case 'hire': {
-        const c = s.candidates.find(c => c.id === m.id); if (!c) return false;
-        if (s.day < HIRE_FROM_DAY) return fail(`You can hire staff from day ${HIRE_FROM_DAY}. Until then the team runs the store.`);
-        if (!this.unlocked(ROLES[c.role].level)) return fail('Role not unlocked yet.');
-        if (s.staff.length >= 4 + s.expansion * 3) return fail('Expand the store to hire more staff.');
-        const fee = Math.round(c.salary * HIRE_FEE_DAYS);
-        if (s.cash < fee) return fail(`Hiring ${c.name.split(' ')[0]} costs a ${fmtMoney(fee)} recruitment fee.`);
-        this.spend(fee, 'salaries');
-        s.candidates = s.candidates.filter(x => x !== c);
-        const st = { ...c, shift: m.shift && SHIFTS[m.shift] ? m.shift : 'full', happiness: 75, hiredDay: s.day, absent: false, served: 0 };
-        this.resetStaffRuntime(st);
-        s.staff.push(st);
-        this.sound('hire'); this.unlockAch('first_hire');
-        this.dirtyMeta(); return true;
-      }
+      case 'hire': return this.hireStaff(m, fail);
       case 'fire': {
         const st = s.staff.find(x => x.id === m.id); if (!st) return false;
         if (st.carry && st.carry.pid) this.spawnBox(st.carry.pid, st.carry.qty, st.carry.exp, st.x, st.z, false, st.floor);

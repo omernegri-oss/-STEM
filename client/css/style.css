@@ -644,3 +644,7 @@ button.cityRow:hover { background:#234739; }
  .cityRow {font-size:11px; padding:6px 2px; overflow-wrap:anywhere;}
  .cityTitle span { text-align:right; }
 }
+.managerEvent { display:grid; grid-template-columns: 115px 1fr auto; align-items:center; gap:8px; padding:8px 10px; background:#192a24; border-bottom:1px solid #32473e; font-size:14px; }
+.managerEvent span { color:#a8c6ba; font-variant-numeric:tabular-nums; }
+.managerEvent span:last-child { color:#ffcc89; }
+@media(max-width:600px){.managerEvent { grid-template-columns:70px 1fr auto; font-size:12px; }}

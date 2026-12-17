@@ -648,3 +648,11 @@ button.cityRow:hover { background:#234739; }
 .managerEvent span { color:#a8c6ba; font-variant-numeric:tabular-nums; }
 .managerEvent span:last-child { color:#ffcc89; }
 @media(max-width:600px){.managerEvent { grid-template-columns:70px 1fr auto; font-size:12px; }}
+.crewBar {display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0 14px;}
+.crewBar>div {padding-right:10px;}
+.crewBar small {display:block;color:#a7bdb4;margin-top:3px;}
+.crewMember {min-width:115px;flex:1;background:#1d2926;color:#e4eee7;border:1px solid #3d544c;border-radius:9px;padding:9px 12px;text-align:left;cursor:pointer;font:14px Barlow,sans-serif;}
+.crewMember.self {border-color:#60d09e;background:#173c30;}
+.crewMember strong,.crewMember span {display:block;overflow-wrap:anywhere;}
+.crewMember strong {color:#92e1b7;margin-top:3px;}
+.crewMember:hover {border-color:#ffb644;}

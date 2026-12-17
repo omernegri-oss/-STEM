@@ -551,7 +551,10 @@ export class UI {
     const flow = [0,12,8,16,10,14];
     const selected = this.district ?? list.find(b => b.id === current).district;
     const shop = list.find(b => b.district === selected);
-    const visit = this.G.host && (can || (M.phase === 'open' && shop?.phase === 'open'));
+    const visit = ['prep','open'].includes(M.phase) && shop?.phase === M.phase;
+    const canManage = M.phase === 'prep' && (this.G.host || current === shop?.id);
+    const crew = list.flatMap(b => (b.team || []).map(p => `<button data-act="district" data-id="${b.district}" class="crewMember ${p.id === this.G.me ? 'self' : ''}">
+      <span>${esc(p.name)}${p.id === this.G.me ? ' · You' : ''}</span><strong>#${b.id} · ${places[b.district]}</strong></button>`)).join('');
     const activity = (shop?.log || []).map(e => {
       const action = e.pid ? 'Ordered ' + e.boxes + ' × ' + esc(PRODUCT_MAP[e.pid]?.name || e.pid)
         : 'Hired ' + esc(e.name) + ' · ' + esc(ROLES[e.role]?.name || e.role) + ' · ' + fmtMoney(e.wage) + '/day';
@@ -560,19 +563,20 @@ export class UI {
     const pins = places.map((name,i) => {
       const b = list.find(b => b.district === i);
       return `<button data-act="district" data-id="${i}" class="cityPin ${b ? 'owned' : ''} ${selected === i ? 'selected' : ''}" aria-pressed="${selected === i}">
-        <b>${b ? '#' + b.id : '+'} · ${name}</b><small>${b ? b.phase.toUpperCase() : '+' + flow[i] + '% traffic'}</small></button>`;
+        <b>${b ? '#' + b.id : '+'} · ${name}</b><small>${b ? b.phase.toUpperCase() + (b.team?.length ? ' · ' + b.team.length + ' here' : '') : '+' + flow[i] + '% traffic'}</small></button>`;
     }).join('');
     const detail = shop ? `
       <div class="cityFact">Day ${shop.day} · Level ${shop.level} · ${shop.floors}F</div>
       <strong>${shop.manager ? managers[selected] + ' · Manager' : 'No manager'}</strong>
       <p>Orders low stock, hires staff, covers checkout, cleans and restocks. $40/day.</p>
-      <button class="btn small" data-act="manager" data-id="${shop.id}" data-hire="${!shop.manager}" ${!can || (!shop.manager && M.cash < 100) ? 'disabled' : ''}>${shop.manager ? 'Dismiss manager' : 'Hire ' + managers[selected] + ' · $100'}</button>
-      ${shop.id === current ? '' : `<button class="btn small primary" data-act="branch" data-id="${shop.id}" ${visit ? '' : 'disabled'}>Visit branch</button>`}
+      <button class="btn small" data-act="manager" data-id="${shop.id}" data-hire="${!shop.manager}" ${!canManage || (!shop.manager && M.cash < 100) ? 'disabled' : ''}>${shop.manager ? 'Dismiss manager' : 'Hire ' + managers[selected] + ' · $100'}</button>
+      ${shop.id === current ? '' : `<button class="btn small primary" data-act="branch" data-id="${shop.id}" ${visit ? '' : 'disabled'}>Travel solo</button>`}
       ` : `<div class="cityFact">+${flow[selected]}% customer traffic</div>
       <p>New store with a checkout and a computer. Add shelves and stock before opening.</p>
       ${cost ? `<button class="btn primary" data-act="branch" data-id="new" data-district="${selected}" ${!can || M.cash < cost ? 'disabled' : ''}>Open #${list.length + 1} · ${fmtMoney(cost)}</button>` : 'All five branches open'}`;
     return `<section class="city">
       <div class="cityTitle"><b>City map</b><span>${list.length} / 5 branches · Shared cash ${fmtMoney(M.cash)}</span></div>
+      <div class="crewBar"><div><b>Team locations</b><small>Travel independently</small></div>${crew}</div>
       <div class="cityLayout"><div class="cityMap">
         <svg viewBox="0 0 510 230" preserveAspectRatio="none" aria-hidden="true">
           <defs><pattern id="blocks" width="52" height="39" patternUnits="userSpaceOnUse"><rect width="52" height="39" fill="#b6cabe"/><rect x="2" y="2" width="48" height="35" rx="4" fill="#dfe5d9"/><path d="M6 7h20v11H6zM30 7h15v24H30zM6 22h20v9H6z" fill="#c0cfc6"/></pattern></defs>
@@ -586,10 +590,10 @@ export class UI {
       ${shop ? `<div class="cityTitle"><b>Manager log · ${places[selected]}</b><span>${shop.staffCount} staff · ${shop.deliveries} deliveries pending</span></div>
       ${activity || '<p>No manager activity yet.</p>'}
       <p>Managers check stock every 10 game minutes. From day 6 they can hire one eligible worker per day. They reserve $200 plus payroll and bills across the chain.</p>` : ''}
-      <div class="cityTitle"><b>Branch activity</b><span>${can ? 'Select a district to manage it' : M.phase === 'open' ? 'Live sales · Select an open branch to visit' : 'Manage branches during prep'}</span></div>
+      <div class="cityTitle"><b>Branch activity</b><span>${can ? 'Select a district to manage it' : M.phase === 'open' ? 'Live sales · Select an open branch to visit' : 'Select a branch to travel'}</span></div>
       <div class="cityRow labels"><span>Branch</span><span>Manager</span><span>Stock</span><span>Served</span><span>Sales</span><span>Bills</span></div>
       ${list.map(b => `<button class="cityRow" data-act="district" data-id="${b.district}"><b>${b.id === current ? '● ' : ''}${places[b.district]}</b><span>${b.manager ? managers[b.district] : '—'}</span><span>${b.units}</span><span>${b.served}</span><span>${fmtMoney(b.revenue)}</span><span>${fmtMoney(b.due)}</span></button>`).join('')}
-      <p>The host can move the team during prep or opening hours. Empty hands, return carts and leave checkout stations first.</p>
+      <p>Travel moves only you. Put down items, return your cart and leave the checkout first. The clock and cash are shared.</p>
     </section>`;
   }
 

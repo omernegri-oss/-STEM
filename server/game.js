@@ -69,9 +69,9 @@ export class Game {
     for (const b of [s, ...s.stores]) b.district ??= b.branch - 1;
   }
 
-  setManager(player, m, fail) {
+  setManager(player, m, fail, location = this) {
     const s = this.s;
-    if (!player.host || !s.stores || s.phase !== 'prep' || !this.nearComputer(player)) return false;
+    if ((!player.host && m.id !== location.s.branch) || !s.stores || s.phase !== 'prep' || !location.nearComputer(player)) return false;
     const b = [s, ...s.stores].find(x => x.branch === m.id);
     if (!b || typeof m.hire !== 'boolean' || !!b.manager === m.hire) return false;
     if (m.hire && s.cash < 100) return fail('Hiring costs $100.');
@@ -194,7 +194,7 @@ export class Game {
 
   startBranches() {
     this.remotes = (this.s.stores || []).map(b => {
-      const game = new Game(this.code, b);
+      const game = this.remotes?.find(g => g.s === b) || new Game(this.code, b);
       game.s.cash = this.s.cash;
       if (b.phase === 'prep') game.act({}, { a: 'open' });
       return game;
@@ -211,7 +211,7 @@ export class Game {
       game.managerReserve = reserve();
       const b = game.s;
       b.cash = this.s.cash;
-      b.speed = this.s.speed;
+      b.speed = this.s.speed; b.paused = this.s.paused;
       if (finish) {
         if (b.phase === 'open' || b.phase === 'closing') game.endDay();
       } else if (b.phase !== 'report') game.tick(dt);
@@ -254,6 +254,18 @@ export class Game {
     return true;
   }
 
+  purchaseBranch(district, fail) {
+    const s = this.s, view = this.branchView();
+    if (s.phase !== 'prep' || !view?.cost || s.cash < view.cost) return fail('Cannot open another branch.');
+    const free = [0,1,2,3,4,5].filter(i => !view.list.some(b => b.district === i));
+    if (district === undefined) district = free[0];
+    if (!free.includes(district)) return fail('Choose an available district.');
+    s.cash = round2(s.cash - view.cost);
+    const next = new Game(this.code).s;
+    Object.assign(next, { mode: 'chain', district, name: s.name, phase: 'prep', branch: view.list.length + 1 });
+    return next;
+  }
+
   changeBranch(player, target, fail, district) {
     const s = this.s, view = this.branchView();
     if (!view || !player.host || !['prep','open'].includes(s.phase) || !this.nearComputer(player))
@@ -263,13 +275,9 @@ export class Game {
     if (s.phase === 'open') return this.visitOpenStore(target, fail);
     let next, cash = s.cash;
     if (target === 'new') {
-      if (!view.cost || cash < view.cost) return fail('Cannot open another branch.');
-      const free = [0,1,2,3,4,5].filter(i => !view.list.some(b => b.district === i));
-      if (district === undefined) district = free[0];
-      if (!free.includes(district)) return fail('Choose an available district.');
-      cash = round2(cash - view.cost);
-      next = new Game(this.code).s;
-      Object.assign(next, { mode: 'chain', district, name: s.name, phase: 'prep', branch: view.list.length + 1 });
+      next = this.purchaseBranch(district, fail);
+      if (!next) return false;
+      cash = s.cash;
     } else {
       next = s.stores.find(b => b.branch === target);
       if (!next) return false;
@@ -279,6 +287,7 @@ export class Game {
     delete current.cash;
     next.stores = [...s.stores.filter(b => b !== next), current];
     next.cash = cash;
+    this.remotes = [];
     this.load(next);
     this.rt.clear();
     this.customers = []; this.walkers = []; this.pigeons = []; this.spawnAcc = 0;
@@ -1588,10 +1597,9 @@ export class Game {
   beginNewDay() {
     const s = this.s;
     if (s.stores) {
-      this.remotes = [];
       for (const b of s.stores) {
         if (b.phase !== 'report') continue;
-        const game = new Game(this.code, b);
+        const game = this.remotes?.find(g => g.s === b) || new Game(this.code, b);
         b.cash = s.cash;
         const computer = b.furniture.find(f => f.type === 'computer');
         if (b.manager && computer) for (const bill of b.bills) {
@@ -1599,7 +1607,7 @@ export class Game {
         }
         game.beginNewDay();
         s.cash = b.cash;
-        delete b.cash;
+        b.cash = s.cash;
       }
     }
     s.day++;
@@ -1634,6 +1642,7 @@ export class Game {
     if (s.phase === 'naming' || s.phase === 'bankrupt') return;
     const simDt = s.paused ? 0 : dt * s.speed;
     if (simDt <= 0) return;
+    if (s.phase === 'prep' && s.stores) this.runBranches(dt);
     if (s.phase !== 'report') {
       for (const o of s.orders) o.remaining -= simDt;
       const arrived = s.orders.filter(o => o.remaining <= 0);
@@ -1655,7 +1664,10 @@ export class Game {
       this.updateFixtures(dMin);
       this.updateEvents(dMin);
       this.updatePigeons(simDt);
-      if (s.phase === 'closing' && (this.customers.length === 0 || s.minute >= CLOSE_HOUR * 60 + 60)) this.endDay();
+      if (s.phase === 'closing') {
+        const busy = this.customers.length || this.remotes?.some(g => g.customers.length && g.s.phase === 'closing');
+        if (!busy || s.minute >= CLOSE_HOUR * 60 + 60) this.endDay();
+      }
     }
     // ovens bake whether the store is open or not
     for (const f of s.furniture) if (f.oven && f.oven.left > 0 && !f.broken) {
@@ -1664,7 +1676,7 @@ export class Game {
     }
     updateCustomers(this, simDt, dMin);
     updateStaff(this, simDt, dMin);
-    if (s.mode !== 'chain' || s.stores) this.updateWalkers(dt);
+    if (s.mode !== 'chain' || s.stores || this.players.size) this.updateWalkers(dt);
     this.lastAchCheck += dt;
     if (this.lastAchCheck > 1) { this.lastAchCheck = 0; this.checkAchievements(); if (s.phase === 'open' || s.phase === 'closing') this.checkChallenge(); }
   }

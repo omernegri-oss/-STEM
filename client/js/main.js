@@ -111,6 +111,9 @@ let onlineJoin = null;
 try { onlineJoin = JSON.parse(sessionStorage.getItem('st_online_join') || 'null'); sessionStorage.removeItem('st_online_join'); } catch {}
 const net = onlineJoin ? new OnlineNet(onlineJoin.code) : window.ST_STATIC ? new (await import('./localserver.js')).LocalNet() : new Net();
 // the host side: while you are in your own store, friends can join it online with its code
+// Tag actions as well as positions so late packets cannot change the next store.
+const sendAction = net.act.bind(net);
+net.act = (a, data = {}) => sendAction(a, { ...data, branch: G.world?.branch });
 const host = new OnlineHost(window.ST_STATIC ? () => net.openRemote() : localServerSocket);
 const ownServer = window.ST_STATIC || window.desktopApp; // the store runs on this computer (no shared server)
 if (ownServer) document.querySelector('label.check')?.classList.add('hidden');
@@ -364,7 +367,7 @@ $('m-mode').onchange = e => {
     normal: 'The original supermarket experience.',
     easy: 'No weekly bills. Your balance stays at or above zero.',
     hard: 'Beat FreshCo across the street on price, service, cleanliness and stock. Compare results under Upgrades.',
-    chain: 'All stores run together. Choose districts and hire managers in Computer → Upgrades during prep.'
+    chain: 'Play in different branches with friends. Select a store in Computer → Upgrades and choose Travel solo.'
   }[e.target.value];
 };
 $('m-create').onclick = async () => { initAudio(); await ensureNet(); net.send({ t: 'create', name: prefs.name || 'Player', color: prefs.color, isPublic: $('m-public').checked }); };
@@ -456,6 +459,7 @@ net.on('m', (m) => {
 });
 let firstSnap = true;
 net.on('s', (s) => {
+  if (s.branch && s.branch !== G.world?.branch) return;
   G.snap = s;
   const mine = s.P.find(p => p[0] === G.me);
   if (mine) {
@@ -644,7 +648,7 @@ function frame(now) {
     if (me.moving) { stepT += dt; if (stepT > 0.32) { stepT = 0; play('step'); } }
     // send our position
     sendT += dt;
-    if (sendT > 1 / 15) { sendT = 0; net.send({ t: 'p', x: +me.x.toFixed(2), z: +me.z.toFixed(2), rot: +me.rot.toFixed(2), anim: me.moving ? 1 : 0, floor: me.floor, jy: +(me.jy || 0).toFixed(2) }); }
+    if (sendT > 1 / 15) { sendT = 0; net.send({ t: 'p', branch: G.world?.branch, x: +me.x.toFixed(2), z: +me.z.toFixed(2), rot: +me.rot.toFixed(2), anim: me.moving ? 1 : 0, floor: me.floor, jy: +(me.jy || 0).toFixed(2) }); }
     const viewFloor = build.active ? build.floor : ((me.y || 0) > 1.8 ? 1 : 0);
     world.setViewFloor(viewFloor); actors.setDims(G.world.w, G.world.floors || 1, viewFloor);
     if (ui.panel && ui.isComputerTab(ui.panel)) { const c = G.world.furniture.find(f => f.type === 'computer' && (f.floor || 0) === me.floor && world.fixtureDistance(f, me.x, me.z) < 2.6); if (!c) ui.closePanel(); }

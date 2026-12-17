@@ -394,7 +394,7 @@ export function updateCustomers(game, dt, dMin) {
           const other = f.slots.find(o => o !== sl && o.qty > 0 && !o.expired);
           if (other) { other.qty--; c.basket.push({ pid: other.pid, price: game.effPrice(other.pid), src: f.id }); say(c, '😍', 1.5); }
         }
-        game.fx({ k: 'take', cid: c.id, fid: f.id, pid: p.id });
+        game.fx({ k: 'take', cid: c.id, fid: f.id, pid: p.id, slot: f.slots.indexOf(sl) });
         game.dirtyWorld();
         break;
       }

@@ -2,7 +2,7 @@
 //   POST /api/t                 the game sends a heartbeat every 45 s ({t:'hb'}), error reports ({t:'bug'}) and the
 //                               feedback players write with the in-game button ({t:'fb'}: complaint, request, bug, other)
 //   GET  /admin                 (rewritten to /api/t?r=page) the dashboard page, or the sign-in page without a session
-//   POST /api/t?r=login         {key} from the private link: answers with a session cookie (HttpOnly, 30 days)
+//   POST /api/t?r=login         {key} from the private link: answers with a session cookie (HttpOnly, 365 days)
 //   POST /api/t?r=logout        ends the session
 //   GET  /api/t?r=data          the numbers (session cookie, or the key in an x-key header for scripts)
 //   POST /api/t?r=set           {fb, st: new|progress|closed} or {bug, fixed}: the dashboard's buttons
@@ -12,7 +12,7 @@
 // one small JSON document in Vercel Blob: players (first day, last day, platform, device), unique players per day,
 // sessions per day, play time per day, the most players online at once, itch.io snapshots, bugs and feedback.
 // No names, no IP addresses: a player is a random id made by their browser.
-import { put, head, del, BlobNotFoundError } from '@vercel/blob';
+const {put,head,del,BlobNotFoundError}=process.env.MARKET_DATA ? await import('../tools/market-disk.mjs') : await import('@vercel/blob');
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { loginPage, dashboardPage } from '../admin/pages.mjs';
 
@@ -68,6 +68,7 @@ function deviceOf(m, ua, p) {
 async function readAt(path) {
   let h;
   try { h = await blob().head(path); } catch (e) { if (e instanceof BlobNotFoundError) return null; throw e; }
+  if(h.localDoc)return {doc:h.localDoc};
   const r = await fetch(`${h.url}?t=${Date.now()}`, { cache: 'no-store' });
   if (!r.ok) throw new Error(`could not read the saved numbers (${r.status})`);
   return { doc: await r.json(), url: h.url };
@@ -181,7 +182,7 @@ function itchSince(doc, from, cur) {
 // The private link carries the key after a # (never sent to servers or kept in logs). The sign-in page sends it once;
 // the answer is a cookie that only this site can read or send (HttpOnly, Secure, SameSite=Strict), signed with a
 // secret only the server knows. Changing ADMIN_KEY signs everyone out.
-const COOKIE = 'st_owner', SESSION_DAYS = 30;
+const COOKIE = process.env.MARKET_DATA ? 'st_market24_local' : 'st_owner', SESSION_DAYS = 365;
 const secret = () => sha('session|' + KEY_HASH + '|' + (process.env.SESSION_SECRET || TOKEN || M.secret));
 const mac = (exp) => createHmac('sha256', secret()).update('owner|' + exp).digest('hex');
 const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); };
@@ -189,6 +190,12 @@ const keyOk = (k) => !!k && same(sha(k), KEY_HASH);
 function cookieOf(req, name) {
   for (const part of String(req.headers.cookie || '').split(';')) { const [k, ...v] = part.trim().split('='); if (k === name) return decodeURIComponent(v.join('=')); }
   return '';
+}
+function renew(req,res){
+  if(!signedIn(req))return false;
+  const exp=Date.now()+SESSION_DAYS*86400000;
+  setCookie(req,res,exp+'.'+mac(exp),SESSION_DAYS*86400);
+  return true;
 }
 function signedIn(req) {
   const [exp, sig] = cookieOf(req, COOKIE).split('.');
@@ -216,7 +223,7 @@ async function owner(req, res, r) {
   if (r === 'page') {
     const nonce = randomBytes(16).toString('base64');
     pageHeaders(res, nonce);
-    return res.status(200).end(signedIn(req) ? dashboardPage(nonce) : loginPage(nonce));
+    return res.status(200).end(renew(req,res) ? dashboardPage(nonce) : loginPage(nonce));
   }
   res.setHeader('Cache-Control', 'no-store');
   if (r === 'login') {
@@ -235,7 +242,7 @@ async function owner(req, res, r) {
   }
   // everything below needs the owner: a session cookie, or the key in a header (scripts, tests)
   const byKey = keyOk(String(req.headers['x-key'] || ''));
-  if (!byKey && !signedIn(req)) return res.status(401).json({ ok: false, error: 'sign in with your private link' });
+  if (!byKey && !renew(req,res)) return res.status(401).json({ ok: false, error: 'sign in with your private link' });
   if (r === 'set') {
     if (req.method !== 'POST' || (!byKey && !sameOrigin(req))) return res.status(403).json({ ok: false });
     const b = bodyOf(req), doc = await load();

@@ -1,3 +1,4 @@
+import {sculpt} from './sculpt.js';
 import { footprint } from './footprint.js';
 // Toy-style people: chunky, soft, low-poly (flat-shaded facets), big heads, short legs, mitten hands.
 //
@@ -27,7 +28,7 @@ function mat(color, o = {}) {
   let m = mats.get(key);
   if (!m) {
     m = o.basic ? new THREE.MeshBasicMaterial({ color })
-      : new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? (o.tex === 'hair' || o.tex === 'curl' ? 0.62 : 0.8), metalness: o.metal ?? 0, flatShading: !!o.flat, emissive: o.emissive ?? 0 });
+      : new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? (o.tex === 'hair' || o.tex === 'curl' ? 0.49 : 0.8), metalness: o.metal ?? 0, flatShading: !!o.flat, emissive: o.emissive ?? 0 });
     const t = !o.basic && o.tex && surface(o.tex);
     if (t) { if (t.map) m.map = t.map; if (t.bump) { m.bumpMap = t.bump; m.bumpScale = t.scale; } }
     if (o.double) m.side = THREE.DoubleSide;
@@ -116,7 +117,7 @@ function autoTex(color, o) {
   return o;
 }
 function add(parent, geo, color, p = [0, 0, 0], s = 1, r = [0, 0, 0], o = {}) {
-  o = autoTex(color, o);
+  o = Q===LIGHT && !o.basic && !o.opacity ? {double:o.double,shadow:false,order:o.order} : autoTex(color,o);
   const m = new THREE.Mesh(geo, color && color.isMaterial ? color : mat(color, o));
   m.position.set(p[0], p[1], p[2]);
   if (typeof s === 'number') m.scale.setScalar(s); else m.scale.set(s[0], s[1], s[2]);
@@ -127,7 +128,7 @@ function add(parent, geo, color, p = [0, 0, 0], s = 1, r = [0, 0, 0], o = {}) {
 }
 // smooth, rounded shapes: more segments than a low-poly look (small details keep few, they are tiny on screen)
 // Q: segments of the round parts. Everyone is built at FULL; far away a light copy (LIGHT) takes over (addLowDetail)
-const FULL = 1.5, LIGHT = 0.6;
+const FULL = 1.24, LIGHT = 0.52;
 let Q = FULL;
 const sg = n => n >= 8 ? Math.max(6, Math.round(n * Q)) : n;
 const ball = (r, w = 12, h = 9) => new THREE.SphereGeometry(r, sg(w), sg(h));
@@ -322,10 +323,16 @@ function buildCharacter(look) {
     const hip = joint(hips, [sd * 0.12 * W, 0, 0]);
     const legC = L.shorts ? skin : (L.legs ?? L.pants);
     add(hip, cyl(0.097, 0.069, 0.345, 12), legC, [0,-0.1725,0]);
-    if (L.shorts) add(hip, cyl(0.108,0.102,0.24,12), L.pants,[0,-0.1,0]);
+    if(L.shorts){
+      add(hip,cyl(.108,.105,.24,14),L.pants,[0,-.1,0]);
+      if(Q===FULL)for(const z of [-.017,.017])add(hip,box(.009,.218,.012),0xf7f3e8,[sd*.105,-.106,z]);
+    }else if(Q===FULL){
+      add(hip,lathe([[.081,-.346],[.087,-.31],[.082,-.29],[.098,-.142],[.107,-.02]]),legC);
+      add(hip,cyl(.089,.085,.016,12),shade(legC,.89),[0,-.313,0]);
+    }
     const knee = joint(hip,[0,-0.345,0]);
     add(knee, ball(0.069,10,6), legC);
-    add(knee, lathe([[0.054,-0.31],[0.06,-0.21],[0.076,-0.105],[0.069,0]]), legC);
+    add(knee,lathe(!L.shorts&&Q===FULL?[[.073,-.31],[.078,-.275],[.071,-.254],[.079,-.22],[.084,-.09],[.081,0]]:[[.054,-.31],[.06,-.21],[.076,-.105],[.069,0]]),legC);
     if (L.socks || L.cuffs) add(knee,cyl(0.065,0.064,0.064,10),L.cuffs || L.socks,[0,-0.245,0]);
     add(knee,ball(0.5,12,8),L.shoes,[0,-0.31,0.045],[0.158,0.118,0.28]);
     add(knee,ball(0.5,12,6),L.sole ?? 0x393535,[0,-0.355,0.045],[0.16,0.05,0.285]);
@@ -339,25 +346,40 @@ function buildCharacter(look) {
   // a patterned shirt (stripes, checks, dots...): its own material, the pattern laid out by height so stripes stay even
   const patM = L.pattern && !L.jacket && typeof document !== 'undefined' ? patternMat(L.shirt, L.pattern, L.patC ?? 0xffffff) : null;
   const torsoGeo = lathe(prof);
+  if(Q===FULL && !L.jacket && !L.apron && !L.buff && !patM){
+    add(torso,sculpt('Cotton'),top,[0,0,0],[W*1.094,1,D*1.058]);
+    add(torso,torus(.109,.012,Math.PI*2,20),shade(top,.83),[0,.569,0],[W,.86,1],[Math.PI/2,0,0]);
+  }
   if (patM) heightUV(torsoGeo, 0.03, 0.6);
   add(torso, torsoGeo, patM ?? top, [0, 0, 0], [W, 1, 0.8 * D]);
-  add(torso, cyl(0.1, 0.115, 0.12, 10), skin, [0, 0.6, 0]);
+  add(torso, cyl(0.072, 0.09, 0.145, 12), skin, [0, 0.6, 0]);
 
   // arms: shoulder ball, upper arm, elbow, forearm, a mitten hand with a thumb
   const ar = L.arm ?? 0.068, sleeve = (patM && !L.sleeve) ? patM : L.jacket ?? L.sleeve ?? L.shirt;
   for (const sd of [-1, 1]) {
-    const sh = joint(torso, [sd * (R(0.3) * W + ar * 0.43), 0.465, 0]);
+    const sh = joint(torso, [sd * (R(0.36) * W + ar * 0.28), 0.465, 0]);
+    if(Q===FULL && L.sleeves!=='none'){
+      const len=L.sleeves==='long'?.347:.205;
+      add(sh,sculpt('Tailor'),sleeve,[-sd*.012,.082-len,0],[ar*1.34,len,ar*1.23]);
+      if(L.sleeves==='short'){
+        add(sh,cyl(ar*1.21,ar*1.2,.019,14),sleeve,[-sd*.012,.09-len,0]);
+        add(sh,caps(ar*.94,.127),skin,[0,-.166,0]);
+      }
+      add(torso,ball(.5,12,9),sleeve,[sd*(R(.36)*W-.058),.471,0],[.235,.151,.178],[0,0,-sd*.28]);
+    }else{
     add(sh, ball(ar * 1.04, 10, 8), L.sleeves === 'none' ? skin : sleeve);
     add(sh, caps(ar * 1.03, 0.18), L.sleeves === 'long' ? sleeve : skin, [0, -0.13, 0]);
     if (L.sleeves === 'short') add(sh, cyl(ar * 1.14, ar * 1.2, 0.11, 10), sleeve, [0, -0.05, 0]);
+    }
     const el = joint(sh, [0, -0.26, 0]);
     const fore = L.sleeves === 'long' ? sleeve : skin;
     add(el, ball(ar * 0.99, 10, 8), fore);
     add(el, caps(ar * 0.92, 0.151), fore, [0, -0.107, 0]);
     if (L.cuff && L.sleeves === 'long') add(el, cyl(ar * 1.05, ar * 1.05, 0.03, 10), L.cuff, [0, -0.19, 0]);
     const hand = group(el, [0, -0.245, 0]);
-    add(hand, ball(0.5, 10, 8), L.gloves ?? skin, [0, 0, 0], [0.112, 0.163, 0.105]);
-    add(hand, ball(0.032, 8, 6), L.gloves ?? skin, [-sd * 0.05, 0.025, 0.045]); // thumb
+    add(hand, ball(0.5, 10, 8), L.gloves ?? skin, [0, 0, 0], [0.094, 0.118, 0.099]);
+    add(hand, ball(0.024, 8, 6), L.gloves ?? skin, [-sd*.042,.008,.039]);
+    if(Q===FULL) for(let i=0;i<4;i++) add(hand,ball(.5,7,5),L.gloves??skin,[sd*.007,-.043,(i-1.5)*.021],[.062,.06+.013*Math.sin(i),.026],[0,0,sd*-.21]);
     P[sd < 0 ? 'armL' : 'armR'] = sh; P[sd < 0 ? 'elbowL' : 'elbowR'] = el; P[sd < 0 ? 'handL' : 'handR'] = hand;
   }
 
@@ -365,7 +387,8 @@ function buildCharacter(look) {
   const hs = (L.headS ?? 1) * 0.69;
   const head = joint(torso, [0, 0.61 + 0.235 * hs, 0]); P.head = head;
   const f = group(head); f.scale.set(hs * 0.88, hs * 1.06, hs);
-  add(f, ball(0.25, 16, 12), skin, [0, 0, 0], [1, 0.96, 0.94]);
+  const headMesh=add(f,Q===FULL?sculpt('Portrait'):ball(.245,12,9),skin,[0,0,0],Q===FULL?1:[1,1,.95]);
+  headMesh.userData.complexion=L;
   P.mouth = face(f, L);
   hair(f, L);
   for (const h of [].concat(L.hat ?? [])) hat(f, h);
@@ -404,28 +427,32 @@ export function disposeCharacter(obj) {
 function face(f, L) {
   const dark = 0x1f1a24;
   for (const sd of [-1, 1]) {
-    const eye = group(f,[sd*0.084,0.019,0.218]); eye.rotation.y = sd*0.33;
-    add(eye,ball(0.5,12,8),dark,[0,0.005,0],[0.092,0.052,0.029]);
-    add(eye,ball(0.5,12,8),0xfff6e9,[0,0,0.003],[0.09,0.048,0.03]);
-    add(eye,ball(0.5,10,6),L.hair % 2 ? 0x476d72 : 0x75462a,[0,0,0.016],[0.043,0.044,0.011]);
-    add(eye,ball(0.013,8,6),dark,[0,0,0.016]);
-    add(eye,ball(0.005,6,4),0xffffff,[0.006,0.007,0.028],1,[0,0,0],{basic:true});
-    const bw = L.browW ?? 1;
-    add(f, caps(0.012 * bw, 0.05 * bw, 6), L.brows ?? L.hair, [sd * 0.088, 0.077, 0.209], [1, 1, 0.8], [0, 0, Math.PI / 2 + sd * (L.browTilt ?? 0)], { shadow: false });
-    add(f, ball(0.5, 8, 6), L.skin, [sd * 0.246, -0.005, 0], [0.06, 0.1, 0.08]); // ears
-    if (L.blush) add(f, ball(0.5, 8, 6), 0xf29a8e, [sd * 0.14, -0.045, 0.188], [0.07, 0.038, 0.03], [0, 0, 0], { shadow: false });
+    const eye = group(f,[sd*.084,.019,.214]); eye.rotation.y = sd*0.33;
+    add(eye,ball(0.5,12,8),dark,[0,0.005,0],[.092,.044,.031]);
+    add(eye,ball(0.5,12,8),0xfff6e9,[0,0,0.003],[.089,.040,.032]);
+    add(eye,ball(0.5,10,6),L.hair % 2 ? 0x476d72 : 0x75462a,[0,0,0.016],[.040,.039,.014]);
+    add(eye,ball(.011,9,6),dark,[0,0,.021]);
+    add(eye,ball(0.005,6,4),0xffffff,[.006,.007,.031],1,[0,0,0],{basic:true});
+    if(L.blush || L.hairStyle==='quiff') for(const [dx,dy] of [[0,0],[.019,.009],[.032,-.004],[.044,.008]]){
+        const x=.098+dx;
+        add(f,ball(.0034,5,4),mix(L.skin,0x5c2d1d,.48),[sd*x,-.024+dy,Math.sqrt(.241**2-x*x)-.004]);
+      }
+      const bw = L.browW ?? 1;
+    add(f, caps(0.010 * bw, 0.05 * bw, 6), L.brows ?? L.hair, [sd * 0.088, .074, .225], [1, 1, 0.8], [0, 0, Math.PI / 2 + sd * (L.browTilt ?? 0)], { shadow: false });
+    add(f, ball(0.5, 8, 6), L.skin, [sd * 0.239, -0.010, 0], [0.06, 0.1, 0.08]); // ears
+    if(Q===FULL) add(f,ball(.5,8,6),mix(L.skin,0x702617,.29),[sd*.252,-.009,.029],[.028,.059,.022]);
   }
-  add(f, ball(0.5,10,6),L.skin,[0,0,0.23],[0.047,0.117,0.05]);
-  add(f, ball(L.noseR ?? 0.036, 8, 6), L.noseC ?? L.skin, [0, -0.018, 0.232]);
-  const mz = L.beard === 'full' ? 0.254 : L.beard === 'stubble' ? 0.238 : 0.218, mc = 0x5b2126;
+  add(f,sculpt('Bridge'),L.skin,[0,0,.004]);
+  if(Q===FULL)for(const sd of [-1,1])add(f,ball(.5,7,5),mix(L.skin,0x692b1d,.5),[sd*.014,-.033,.265],[.013,.006,.008]);
+  const mz = L.beard === 'full' ? 0.254 : L.beard === 'stubble' ? 0.248 : 0.244, mc = 0x5b2126;
   switch (L.mouth ?? 'smile') {
-    case 'smile': return add(f, torus(0.034, 0.0095, Math.PI, 10), mc, [0, -0.06, mz], 1, [0, 0, Math.PI], { shadow: false });
+    case 'smile': return add(f, torus(0.034, 0.0065, Math.PI, 10), mc, [0, -0.06, mz], 1, [0, 0, Math.PI], { shadow: false });
     case 'grin': {
       add(f, box(0.068, 0.014, 0.012), 0xffffff, [0, -0.072, mz + 0.01], 1, [0, 0, 0], { shadow: false });
       return add(f, cyl(0.046, 0.046, 0.02, 12, false, Math.PI / 2, Math.PI), mc, [0, -0.065, mz], 1, [-Math.PI / 2, 0, 0], { shadow: false });
     }
     case 'o': return add(f, torus(0.017, 0.008, Math.PI * 2, 10), mc, [0, -0.08, mz], 1, [0, 0, 0], { shadow: false });
-    case 'flat': return add(f, box(0.05, 0.012, 0.012), mc, [0, -0.08, mz], 1, [0, 0, 0], { shadow: false });
+    case 'flat': return add(f, box(0.05, 0.008, 0.012), mc, [0, -0.08, mz], 1, [0, 0, 0], { shadow: false });
     default: return null;
   }
 }
@@ -435,6 +462,8 @@ function hairCap(f, c, cover = 0.52, tilt = -0.6, r = 0.266) {
   return add(f, dome(r, cover), c, [0, 0.012, -0.012], [1, 0.97, 0.97], [tilt, 0, 0], { double: true });
 }
 const BIG_ON_TOP = new Set(['afro', 'quiff', 'topknot', 'mohawk', 'spiky']); // flattened under a hat
+const sweep=sculpt('Wave');
+sweep.computeVertexNormals();
 function hair(f, L) {
   const c = L.hair, s0 = L.hairStyle ?? 'short';
   if (s0 === 'none') return;
@@ -443,6 +472,21 @@ function hair(f, L) {
   if (s === 'bald') { // a fringe of hair around the back
     for (const sd of [-1, 1]) add(f, ball(0.5, 8, 6), c, [sd * 0.205, 0.03, -0.1], [0.1, 0.13, 0.17]);
     add(f, ball(0.5, 10, 6), c, [0, 0, -0.2], [0.3, 0.13, 0.12]);
+    return;
+  }
+  if(Q===FULL && s==='curly' && !covered){
+    hairCap(f,c,.55,-.57,.264);
+    const curl=sculpt('Ringlet');
+    for(let ring=0;ring<3;ring++){
+      const count=[16,12,6][ring],radius=[.214,.15,.062][ring];
+      for(let i=0;i<count;i++){
+        const a=2*Math.PI*(i+.42*ring)/count,k=.89+.12*Math.sin(7.4*i+ring);
+        const front=Math.max(0,Math.cos(a));
+        add(f,curl,i%4===0?mix(c,0xbd8352,.088):c,
+          [radius*Math.sin(a),.101+.076*ring+.051*front-.03*Math.sin(i*4.1),radius*Math.cos(a)],
+          [k,k*.89,k],[.35+.56*front,a+.75*Math.sin(i*2.1),.6*Math.cos(a*3)],{tex:'curl'});
+      }
+    }
     return;
   }
   if (s === 'curly' && !covered) { // a cloud of little balls
@@ -468,6 +512,14 @@ function hair(f, L) {
     return;
   }
   hairCap(f, c);
+  if(Q===FULL && !covered && ['short','sidepart','quiff','pixie'].includes(s)){
+    const tall=s==='quiff';
+    for(let n=0;n<8;n++){
+      const k=n/7, span=.256+.119*Math.sin(k*Math.PI);
+      add(f,sweep,n%2?c:mix(c,0xb37a45,.075),[-.055+.091*k,.095+(tall?.137:.106)*Math.sin(k*1.49),.197-.145*k],
+        [span,tall?.243:.18,.206],[.35,-.09,-.02],{tex:'hair'});
+    }
+  }
   if (s === 'bun') add(f, ball(0.105, 10, 8), c, [0, 0.21, -0.15]);
   if (s === 'topknot') { add(f, ball(0.085, 10, 8), c, [0, 0.29, -0.05]); add(f, cyl(0.045, 0.05, 0.03, 8), shade(c, 0.6), [0, 0.225, -0.035]); }
   if (s === 'ponytail') {
@@ -490,7 +542,14 @@ function hair(f, L) {
   }
   if (s === 'bob' || s === 'long' || s === 'wavy') {
     const len = s === 'bob' ? 0.26 : 0.38;
-    if (s === 'wavy') { // soft waves: the back falls in a few rounded layers
+    if(s==='wavy' && Q===FULL){
+      const lock=sculpt('Cascade');
+      for(let i=0;i<22;i++){
+        const a=-1.89+i*.18, k=.85+.105*Math.cos(4.18*i);
+        add(f,lock,i%4===0?mix(c,0xbf8d5d,.14):c,[.217*Math.sin(a),-.014,-.193*Math.cos(a)],
+          [1.14,k,1.1],[.12*Math.cos(a),-a+.23*Math.sin(i*2),.15*Math.sin(a)],{tex:'hair'});
+      }
+    }else if (s === 'wavy') { // soft waves: the back falls in a few rounded layers
       for (let i = 0; i < 4; i++) add(f, ball(0.5, 12, 8), c, [(i % 2 ? 0.02 : -0.02), 0.06 - i * 0.12, -0.14 - i * 0.012], [0.5 - i * 0.03, 0.18, 0.28]);
       for (const sd of [-1, 1]) for (let i = 0; i < 3; i++) add(f, ball(0.5, 10, 8), c, [sd * (0.2 + (i % 2) * 0.012), 0.03 - i * 0.11, -0.07], [0.09, 0.14, 0.2]);
     } else {
@@ -583,7 +642,7 @@ function beard(f, L) {
     add(f, ball(0.5, 12, 8), c, [0, -0.12, 0.085], [0.44, 0.34, 0.34]);
     add(f, ball(0.5, 10, 6), c, [0, -0.05, 0.215], [0.18, 0.065, 0.075]);
   } else if (b === 'stubble') {
-    add(f, ball(0.5, 12, 8), c, [0, -0.1, 0.02], [0.47, 0.3, 0.44]);
+    return; // stubble follows the jaw through vertex shading
   } else if (b === 'mustache' || b === 'walrus') {
     const k = b === 'walrus' ? 1.35 : 1;
     for (const sd of [-1, 1]) add(f, ball(0.5, 8, 6), c, [sd * 0.045 * k, -0.052, 0.226], [0.11 * k, 0.05 * k, 0.06], [0, 0, sd * 0.3]);
@@ -685,7 +744,7 @@ function dress(P, L) {
     case 'buttons': for (const y of [0.16, 0.26, 0.36, 0.45]) add(t, ball(0.018, 6, 4), 0xf7ecd2, onFront(P, 0, y, 0.004)); break;
     case 'pearls': for (let i = -5; i <= 5; i++) { const a = i / 5 * 1.15, x = Math.sin(a) * 0.13, y = 0.535 - Math.cos(a) * 0.075; add(t, ball(0.016, 6, 4), 0xfdfbf5, onFront(P, x, y, 0.01), 1, [0, 0, 0], { rough: 0.3 }); } break;
     case 'hoodie':
-      add(t, torus(0.147, 0.038, Math.PI * 2, 14), L.shirt, [0, 0.565, -0.02], [P.W, 0.8, 1], [Math.PI / 2, 0, 0]);
+      add(t, torus(0.129, 0.027, Math.PI * 2, 14), L.shirt, [0, 0.565, -0.02], [P.W, 0.8, 1], [Math.PI / 2, 0, 0]);
       add(t, ball(0.5, 10, 8), L.shirt, [0, 0.57, -0.16], [0.32, 0.17, 0.2]);
       add(t, box(0.3 * P.W, 0.13, 0.03), shade(L.shirt, 0.88), onFront(P, 0, 0.17, 0.0));
       for (const sd of [-1, 1]) add(t, cyl(0.008, 0.008, 0.15, 5), 0xf4f1ea, onFront(P, sd * 0.05, 0.48, 0.02));
@@ -832,6 +891,17 @@ function handProp(P, L) {
 // Every piece is fixed to its joint (weight 1), so the whole person is a handful of skinned meshes (one per material,
 // split by whether it casts a shadow) moved by one skeleton made of the joints: a few draws per person instead of one
 // per joint and material. The joints stay ordinary objects that animateCharacter turns.
+// Keep print and accessory materials intact. Batch opaque tints with the same surface response.
+const tinted = new Map();
+function bakeTint(m,geo,n){
+  if(!m.isMeshStandardMaterial || m.isMeshPhysicalMaterial || m.transparent || m.map || m.userData.print || m.emissive.getHex() || m.alphaMap || m.normalMap || m.roughnessMap || m.metalnessMap)return m;
+  const key=[m.map?.uuid,m.bumpMap?.uuid,m.bumpScale,m.roughness,m.metalness,m.side,m.flatShading].join('/');
+  let material=tinted.get(key);
+  if(!material){material=m.clone();material.color.set(0xffffff);material.vertexColors=true;tinted.set(key,material)}
+  const c=new Uint8Array(n*3),color=m.color;
+  for(let i=0;i<n;i++){c[i*3]=Math.round(color.r*255);c[i*3+1]=Math.round(color.g*255);c[i*3+2]=Math.round(color.b*255)}
+  geo.setAttribute('color',new THREE.Uint8BufferAttribute(c,3,true));return material;
+}
 function mergeJoints(g) {
   g.updateMatrixWorld(true);
   const joints = []; g.traverse(o => { if (o.userData.joint) joints.push(o); });
@@ -847,14 +917,30 @@ function mergeJoints(g) {
     // keep the shared vertices (indexed): far less memory than splitting every triangle apart
     if (!geo.index) geo.setIndex([...Array(geo.attributes.position.count).keys()]);
     if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
+    const surfaceMat=bakeTint(m.material,geo,geo.attributes.position.count);
+    if(m.userData.complexion && geo.attributes.color){
+      const look=m.userData.complexion,v=geo.attributes.position,c=geo.attributes.color;
+      const beard=new THREE.Color(look.beardC??look.hair),tone=new THREE.Color();
+      for(let i=0;i<v.count;i++){
+        const x=Math.abs(v.getX(i)),y=v.getY(i),z=v.getZ(i);
+        const warm=Math.exp(-(((x-.13)/.07)**2+((y+.04)/.048)**2))*Math.max(0,z*4);
+        tone.copy(m.material.color);
+        tone.r=Math.min(1,tone.r*(1+.09*warm));tone.g*=1-.22*warm;tone.b*=1-.18*warm;
+        if(look.beard==='stubble'&&z>-.04){
+          const density=THREE.MathUtils.smoothstep(-y+.36*x,.086,.16);
+          tone.lerp(beard,density*(.31+.09*Math.sin(i*121.4)));
+        }
+        c.setXYZ(i,tone.r,tone.g,tone.b);
+      }
+    }
     geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
     // one joint per vertex, full weight: bytes are enough (4 + 4 bytes a vertex instead of 8 + 16)
     const n = geo.attributes.position.count, si = new Uint8Array(n * 4), sw = new Uint8Array(n * 4), ji = index.get(j);
     for (let i = 0; i < n; i++) { si[i * 4] = ji; sw[i * 4] = 255; }
     geo.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Uint8BufferAttribute(sw, 4, true));
-    const shadow = m.castShadow && !noShadow.has(j);
-    const key = m.material.uuid + (shadow ? 's' : '');
-    if (!buckets.has(key)) buckets.set(key, { mat: m.material, shadow, geos: [] });
+    const shadow = Q===FULL && m.castShadow && !noShadow.has(j);
+    const key = surfaceMat.uuid + (shadow ? 's' : '');
+    if (!buckets.has(key)) buckets.set(key, { mat: surfaceMat, shadow, geos: [] });
     buckets.get(key).geos.push(geo);
     m.geometry.dispose(); m.removeFromParent();
   }
@@ -869,7 +955,7 @@ function mergeJoints(g) {
   }
   P.mouth = null;
   // drop the groups that only held pieces
-  const empty = []; g.traverse(o => { if (o.isGroup && !o.userData.joint && !o.children.length && o !== P.hold && o !== P.side) empty.push(o); });
+  const empty = []; g.traverse(o => { if (o.isGroup && !o.userData.joint && !o.children.length && o !== P.hold && o !== P.side && o !== P.handL && o !== P.handR) empty.push(o); });
   for (const o of empty) o.removeFromParent();
 }
 
@@ -947,7 +1033,8 @@ export function animateCharacter(ch, dt, moving, pose, speed = 1) {
   const kk = dt > 0 ? 1 - Math.exp(-dt * 8) : 1;
   const v = moving ? (u.vel ?? 1.6 * speed) : 0;
   u.walkW ??= moving ? 1 : 0; u.rate ??= 1.6;
-  u.walkW += ((moving ? 1 : 0) - u.walkW) * kk;
+  const weight = moving ? Math.min(1,Math.max(.24,v/1.05)) : 0;
+  u.walkW += (weight-u.walkW)*kk;
   const amp = Math.min(1, 0.4 + v * 0.45); // slow walkers swing their arms less
   u.rate += ((moving ? Math.max(4.5, Math.min(16, v * 6.8)) : u.walkW > 0.08 ? u.rate : 1.6) - u.rate) * kk;
   u.phase += dt * u.rate;

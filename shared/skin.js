@@ -20,7 +20,7 @@ export const HATS = ['none', 'cap', 'capBack', 'beanie', 'headband', 'headphones
 export const SLEEVES = ['short', 'long', 'none'];
 export const BOTTOMS = ['pants', 'shorts', 'skirt'];
 export const PATTERNS = ['none', 'stripes', 'checks', 'dots', 'zigzag', 'camo'];
-export const PRINT_ICONS = ['star', 'heart', 'smile', 'bolt', 'flower', 'sun', 'moon', 'note', 'crown', 'cat', 'pizza', 'rainbow', 'cart', 'apple'];
+export const PRINT_ICONS = ['star', 'heart', 'smile', 'bolt', 'flower', 'sun', 'moon', 'note', 'crown', 'cat', 'pizza', 'rainbow', 'cart', 'apple', 'prism'];
 export const PRINT_TEXT_MAX = 14;
 export const DOODLE = 40; // a doodle is DOODLE x DOODLE cells, 2 bits each: 0 = nothing, 1-3 = the three pens
 const DOODLE_BYTES = DOODLE * DOODLE / 4;
@@ -136,6 +136,8 @@ export function randomSkin(r = Math.random) {
 
 // ready-made outfits for the editor: they change the clothes only (body, face and hair stay)
 export const OUTFITS = {
+  Prism: { top: 13, pattern: 'none', sleeves: 'short', bottom: 'pants', bottomC: 0, shoes: 3, hat: 'none', apron: false, print: { icon: 'prism', text: 'NIGHT SHIFT', ink: 0 } },
+  Sprint: { top: 3, pattern: 'none', sleeves: 'short', bottom: 'shorts', bottomC: 3, shoes: 0, hat: 'none', apron: false, print: { icon: 'bolt', text: 'RUN 24', ink: 0 } },
   Casual: { top: -1, pattern: 'none', sleeves: 'short', bottom: 'pants', bottomC: 12, shoes: 0, hat: 'none', apron: true, print: { icon: '', text: '', doodle: '' } },
   Sporty: { top: 4, pattern: 'stripes', patC: 0, sleeves: 'none', bottom: 'shorts', bottomC: 3, shoes: 8, hat: 'headband', hatC: 0, apron: false, print: { icon: 'bolt', text: '', ink: 0, doodle: '' } },
   Rocker: { top: 3, pattern: 'none', sleeves: 'short', bottom: 'pants', bottomC: 2, shoes: 3, hat: 'none', glasses: 'shades', glassC: 1, apron: false, print: { icon: 'star', text: 'ROCK ON', ink: 4, doodle: '' } },

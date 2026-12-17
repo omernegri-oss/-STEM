@@ -200,13 +200,15 @@ export function makeFurniture(type, f = {}) {
       B(g, W - 0.06, 0.022, 0.56, 0, 0, h - 0.011, -0.01, { material: steel });
       // end panels with a rolled front edge, as on real gondola runs
       for (const sx of [-1, 1]) {
-        B(g, 0.02, h - 0.02, 0.58, 0, sx * (W / 2 - 0.01), h / 2 - 0.0, -0.0, { material: mat(0x88421f, { metal: 0.12, rough: 0.38 }) });
+        B(g, 0.02, h - 0.02, 0.58, 0, sx * (W / 2 - 0.01), h / 2 - 0.0, -0.0, { material: mat(0x14564e, { metal: 0.12, rough: 0.38 }) });
         C(g, 0.014, 0.014, h - 0.02, 0, sx * (W / 2 - 0.01), h / 2, 0.29, { material: steel, seg: 8 });
       }
-      B(g, W, 0.2, 0.035, 0xffffff, 0, h + 0.1, -0.29, { material: mat(0x102e30, { rough: 0.4 }) });
-      B(g, W, 0.025, 0.04, cc, 0, h + 0.01, -0.29, { shadow: false });
-      const lbl = makeLabel(type === 'endcap' ? 'SPECIAL OFFER' : CATEGORIES[def.cat].name.toUpperCase(), 0.138, { bg: null, color: '#fffbe3', size: 48 }, W - 0.15);
-      lbl.position.set(0, h + 0.1, -0.248); g.add(lbl);
+      B(g,W,.024,.61,0,0,h+.201,0,{material:steel});
+      B(g,W,.014,.04,0,0,h+.183,.285,{material:strip,shadow:false});
+      B(g, W, 0.2, 0.035, 0xffffff, 0, h + 0.1, 0.26, { material: mat(0x083e39, { rough: 0.4 }) });
+      B(g, W, 0.025, 0.04, cc, 0, h + 0.01, 0.26, { shadow: false });
+      const lbl = makeLabel(type === 'endcap' ? 'SPECIAL OFFER' : CATEGORIES[def.cat].name.toUpperCase(), 0.114, { bg: null, color: '#fffbe3', size: 48 }, W - 0.15);
+      lbl.position.set(0, h + 0.1, 0.282); g.add(lbl);
       if (type === 'endcap') B(g, W - 0.06, 0.2, 0.02, 0x8a1c1c, 0, h + 0.1, -0.268, { shadow: false });
       break;
     }
@@ -326,7 +328,7 @@ export function makeFurniture(type, f = {}) {
     case 'butcher': case 'deli': {
       // 3x3 department: back row = walk-in fridge + prep station, middle = staff aisle, front = display counter
       const meat = type === 'butcher';
-      const accent = meat ? 0xdc2626 : 0xeab308;
+      const accent = meat ? 0xa1403e : 0xb98546;
       // --- big fridge (back left, 2 tiles)
       const fx = -0.5, fz = -1;
       B(g, 2, 0.12, 0.9, DARK, fx, 0.06, fz);
@@ -375,15 +377,20 @@ export function makeFurniture(type, f = {}) {
       }
       // --- display counter (front row)
       const cz = 1;
+      const enamel=mat(meat?0x552134:0x0e4944,{rough:.33}), brass=mat(0xeac27f,{metal:.58,rough:.28});
+      B(g,2.99,.49,.026,0,0,.296,cz+.438,{material:enamel});
+      for(const h of [.102,.492]) B(g,2.96,.012,.018,0,0,h,cz+.459,{material:brass});
+      const title=makeLabel(meat?'BUTCHER   /   FRESH CUTS':'DELI   /   ARTISAN CHEESE',.154,{bg:null,color:'#ffe5ac',size:48,weight:700},2.2);
+      title.position.set(0,.303,cz+.462);g.add(title);
       B(g, 3, 0.55, 0.85, meat ? 0x7f1d1d : 0x713f12, 0, 0.28, cz);
       B(g, 3, 0.06, 0.85, 0xf8fafc, 0, 0.58, cz);
-      B(g, 2.92, 0.02, 0.6, meat ? 0xfecaca : 0xfef9c3, 0, 0.615, cz + 0.03, { emissive: 0xffffff, ei: 0.08 });
+      B(g, 2.92, 0.02, 0.6, meat ? 0x443135 : 0x334647, 0, 0.615, cz + 0.03, { emissive: 0xffffff, ei: 0.08 });
       const glass = B(g, 2.96, 0.5, 0.03, 0xe0f2fe, 0, 0.88, cz + 0.32, { opacity: 0.25, rough: 0.05, shadow: false }); glass.rotation.x = -0.35;
       B(g, 2.96, 0.03, 0.4, 0xe0f2fe, 0, 1.12, cz + 0.02, { opacity: 0.3, shadow: false });
       B(g, 3, 0.06, 0.06, accent, 0, 0.62, cz + 0.43);
       B(g, 3, 0.05, 0.28, 0xe2e8f0, 0, 1.1, cz - 0.3);
       B(g, 0.5, 0.1, 0.28, 0xf8fafc, 0.9, 1.15, cz - 0.3); // scale
-      const led = B(g, 0.1, 0.05, 0.02, 0x22c55e, 1.35, 0.4, cz + 0.43, { emissive: 0x22c55e });
+      const led = B(g, 0.1, 0.05, 0.02, 0x22c55e, 1.35, 0.4, cz + 0.467, { emissive: 0x22c55e });
       g.userData.led = led;
       // staff aisle mat
       const mt = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 0.9), new THREE.MeshStandardMaterial({ color: 0x2f3236, ...surfaceMaps('rubber', 1, 1), roughness: 1 }));
@@ -457,10 +464,11 @@ export function makeFurniture(type, f = {}) {
       B(g, W - 0.06, 0.5, 0.012, 0, 0, 0.47, 0.336, { material: panel });
       B(g, W - 0.06, 0.02, 0.014, 0, 0, 0.75, 0.337, { material: mat(0x14b8a6, { emissive: 0x0f766e, ei: 0.5 }), shadow: false });
       B(g, W, 0.04, 0.72, 0, 0, 0.86, 0, { material: steel });
-      const oak = [0xc08049,0x99532b,0xb56d39].map(c => mat(c,{rough:0.52}));
+      const oak = [0xd59455,0xaa6738,0xc47b44].map(c => mat(c,{rough:0.52}));
       for (let i=0; i<36; i++) {
         B(g,(W-0.1)/40,0.51,0.022,0,(i-17.5)*(W-0.1)/36,0.47,0.35,{material:oak[i%3],shadow:false});
       }
+      B(g,1.06,.317,.022,0,0,.47,.37,{material:mat(0xe3b671,{metal:.54,rough:.3})});
       B(g,1.02,0.288,0.042,0,0,0.47,0.375,{material:black});
       const brand = makeLabel('FRESH  MARKET',0.166,{bg:null,color:'#fff6da',size:56,weight:800},0.92);
       brand.position.set(0,0.47,0.4); g.add(brand);
@@ -773,6 +781,9 @@ export function makeFBox(type) {
 const boxLabelMats = new Map();
 export function makeBox(pid, color) {
   const g = new THREE.Group();
+  const kind=PRODUCT_MAP[pid]?.cat;
+  const dims=kind==='bakery'?[1.13,.83,1]:kind==='electronics'?[1.08,.88,1.04]:[1,1,1];
+  g.scale.set(...dims);
   carton(g, 0.5, 0.36, 0.42);
   const p = PRODUCT_MAP[pid];
   const lm = p ? (boxLabelMats.get(pid) || boxLabelMats.set(pid, new THREE.MeshStandardMaterial({ map: productTexture(p), roughness: 0.6 })).get(pid)) : mat(color);

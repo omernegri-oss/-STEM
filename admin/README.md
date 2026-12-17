@@ -1,4 +1,4 @@
-# Owner dashboard
+# Owner dashboard — upstream hosting notes (see ../STUDIO24.md for local mode)
 
 A private website for the game's owner: how many people play, the feedback they send from the game, error reports,
 and the itch.io page's views and downloads. It is in English and separate from the game: `https://<site>/admin`.
@@ -37,7 +37,7 @@ with that date.
 The owner signs in with a **private link**: `https://<site>/admin#key=<ADMIN_KEY>`.
 
 - The key is after a `#`, so browsers never send it to any server and it is not kept in server logs.
-- The page sends it once, gets back a **session cookie** (HttpOnly, Secure, SameSite=Strict, 30 days), and removes the
+- The page sends it once, gets back a **session cookie** (HttpOnly, Secure, SameSite=Strict, 365 days, renewed on authenticated visits), and removes the
   key from the address bar and the browser history.
 - Every page with numbers and every data request checks that cookie on the server (`api/t.js`). Without it there is
   only the sign-in page; data requests answer 401. Changes (statuses) must also come from the dashboard page itself.

@@ -73,7 +73,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
   }
   function adapt(fps) {
-    const next = fps < 33 ? Math.max(0.75, scale - 0.125) : fps > 55 ? Math.min(1, scale + 0.125) : scale;
+    const next = fps < 33 ? Math.max(0.625, scale - 0.125) : fps > 55 ? Math.min(1, scale + 0.125) : scale;
     if (next !== scale) { scale = next; resize(); }
   }
   applyRatio();
@@ -153,7 +153,12 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
   };
   if (quality === 'high') { try { makeComposer(); } catch (e) { console.warn('post-processing unavailable', e); composer = null; } }
   sun.shadow.mapSize.set(quality === 'high' ? 2048 : 1024, quality === 'high' ? 2048 : 1024);
-  function render() { if (composer) composer.render(); else renderer.render(scene, camera); }
+  let lastShadow=-Infinity;
+  renderer.shadowMap.autoUpdate=false;
+  function render() {
+    const now=performance.now();
+    if(renderer.shadowMap.enabled && now-lastShadow>=(scale<.8?150:60)){ renderer.shadowMap.needsUpdate=true;lastShadow=now; }
+    if (composer) composer.render(); else renderer.render(scene, camera); }
   window.addEventListener('resize', resize); resize();
 
   function buildEnvironment(W, D, rival = false) {
@@ -327,6 +332,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     { const dw = new THREE.Mesh(new THREE.PlaneGeometry(drive1 - drive0, 4.6), pbr('asphalt', drive1 - drive0, 4.6)); dw.rotation.x = -Math.PI / 2; dw.position.set((drive0 + drive1) / 2, 0.009, D + 2.6); env.add(dw); }
     B(env, 0.25, 0.15, lz1 - lz0, 0, lotX1 + 0.1, 0.07, (lz0 + lz1) / 2, { shadow: false, material: kerbM }); // kerbs round the car park
     B(env, lotX1 - lotX0, 0.15, 0.25, 0, (lotX0 + lotX1) / 2, 0.07, lz0 - 0.1, { shadow: false, material: kerbM });
+    const parkingRows=new Map();
     const carCols = [0xc7cacd, 0x1c1f22, 0xf2f2f0, 0x3d4b5c, 0x7a1e1e, 0x5d6166, 0x2f4f3a, 0x8a7458, 0xb3121b, 0x1d3f8f, 0xe8b70f];
     const kinds = CAR_KINDS;
     const rows = [[W + 4.3, Math.PI], [W + 15.2, 0], [W + 20.2, Math.PI]]; // centre x of each row, which way the noses point
@@ -338,7 +344,10 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
       if (ri === 2 && i < 3) continue; // the charging spaces
       if (r() < 0.4 || (ri === 0 && z > D - 2)) continue;
       const car = makeCar(carCols[(i * 3 + ri) % carCols.length], kinds[Math.floor(r() * kinds.length)]);
-      car.position.set(cx, 0, z); car.rotation.y = r() < 0.15 ? rot + Math.PI : rot; env.add(car);
+      car.position.set(cx, 0, z); car.rotation.y = r() < 0.15 ? rot + Math.PI : rot;
+      if(!parkingRows.has(ri))parkingRows.set(ri,new THREE.Group());
+      car.traverse(o=>{if(o.isMesh)o.castShadow=false});
+      parkingRows.get(ri).add(car);
       obs.push({ x: cx, z, hx: car.userData.vehicle.len / 2, hz: 0.95 });
     }
     for (const z of [lz0 + 4, (lz0 + lz1) / 2 + 2]) lamp(W + 17.7, z, 0);
@@ -355,6 +364,10 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     // overflow pad (beside the building)
     const pad2 = new THREE.Mesh(new THREE.PlaneGeometry(5, 2), new THREE.MeshBasicMaterial({ color: 0xd8c26a, transparent: true, opacity: 0.05 }));
     pad2.rotation.x = -Math.PI / 2; pad2.position.set(-2.5, 0.011, D + 2); env.add(pad2);
+    // Preserve a separate bounding volume per row so indoor views can skip parked vehicles.
+    for(const row of parkingRows.values()){
+      mergeStatic(row,new Set(),{all:true});env.add(row);keepApart.add(row);
+    }
     mergeStatic(env, keepApart);
     // sun & shadow frustum around the store
     const cx = W / 2, cz = D / 2 + 2;

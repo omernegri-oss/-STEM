@@ -55,7 +55,7 @@ assert.equal(A.state.meta.phase, 'naming');
 A.act('nameDraft', { name: 'Quad Mart' }); await sleep(150);
 A.act('nameVote'); others[0].act('nameVote'); others[1].act('nameVote'); await sleep(300);
 assert.equal(A.state.meta.phase, 'naming');
-others[2].act('nameDraft', { name: 'Quad Market' }); await sleep(300);
+others[2].act('nameDraft', { name: 'Quad Market' }); await A.waitFor(c=>c.state.meta.nameDraft==='Quad Market');
 assert.deepEqual(A.state.meta.nameVotes, [], 'edit resets votes');
 for (const c of [A, ...others]) c.act('nameVote');
 for (const c of [A, ...others]) await c.waitFor(c => c.state.meta.phase === 'prep');

@@ -1,3 +1,4 @@
+import {sculpt} from './sculpt.js';
 import { footprint } from './footprint.js';
 // Street props built to look like the real thing instead of toy blocks: leafy trees with bark and
 // branches, and cars with a proper body shape, tinted glass, tyres with rims and lights.
@@ -85,7 +86,7 @@ export function treeField(spots, r) {
     const h = (kind === 'tall' ? 2.0 : 2.2 + r() * 1.1) * s, rot = r() * Math.PI * 2;
     const cr = (1.05 + r() * 0.35) * s, rx = cr * (kind === 'tall' ? 0.72 : kind === 'wide' ? 1.35 : 1.1), ry = cr * (kind === 'tall' ? 1.75 : kind === 'wide' ? 0.75 : 0.95);
     const cy = h + ry * 0.75;
-    trunks.push(place(new THREE.CylinderGeometry(0.08 * s, 0.17 * s, h + ry * 0.4, 9, 3).translate(0, (h + ry * 0.4) / 2, 0), x, 0, z, 0, rot, 0, 1));
+    trunks.push(place((lite?new THREE.CylinderGeometry(.08*s,.17*s,h+ry*.4,7,1).translate(0,(h+ry*.4)/2,0):sculpt('Bark').scale(s,h+ry*.4,s)), x, 0, z, 0, rot, 0, 1));
     trunks.push(place(new THREE.CylinderGeometry(0.17 * s, 0.26 * s, 0.25 * s, 9).translate(0, 0.12 * s, 0), x, 0, z, 0, rot, 0, 1)); // root flare
     // branches reaching out into the crown (they show through its gaps)
     const nb = 4 + Math.floor(r() * 2);
@@ -102,11 +103,11 @@ export function treeField(spots, r) {
     for (let k = 0; k < nc; k++) {
       const a = (k / nc) * Math.PI * 2 + r() * 0.6, el = Math.asin(Math.min(1, r() * 1.7 - 0.7)), d = 0.6 + r() * 0.2;
       const px = x + Math.cos(a) * Math.cos(el) * rx * d, py = cy + Math.sin(el) * ry * d, pz = z + Math.sin(a) * Math.cos(el) * rx * d;
-      const g = place(clump(cr * (0.42 + r() * 0.16), r() * 50, 1), px, py, pz, r() * 0.4, r() * 6, 0, 1);
+      const g = place(clump(cr * (0.42 + r() * 0.16), r() * 50, lite?0:1), px, py, pz, r() * 0.4, r() * 6, 0, 1);
       crowns.push(tint(g, col, y0, y1, 0.35));
     }
     // leaf cards over the crown's surface, turned every way, so the outline looks leafy instead of smooth
-    for (let k = 0, nk = lite ? 16 : 30; k < nk; k++) {
+    for (let k = 0, nk = lite ? 10 : 30; k < nk; k++) {
       const a = r() * Math.PI * 2, el = Math.asin(r() * 1.6 - 0.6), d = 0.88 + r() * 0.22;
       const card = new THREE.PlaneGeometry(cr * 0.85, cr * 0.85);
       cards.push(tint(place(card, x + Math.cos(a) * Math.cos(el) * rx * d, cy + Math.sin(el) * ry * d, z + Math.sin(a) * Math.cos(el) * rx * d, r() * 1.2 - 0.6, -a + Math.PI / 2 + (r() - 0.5), r() * 1.2 - 0.6, 1), col, y0, y1, 0.3));
@@ -148,16 +149,16 @@ function leafCardTexture() {
 // rounded sidewalls, alloy or steel rim, a dark brake disc behind the spokes) so they can spin and steer.
 // Lights: parked cars use plain lamps; cars that drive use "live" lamps that glow at night and brake lights
 // that the driving code switches on.
-const glassM = new THREE.MeshPhysicalMaterial({ color: 0x23445a, roughness: 0.04, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.8 });
+const glassM = new THREE.MeshPhysicalMaterial({ color: 0x132733, roughness: .21, metalness: .38, clearcoat: .28, clearcoatRoughness: .16, envMapIntensity: .68 });
 const tyreM = new THREE.MeshStandardMaterial({ color: 0x171717, roughness: 0.88 });
-const rimM = new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.22, metalness: 0.68 });
+const rimM = new THREE.MeshStandardMaterial({ color: 0xe2d5bd, roughness: 0.16, metalness: 0.68 });
 const steelRimM = new THREE.MeshStandardMaterial({ color: 0xd9dadb, roughness: 0.45, metalness: 0.35 });
 const darkM = new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.7, metalness: 0.2 });
 const trimM = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.55 });
 const archM = new THREE.MeshStandardMaterial({ color: 0x0e0f10, roughness: 0.95, side: THREE.BackSide });
 const chromeM = new THREE.MeshStandardMaterial({ color: 0xe5e7ea, roughness: 0.12, metalness: 1 });
 const plateM = new THREE.MeshStandardMaterial({ color: 0xf1f0e8, roughness: 0.5 });
-const lensM = new THREE.MeshPhysicalMaterial({ color: 0xdfe6ea, roughness: 0.05, metalness: 0.1, clearcoat: 1, emissive: 0xfff3da, emissiveIntensity: 0.06 });
+const lensM = new THREE.MeshPhysicalMaterial({ color: 0xdfe6ea, roughness: 0.05, metalness: 0.1, clearcoat: 1, emissive: 0xfff3da, emissiveIntensity: .31 });
 const tailM = new THREE.MeshStandardMaterial({ color: 0x7a0f12, emissive: 0x5a0808, emissiveIntensity: 0.15, roughness: 0.2 });
 const amberM = new THREE.MeshStandardMaterial({ color: 0xd97a12, emissive: 0x6a3200, emissiveIntensity: 0.15, roughness: 0.25 });
 // live lamps, shared by every moving car and truck (night makes them glow)
@@ -165,7 +166,7 @@ const headLive = new THREE.MeshStandardMaterial({ color: 0xf4f6f7, emissive: 0xf
 const tailLive = new THREE.MeshStandardMaterial({ color: 0x8b1013, emissive: 0xb0100c, emissiveIntensity: 0.35, roughness: 0.2 });
 const brakeLive = new THREE.MeshStandardMaterial({ color: 0xff3b30, emissive: 0xff1a10, emissiveIntensity: 2.6, roughness: 0.2 });
 const paintCache = new Map();
-const paint = (color) => { if (!paintCache.has(color)) paintCache.set(color, new THREE.MeshPhysicalMaterial({ color, roughness: 0.3, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.3 })); return paintCache.get(color); };
+const paint = (color) => { if (!paintCache.has(color)) paintCache.set(color, new THREE.MeshPhysicalMaterial({ color, roughness: .215, metalness: .42, clearcoat: .88, clearcoatRoughness: .115, envMapIntensity: 1.08 })); return paintCache.get(color); };
 
 // the pool of light thrown on the road in front of a car at night
 let glowM = null;
@@ -298,7 +299,7 @@ function clipX(poly, x, keepLess) { // Sutherland-Hodgman against a vertical lin
 
 // ---- someone at the wheel: a toy-style driver (head, hair, shirt, arms on the wheel) and the seats and
 // dashboard around them, one mesh per material. x runs from the car's nose (0) backwards, +z is the driver's left.
-const glassLiveM = new THREE.MeshStandardMaterial({ color: 0x14202a, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.38, depthWrite: false });
+const glassLiveM = new THREE.MeshStandardMaterial({ color: 0x1b3440, roughness: 0.17, metalness: 0.3, transparent: true, opacity: 0.57, depthWrite: false });
 const SKIN = [0xf3cfb3, 0xe8b48f, 0xc98e68, 0x9a6444, 0x6b4129], HAIR = [0x2b1d14, 0x4a3020, 0x151515, 0x8a6a3a, 0xd2b07a, 0xa3a3a3, 0x7c2d12];
 const SHIRT = [0x2563eb, 0xdc2626, 0x16a34a, 0xf8fafc, 0x111827, 0xf59e0b, 0x7c3aed, 0x0891b2, 0xdb2777];
 const softM = new Map();
@@ -339,6 +340,17 @@ function driverParts(P, W, belt, roof, rnd) {
 
 // ---- wheels: built once per size and style, shared by every car
 const wheelCache = new Map();
+function tread(){
+ if(typeof document==='undefined')return null;
+ const c=document.createElement('canvas'); c.width=512;c.height=128;
+ const ctx=c.getContext('2d');ctx.fillStyle='#38383b';ctx.fillRect(0,0,512,128);
+ for(let i=0;i<512;i+=8){
+  ctx.strokeStyle='#171a1e';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(i,32);ctx.lineTo(i+5,64);ctx.lineTo(i,96);ctx.stroke();
+ }
+ for(const y of [13,17,24,34,48,64,80,94,104,111,115]){ctx.fillStyle='#18191b';ctx.fillRect(0,y,512,2);ctx.fillStyle='#505050';ctx.fillRect(0,y-1,512,1)}
+ const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
+}
+tyreM.map=tread();tyreM.color.set(0xffffff);
 function wheelParts(r, w, style) {
   const key = r + '|' + w + '|' + style; if (wheelCache.has(key)) return wheelCache.get(key);
   const rr = r * (style === 'steel' ? 0.6 : 0.64);
@@ -356,7 +368,7 @@ function wheelParts(r, w, style) {
   } else {
     for (let k = 0; k < 8; k++) {
       const a = k * Math.PI / 4;
-      parts.push(new THREE.BoxGeometry(rr * 0.9, 0.032, 0.04).translate(rr * 0.5, 0, w * 0.3).rotateZ(a));
+      parts.push(sculpt('Alloy').scale(rr,rr,w).rotateZ(a));
       parts.push(new THREE.BoxGeometry(rr * 0.85, 0.018, 0.035).translate(rr * 0.52, 0, w * 0.29).rotateZ(a + 0.16));
     }
     parts.push(new THREE.CylinderGeometry(0.075, 0.085, 0.07, 12).rotateX(Math.PI / 2).translate(0, 0, w * 0.32));
@@ -469,7 +481,7 @@ export function makeCar(color, kind = 'sedan', opts = {}) {
   // window trim along the belt line and door shut lines
   for (const sz of [-1, 1]) {
     add(new THREE.BoxGeometry(bodyPts[8][0] - bodyPts[4][0] - 0.1, 0.025, 0.012).translate((bodyPts[4][0] + bodyPts[8][0]) / 2, belt + 0.005, sz * (W / 2 + 0.004)), trimM, false);
-    for (const x of [bodyPts[4][0] + 0.02, pil, bodyPts[7][0] - 0.05]) add(new THREE.BoxGeometry(0.008, belt - P.r * 0.95, 0.006).translate(x, (belt + P.r * 1.05) / 2, sz * (W / 2 + 0.002)), trimM, false);
+    for (const x of [bodyPts[4][0] + 0.02, pil, bodyPts[7][0] - 0.05]) add(new THREE.BoxGeometry(0.008, belt - P.r * 0.95, 0.009,1,9,1).translate(x, (belt + P.r * 1.05) / 2, sz * (W / 2 + 0.006)), trimM, false);
     for (const x of [pil - 0.42, bodyPts[7][0] - 0.42]) add(new THREE.BoxGeometry(0.14, 0.025, 0.025).translate(x, belt - 0.09, sz * (W / 2 + 0.01)), chromeM, false);
     // Beltline brightwork and a lower sill below the doors
     const span = bodyPts[7][0] - bodyPts[4][0];
@@ -477,14 +489,31 @@ export function makeCar(color, kind = 'sedan', opts = {}) {
     add(new THREE.BoxGeometry(P.wheels[1] - P.wheels[0] - 2 * ra, 0.021, 0.016).translate((P.wheels[1] + P.wheels[0]) / 2, bodyPts[0][1] + 0.09, sz * (W / 2 + 0.004)), chromeM, false);
     // mirror on a stalk at the front of the side window
     add(new THREE.BoxGeometry(0.05, 0.05, 0.12).translate(bodyPts[4][0] + 0.16, belt + 0.06, sz * (W / 2 + 0.05)), trimM, false, false);
-    add(new THREE.BoxGeometry(0.11, 0.1, 0.17).translate(bodyPts[4][0] + 0.18, belt + 0.1, sz * (W / 2 + 0.15)), pm, false, false);
+    add(sculpt('Mirror').translate(bodyPts[4][0] + 0.18, belt + 0.1, sz * (W / 2 + 0.15)), pm, false, false);
     // side sill
     add(new THREE.BoxGeometry(P.wheels[1] - P.wheels[0] - ra * 2 - 0.04, 0.07, 0.03).translate((P.wheels[0] + P.wheels[1]) / 2, bodyPts[0][1] + 0.03, sz * (W / 2 - 0.015)), trimM, false);
   }
   // front: grille, lamps, bumper, number plate
   const yF = bodyPts[1][1], yR = bodyPts[bodyPts.length - 3][1];
   const accents = [];
-  if (!P.ev && !P.intake) for (let i=0;i<5;i++)
+  if(kind==='suv'||kind==='cross'){
+    add(sculpt('Intake').scale(1,1.38,1).translate(-.054,yF-.132,0),trimM,false);
+    for(let i=-4;i<=4;i++)accents.push(new THREE.BoxGeometry(.022,.197,.021).translate(-.091,yF-.127,i*.103));
+    for(const side of [-1,1]){
+      accents.push(new THREE.BoxGeometry(.041,.024,1.015).translate(-.091,yF-.132+side*.118,0));
+      add(new THREE.BoxGeometry(1.78,.056,.113).translate(L/2,y0-.025,side*W*.502),trimM,false);
+    }
+  }
+  if(kind==='sport'||kind==='hyper'){
+    const accent=new THREE.MeshStandardMaterial({color:0xf69a16,metalness:.36,roughness:.27});
+    const lip=[new THREE.BoxGeometry(.21,.023,W*.96,4,1,12).translate(.02,y0-.008,0)];
+    for(const side of [-1,1]){
+      lip.push(new THREE.BoxGeometry(1.7,.025,.047,8).translate(L*.5,y0+.012,side*W*.5));
+      add(new THREE.BoxGeometry(.055,.082,.28).translate(-.039,y0+.074,side*W*.305),darkM,false);
+    }
+    add(mergeGeometries(lip,false),accent,false);
+  }
+  if (!P.ev && !P.intake && kind!=='suv' && kind!=='cross') for (let i=0;i<5;i++)
     accents.push(new THREE.BoxGeometry(0.014,0.009,W*0.408).translate(-0.041,yF-0.18+i*0.027,0));
   for (const side of [-1,1]) {
     const z = side*(W/2-0.3);
@@ -492,6 +521,16 @@ export function makeCar(color, kind = 'sedan', opts = {}) {
     accents.push(new THREE.BoxGeometry(0.024,0.036,0.255).translate(-0.088,y0+0.07,z));
     const span=P.wheels[1]-P.wheels[0]-2*ra;
     accents.push(new THREE.BoxGeometry(span,0.036,0.028,8).translate((P.wheels[0]+P.wheels[1])/2,y0+0.09,side*(W/2+0.005)));
+  }
+  for(const sz of [-1,1]){
+    const z=sz*(W*.5+.012);
+    for(const x of P.wheels){
+      const arc=new THREE.TorusGeometry(ra+.007,.012,4,23,Math.PI).translate(x,P.r,z);
+      accents.push(arc);
+    }
+    accents.push(new THREE.BoxGeometry(bodyPts[8][0]-bodyPts[4][0]-.15,.011,.012,12).translate((bodyPts[8][0]+bodyPts[4][0])/2,belt+.028,z));
+    for(const x of [pil-.42,bodyPts[7][0]-.42])
+      accents.push(new THREE.SphereGeometry(1,10,5).scale(.084,.016,.022).translate(x,belt-.09,z));
   }
   add(mergeGeometries(accents,false),rimM,false);
   if (P.intake) { // a big oval intake with a bright surround, and two lower side intakes
@@ -515,14 +554,20 @@ export function makeCar(color, kind = 'sedan', opts = {}) {
   if (P.lip) add(new THREE.BoxGeometry(0.18, 0.04, W - 0.25).rotateZ(-0.25).translate(L - 0.12, topAt(L - 0.12) + 0.02, 0), pm, false);
   if (P.glassRoof) add(new THREE.BoxGeometry(bodyPts[7][0] - bodyPts[5][0] - 0.5, 0.012, W * 0.66).translate((bodyPts[5][0] + bodyPts[7][0]) / 2, roof + 0.05, 0), glassM, false);
   if (P.rails) for (const sz of [-1, 1]) add(new THREE.BoxGeometry(bodyPts[7][0] - bodyPts[5][0] - 0.2, 0.04, 0.04).translate((bodyPts[5][0] + bodyPts[7][0]) / 2, roof + 0.08, sz * (W / 2 - 0.22)), chromeM, false);
-  add(new THREE.BoxGeometry(0.12, 0.17, W - 0.04).translate(-0.02, bodyPts[0][1] + 0.08, 0), trimM);
-  add(new THREE.BoxGeometry(0.03, 0.1, 0.42).translate(-0.06, bodyPts[0][1] + 0.12, 0), plateM, false);
+  add(new THREE.BoxGeometry(0.12, 0.115, W - 0.04,2,1,10).translate(-0.02, bodyPts[0][1] + 0.08, 0), trimM);
+  add(new THREE.BoxGeometry(0.03, 0.1, 0.42).translate(-0.085, bodyPts[0][1] + 0.12, 0), plateM, false);
   add(new THREE.BoxGeometry(0.12, 0.17, W - 0.04).translate(L + 0.02, bodyPts[bodyPts.length - 1][1] + 0.08, 0), trimM);
   add(new THREE.BoxGeometry(0.03, 0.1, 0.42).translate(L + 0.06, bodyPts[bodyPts.length - 1][1] + 0.2, 0), plateM, false);
   const lamps = { head: [], tail: [] };
   for (const sz of [-1, 1]) {
-    add(new THREE.BoxGeometry(0.07, 0.12, 0.38).translate(-0.005, yF - 0.06, sz * (W / 2 - 0.3)), darkM, false);
-    lamps.head.push(add(new THREE.BoxGeometry(0.06, 0.08, 0.3).translate(-0.02, yF - 0.06, sz * (W / 2 - 0.3)), live ? headLive : lensM, false));
+    add(sculpt('Projector').translate(-.034, yF - .06, sz * (W / 2 - 0.3)), darkM, false);
+    const zLamp=sz*(W/2-.30);
+    const optics=[new THREE.BoxGeometry(.017,.013,.327).translate(-.067,yF-.028,zLamp)];
+    for(const delta of [-.075,.06]){
+      optics.push(new THREE.TorusGeometry(.031,.006,5,14).rotateY(Math.PI/2).translate(-.074,yF-.072,zLamp+delta));
+      optics.push(new THREE.SphereGeometry(.021,9,6).scale(.48,1,1).translate(-.069,yF-.072,zLamp+delta));
+    }
+    lamps.head.push(add(mergeGeometries(optics,false),live?headLive:lensM,false));
     add(new THREE.BoxGeometry(0.06, 0.035, 0.08).translate(-0.022, yF - 0.06, sz * (W / 2 - 0.08)), amberM, false);
     lamps.tail.push(add(new THREE.BoxGeometry(0.06, 0.11, 0.4).translate(L + 0.01, yR - 0.08, sz * (W / 2 - 0.27)), live ? tailLive : tailM, false));
   }
@@ -535,6 +580,25 @@ export function makeCar(color, kind = 'sedan', opts = {}) {
     wheels.push(w.spin); if (i === 0) steer.push(pivot);
   }
   if (live) { const gl = headGlow(3.2); gl.position.x = -L / 2 - 1.8; car.add(gl); }
+  // Combine rigid trim into material batches. Keep steering, glass and brake lights independent.
+  const groups=new Map();
+  if(live)for(const child of body.children){
+    if(!child.isMesh||child.material.transparent||lamps.tail.includes(child)||lamps.head.includes(child))continue;
+    const key=child.material.uuid+child.castShadow;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(child);
+  }
+  for(const list of groups.values()){
+    if(list.length<2)continue;
+    const geos=list.map(o=>{
+      const geo=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();
+      if(!geo.attributes.uv)geo.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count*2),2));
+      for(const name of Object.keys(geo.attributes))if(!['normal','position','uv'].includes(name))geo.deleteAttribute(name);
+      return geo;
+    });
+    const merged=mergeGeometries(geos,false);
+    if(merged){list[0].geometry=merged;for(const obj of list.slice(1))body.remove(obj)}
+  }
   car.userData.vehicle = { wheels, steer, shell, r: P.r, lamps, len: L, front: -1 };
   return car;
 }

@@ -184,7 +184,7 @@ footer { margin-top: 40px; font-size: 12.5px; color: var(--faint); }
 
 <h2>How things are counted</h2>
 <div class="panel"><dl class="defs" id="defs"></dl></div>
-<footer>Private page: only someone signed in with the owner's link can open it or read its numbers. Signing in lasts 30 days on this browser.</footer>
+<footer>Private page: only someone signed in with the owner's link can open it or read its numbers. This browser stays signed in for a year after your last visit. Sign out on shared devices.</footer>
 </main>
 <script nonce="${nonce}">
 const $ = (id) => document.getElementById(id);

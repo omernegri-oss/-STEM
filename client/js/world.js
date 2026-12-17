@@ -469,6 +469,7 @@ export class World {
   // Sections are filled front row first (like a faced shelf), then further back, then stacked.
   rebuildUnits(w) {
     const groups = new Map();
+    this.pickPoints=new Map();
     for (const f of w.furniture) {
       if (!f.slots) continue;
       const layout = slotLayout(f.type);
@@ -494,6 +495,10 @@ export class World {
           const lz = L.zf - dz * (row + 0.5) - 0.005;
           const ly = L.y + layer * (d.h + 0.003) + (L.pile && layer ? -0.02 : 0);
           const spin = L.pile || p.shape === 'sphere' || p.shape === 'can' ? j * 6 : (j - 0.5) * 0.08;
+          if(i===n-1){
+            const floor=f.floor||0;
+            this.pickPoints.set(f.id+':'+si,new THREE.Vector3(cx+lx*cos+lz*sin,ly+this.floorRoots[floor].position.y+this.root.position.y,cz-lx*sin+lz*cos));
+          }
           list.push({ x: cx + lx * cos + lz * sin, y: ly, z: cz - lx * sin + lz * cos, ang: ang + spin, j, expired: sl.expired });
         }
       });

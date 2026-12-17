@@ -53,7 +53,7 @@ ok(r.code === 403, 'sign-in without an origin refused');
 r = await call('POST', { query: { r: 'login' }, body: JSON.stringify({ key: KEY }), headers: { origin: SITE } });
 const setC = String(r.headers['set-cookie'] || '');
 ok(r.code === 200 && /^st_owner=\d+\.[0-9a-f]{64};/.test(setC), 'right key: a signed session cookie');
-ok(/HttpOnly/.test(setC) && /SameSite=Strict/.test(setC) && /Secure/.test(setC) && /Max-Age=2592000/.test(setC), 'cookie: HttpOnly, Secure, SameSite=Strict, 30 days');
+ok(/HttpOnly/.test(setC) && /SameSite=Strict/.test(setC) && /Secure/.test(setC) && /Max-Age=31536000/.test(setC), 'cookie: HttpOnly, Secure, SameSite=Strict, 365 days');
 const cookie = setC.split(';')[0], as = (h = {}) => ({ cookie, ...h });
 r = await call('GET', { query: { r: 'page' }, headers: as() });
 const nonce = (r.headers['content-security-policy'].match(/nonce-([^']+)/) || [])[1];

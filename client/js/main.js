@@ -485,6 +485,7 @@ net.on('close', () => {
 
 net.on('fx', (m) => {
   switch (m.k) {
+    case 'take': actors.pickup(m.cid,m.pid,world.pickPoints?.get(m.fid+':'+m.slot));break;
     case 'err': ui.error(m.text); break;
     case 'snd': play(m.name, m.x, m.z); break;
     case 'float': break; // money shows in the top bar (no floating numbers in the world)
@@ -632,7 +633,7 @@ function frame(now) {
   const rawDt = (now - last) / 1000;
   const dt = Math.min(0.05, rawDt); last = now;
   const inGame = G.started && G.world && !$('hud').classList.contains('hidden');
-  if (!document.hidden && rawDt < 1 && (inGame || settings.fps)) watchPerf(rawDt);
+  if (!document.hidden && rawDt < 5 && (inGame || settings.fps)) watchPerf(Math.min(rawDt,1));
   if (inGame) {
     if (!build.active) {
       const blockMove = G.meta?.phase === 'naming' || inspector.isOpen;
@@ -748,7 +749,9 @@ function frame(now) {
   const chars = actors.positions(); if (inGame) chars.push(me);
   world.update(dt, chars, S.camera, inGame ? me : null);
   fx.update(dt);
-  if (!inspector.render(dt)) S.render(); // while inspecting, only the product is drawn
+  // Modal previews own a WebGL canvas. Keep networking and simulation live,
+  // but avoid drawing a second 3D world behind the character editor.
+  if (!lookOpen() && !inspector.render(dt)) S.render();
   input.endFrame();
   requestAnimationFrame(frame);
 }

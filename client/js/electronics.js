@@ -26,10 +26,10 @@ function rr(g, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); g.beginPath(); g.
 function wallpaper(g, x, y, w, h, seed = 0, kind = 'abstract') {
   g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
   if (kind === 'landscape') {
-    const sky = g.createLinearGradient(0, y, 0, y + h); sky.addColorStop(0, '#2b6cb0'); sky.addColorStop(0.55, '#f6ad55'); sky.addColorStop(1, '#c05621');
+    const sky = g.createLinearGradient(0, y, 0, y + h); sky.addColorStop(0, '#163267'); sky.addColorStop(0.55, '#ff8267'); sky.addColorStop(1, '#ffbf63');
     g.fillStyle = sky; g.fillRect(x, y, w, h);
     g.fillStyle = '#fff3c4'; g.beginPath(); g.arc(x + w * 0.68, y + h * 0.5, h * 0.12, 0, Math.PI * 2); g.fill();
-    for (const [c, k, a] of [['#4a5568', 0.62, 0.9], ['#2d3748', 0.72, 1.3], ['#1a202c', 0.84, 2.1]]) {
+    for (const [c, k, a] of [['#823f70', 0.62, 0.9], ['#472961', 0.72, 1.3], ['#161d43', 0.84, 2.1]]) {
       g.fillStyle = c; g.beginPath(); g.moveTo(x, y + h);
       for (let i = 0; i <= 24; i++) { const t = i / 24; g.lineTo(x + w * t, y + h * k - Math.abs(Math.sin(t * 7 * a + seed + k * 9)) * h * 0.16); }
       g.lineTo(x + w, y + h); g.fill();

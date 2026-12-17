@@ -61,7 +61,8 @@ export class UI {
   updateHud() {
     const G = this.G, M = G.meta; if (!M) return;
     const time = G.snap ? G.snap.time : 420, phase = G.snap ? G.snap.phase : M.phase, cash = G.snap ? G.snap.cash : M.cash;
-    setText('h-name', M.name || M.nameDraft || 'New Store');
+    const title = M.name || M.nameDraft || 'New Store';
+    setText('h-name', M.chain ? '#' + M.chain.current + ' · ' + title : M.rival ? title + ' · ' + M.rival.wins + '/4' : title);
     setText('h-code', G.code);
     setText('h-day', `Day ${M.day}`);
     setText('h-time', fmtTime(time));
@@ -347,7 +348,7 @@ export class UI {
         <div><small>Reputation</small><div class="big-num stars" style="font-size:22px">${stars(r.rep)}</div></div></div>
       <div class="report-grid"><div><div class="section-title">Income</div>${row('Sales', fmtMoney(r.revenue), 'pos')}${row('Tips', fmtMoney(r.tips), 'pos')}${row('Bonuses', fmtMoney(r.bonus), 'pos')}
         <div class="section-title">Spent today</div>${row('Stock orders', fmtMoney(r.cogs), 'neg')}${row('Salaries (paid automatically)', fmtMoney(r.salaries), 'neg')}${row('Bills paid', fmtMoney(r.rent + r.power + r.maint), 'neg')}${row('Furniture, licenses & other', fmtMoney(r.other), 'neg')}
-        ${r.bill ? row(`<b>New bill to pay (rent, power, upkeep${r.billDays > 1 ? `, ${r.billDays} days` : ''})</b>`, fmtMoney(r.bill), 'neg') : row(`<b>No bill today</b><br><small>so far this week (the bill comes in ${r.nextBillIn || 1} day${(r.nextBillIn || 1) > 1 ? 's' : ''})</small>`, fmtMoney(r.unbilled || 0))}${row('<b>Cash now</b>', fmtMoney(r.cash), r.cash >= 0 ? 'pos' : 'neg')}
+        ${this.G.meta.mode === 'easy' ? row('Weekly bills waived', '$0') : r.bill ? row(`<b>New bill to pay (rent, power, upkeep${r.billDays > 1 ? `, ${r.billDays} days` : ''})</b>`, fmtMoney(r.bill), 'neg') : row(`<b>No bill today</b><br><small>so far this week (the bill comes in ${r.nextBillIn || 1} day${(r.nextBillIn || 1) > 1 ? 's' : ''})</small>`, fmtMoney(r.unbilled || 0))}${row('<b>Cash now</b>', fmtMoney(r.cash), r.cash >= 0 ? 'pos' : 'neg')}
         ${this.debtsHtml(r, row)}</div>
         <div>${r.rating ? `<div class="section-title">Day rating <span class="rate-stars">${'★'.repeat(r.rating.stars)}${'☆'.repeat(5 - r.rating.stars)}</span> <small>${r.rating.score}/100${r.streak > 1 ? ` · ${r.streak} good days in a row` : ''}</small></div>${r.rating.parts.map(p => row(p[0], `${p[1]}/${p[2]}`, p[1] >= p[2] * 0.7 ? 'pos' : p[1] < p[2] * 0.35 ? 'neg' : '')).join('')}` : ''}
         ${r.challenge ? `<div class="section-title">Goals</div>${row(esc(challengeText(r.challenge)), r.challenge.done ? '+' + fmtMoney(r.challenge.reward) : 'missed', r.challenge.done ? 'pos' : 'neg')}${(r.goals || []).map(g => row(esc(goalText(g)), g.done ? '+' + fmtMoney(g.reward) : 'missed', g.done ? 'pos' : 'neg')).join('')}` : ''}
@@ -545,10 +546,30 @@ export class UI {
   pUpgrades() {
     const M = this.G.meta;
     const cur = EXPANSIONS[M.expansion], next = EXPANSIONS[M.expansion + 1];
-    let h = `<div class="section-title">Store size</div><div class="sel-card">Now: ${cur.w}×${cur.d}${M.floors > 1 ? ' on 2 floors' : ''} · rent ${fmtMoney(cur.rent)}/day`;
+    let h = `<div class="section-title">Store size</div><div class="sel-card">Now: ${cur.w}×${cur.d}${M.floors > 1 ? ' on 2 floors' : ''} · rent ${fmtMoney(M.mode === 'easy' ? 0 : cur.rent)}/day`;
+    if (M.chain) {
+      const { list, current, cost } = M.chain;
+      const can = this.G.host && M.phase === 'prep';
+      h = `<div class="section-title">Your chain · ${list.length}/5 stores</div>
+        <div class="sel-card">Shared cash · Only the current branch runs. Each branch can expand to two floors.
+        <p>Switch during prep as host, with empty hands and carts returned.</p>
+        ${list.map(b => `<p><b>#${b.id}</b> · Day ${b.day} · Lv ${b.level} · ${b.floors}F · ${b.units} units · Due ${fmtMoney(b.due)}
+        ${b.id === current ? '<strong> · Here</strong>' : `<button class="btn small" data-act="branch" data-id="${b.id}" ${can ? '' : 'disabled'}>Visit</button>`}</p>`).join('')}
+        ${cost ? `<button class="btn primary" data-act="branch" data-id="new" ${can && M.cash >= cost ? '' : 'disabled'}>Open branch #${list.length+1} · ${fmtMoney(cost)}</button>` : 'All five branches open!'}
+        </div>` + h;
+    }
+    if (M.rival) {
+      const { scores, rival, traffic } = M.rival;
+      h = `<div class="section-title">You vs FreshCo · ${traffic}% customer traffic</div>
+        <div class="sel-card">Each win adds 17 percentage points to traffic.
+        <table><thead><tr><th>Metric</th><th>You</th><th>FreshCo</th></tr></thead><tbody>
+        ${['Price vs suggested ↓','Service ↑','Cleanliness ↑','Stock ↑'].map((name,i) =>
+          `<tr><td>${name}</td><td>${!i && !scores[i] ? '—' : scores[i] + '%'}</td><td>${rival[i]}%</td></tr>`).join('')}
+        </tbody></table>Stock more varieties and units, clean spills and keep shoppers satisfied.</div>` + h;
+    }
     if (next) {
       const lock = M.level < next.level;
-      h += `<br><b>Next: ${next.floors ? 'A second floor with stairs' : `${next.w}×${next.d}`}</b> · rent becomes ${fmtMoney(next.rent)}/day<div class="btns"><button class="btn primary" data-act="expand" ${lock || M.cash < next.cost ? 'disabled' : ''}>${lock ? `Level ${next.level}` : `Expand for ${fmtMoney(next.cost)}`}</button></div><div class="note">Only while the store is closed.</div>`;
+      h += `<br><b>Next: ${next.floors ? 'A second floor with stairs' : `${next.w}×${next.d}`}</b> · rent becomes ${fmtMoney(M.mode === 'easy' ? 0 : next.rent)}/day<div class="btns"><button class="btn primary" data-act="expand" ${lock || M.cash < next.cost ? 'disabled' : ''}>${lock ? `Level ${next.level}` : `Expand for ${fmtMoney(next.cost)}`}</button></div><div class="note">Only while the store is closed.</div>`;
     } else h += '<br>Maximum size reached!';
     h += '</div><div class="section-title">Team upgrades</div><div class="cards">';
     for (const u of TEAM_UPGRADES) {
@@ -573,6 +594,7 @@ export class UI {
   }
 
   pBills() {
+    if (this.G.meta.mode === 'easy') return '<p class="note">Easy mode · Weekly bills are waived. Salaries cannot take your cash below zero.</p>';
     const M = this.G.meta;
     const bills = [...(M.bills || [])].sort((a, b) => (a.paid - b.paid) || b.day - a.day);
     let h = `<p class="note">Rent, electricity and maintenance are billed once a week. Pay within 3 days: late bills get a small fee, and 5 days late means eviction. Salaries are paid automatically.</p>`;
@@ -683,6 +705,7 @@ export class UI {
       case 'buyf': net.act('buyFurniture', { type: b.dataset.type, n: 1 }); break;
       case 'paybill': net.act('payBill', { id: +b.dataset.id }); break;
       case 'sale': net.act('sale', { accept: b.dataset.v === '1' }); break;
+      case 'branch': net.act('branch', { target: b.dataset.id === 'new' ? 'new' : Number(b.dataset.id) }); break;
       case 'expand': net.act('expand'); break;
       case 'price': {
         const pid = b.dataset.pid; const p = PRODUCT_MAP[pid]; const [lo, hi] = priceLimits(p);

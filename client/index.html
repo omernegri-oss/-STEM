@@ -28,6 +28,14 @@
           <div class="color-look"><div id="m-colors" class="color-row"></div><button id="m-look" class="btn">👕 Your look</button></div>
         </div>
         <div class="menu-actions">
+          <label for="m-mode">Game mode</label>
+          <select class="btn" id="m-mode" style="width:100%;color:#132f38;background:#edf9f4">
+            <option value="normal">Normal · $500</option>
+            <option value="easy">Easy · $1,000 · No debt</option>
+            <option value="hard">Hard · $500 · Rival market</option>
+            <option value="chain">Chain · $800 · Up to 5 stores</option>
+          </select>
+          <small id="mode-tip" aria-live="polite">The original supermarket experience.</small>
           <button id="m-create" class="btn big primary">New Store</button>
           <label class="check"><input type="checkbox" id="m-public" checked /> Show in open stores</label>
           <div class="join-row">

@@ -469,6 +469,10 @@ export function makeCar(color, kind = 'sedan', opts = {}) {
     add(new THREE.BoxGeometry(bodyPts[8][0] - bodyPts[4][0] - 0.1, 0.025, 0.012).translate((bodyPts[4][0] + bodyPts[8][0]) / 2, belt + 0.005, sz * (W / 2 + 0.004)), trimM, false);
     for (const x of [bodyPts[4][0] + 0.02, pil, bodyPts[7][0] - 0.05]) add(new THREE.BoxGeometry(0.008, belt - P.r * 0.95, 0.006).translate(x, (belt + P.r * 1.05) / 2, sz * (W / 2 + 0.002)), trimM, false);
     for (const x of [pil - 0.42, bodyPts[7][0] - 0.42]) add(new THREE.BoxGeometry(0.14, 0.025, 0.025).translate(x, belt - 0.09, sz * (W / 2 + 0.01)), chromeM, false);
+    // Beltline brightwork and a lower sill below the doors
+    const span = bodyPts[7][0] - bodyPts[4][0];
+    add(new THREE.BoxGeometry(span, 0.018, 0.016).translate(bodyPts[4][0] + span / 2, belt - 0.018, sz * (W / 2 + 0.006)), chromeM, false);
+    add(new THREE.BoxGeometry(P.wheels[1] - P.wheels[0] - 2 * ra, 0.021, 0.016).translate((P.wheels[1] + P.wheels[0]) / 2, bodyPts[0][1] + 0.09, sz * (W / 2 + 0.004)), chromeM, false);
     // mirror on a stalk at the front of the side window
     add(new THREE.BoxGeometry(0.05, 0.05, 0.12).translate(bodyPts[4][0] + 0.16, belt + 0.06, sz * (W / 2 + 0.05)), trimM, false, false);
     add(new THREE.BoxGeometry(0.11, 0.1, 0.17).translate(bodyPts[4][0] + 0.18, belt + 0.1, sz * (W / 2 + 0.15)), pm, false, false);

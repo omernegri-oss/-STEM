@@ -146,7 +146,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
   function render() { if (composer) composer.render(); else renderer.render(scene, camera); }
   window.addEventListener('resize', resize); resize();
 
-  function buildEnvironment(W, D) {
+  function buildEnvironment(W, D, rival = false) {
     state.W = W; state.D = D;
     env.clear(); state.streetLamps = []; state.windows = [];
     const r = rng(1234);
@@ -285,6 +285,17 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
       B(env, 1.3, 0.12, 0.4, 0x9ca3af, bx - w / 2 + 1.2, 0.06, fz - 0.2, { shadow: false });
       if (r() < 0.5) { // awning
         for (let k = 0; k < 4; k++) { const a = B(env, (w - 1) / 4, 0.05, 1.0, k % 2 ? 0xffffff : awnCols[(i + k) % 2 ? i % awnCols.length : (i + 1) % awnCols.length], bx - (w - 1) / 2 + (w - 1) / 8 + k * (w - 1) / 4, 2.6, fz - 0.4, { shadow: false }); a.rotation.x = 0.3; }
+      }
+      if (rival && x <= W / 2 && x + w > W / 2) {
+        const { tex, aspect } = textTexture('FreshCo  /  MARKET', { size: 64, pad: 18, radius: 2, bg: '#134836', color: '#fff7c2' });
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.4, (w - 0.4) / aspect), new THREE.MeshBasicMaterial({ map: tex }));
+        sign.rotation.y = Math.PI; sign.position.set(bx, 3.35, fz - 0.18); env.add(sign);
+        B(env, w - 2.6, 1.86, 0.12, 0, bx + 0.85, 1.26, fz - 0.12, { material: new THREE.MeshStandardMaterial({color:0x285751, emissive:0x244942, roughness:0.14}) });
+        for (let j = 0; j < 3; j++) {
+          const y = 0.54 + j * 0.53;
+          B(env, w - 2.6, 0.06, 0.12, 0xffd889, bx + 0.85, y, fz - 0.22);
+          for (let k = 0; k < 9; k++) B(env, (w - 2.9) / 10, 0.29, 0.05, [0xfc9956,0xffdc71,0x71d4bd][(j + Math.floor(k / 3)) % 3], bx + 0.85 + (k - 4) * (w - 2.7) / 9, y + 0.18, fz - 0.21);
+        }
       }
       x += w;
     }

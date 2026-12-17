@@ -1075,6 +1075,15 @@ export function packagingTexture(p) {
     g.fillStyle = S.layout === 'burst' ? '#0a3a1e' : '#ffffff'; g.textAlign = 'center'; g.font = '700 11px "Barlow Condensed", Arial, sans-serif';
     const t = (SIZE_FOR[p.id] || SIZES[p.shape] || '').split(' · ')[0].split(' '); t.slice(0, 2).forEach((s, i) => g.fillText(s, bx, by - (t.length > 1 ? 5 : 0) + i * 11));
   }
+  // Printed edge shading and a soft foil highlight, baked into the existing label atlas.
+  const finish = g.createLinearGradient(0, 0, W, 0);
+  finish.addColorStop(0, 'rgba(24,12,10,.19)');
+  finish.addColorStop(.09, 'rgba(255,255,255,.04)');
+  finish.addColorStop(.26, B?.film === 'paper' ? 'rgba(255,255,255,.05)' : 'rgba(255,255,255,.16)');
+  finish.addColorStop(.42, 'rgba(255,255,255,0)');
+  finish.addColorStop(.9, 'rgba(24,12,10,.02)');
+  finish.addColorStop(1, 'rgba(24,12,10,.19)');
+  g.fillStyle = finish; g.fillRect(0, 0, W, H);
   if (B?.film === 'frost') frostOver(g, W, H, r);
   if (B?.kind === 'standup') { g.strokeStyle = 'rgba(0,0,0,0.25)'; g.setLineDash([3, 2]); g.lineWidth = 1; g.beginPath(); g.moveTo(8, 7); g.lineTo(W - 8, 7); g.stroke(); g.setLineDash([]); } // where the zip runs
   g.fillStyle = '#fff'; g.fillRect(W - 74, H - 36, 62, 28); g.fillStyle = '#111';
@@ -1380,8 +1389,26 @@ function paint(key, W, H, fn, wrap = true) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   texCache2.set(key, t); return t;
 }
+// A separate colour layer keeps the peel pattern independent of the store lighting.
+function fruitSkin(p) {
+  const base = rgb(p.color);
+  return paint('skin-' + p.id, 256, 128, (u, v, o) => {
+    const patches = fbU(u,v,6,4,3,52);
+    const pores = fbU(u,v,85,48,2,53);
+    let c = base.map(x => x * (0.74 + patches * 0.35 + pores * 0.14));
+    if (p.id === 'bananas') {
+      c = mixc(c, [0.22,0.35,0.025], smooth(0.83,1,Math.abs(2*v-1)) * 0.6);
+      c = mixc(c, [0.17,0.055,0.012], smooth(0.8,0.91,pores) * 0.84);
+    } else if (p.id === 'tomatoes') {
+      c = mixc(c,[0.95,0.33,0.04], smooth(0.7,1,v) * patches);
+    } else {
+      c = mixc(c,[1,0.56,0.08], smooth(0.63,0.84,pores) * 0.48);
+    }
+    o[0]=c[0]; o[1]=c[1]; o[2]=c[2];
+  });
+}
 // apple skin: streaks running stem to base, a yellow-green flush, pale freckles
-const appleTex = (col) => paint('apple' + col, 128, 128, (u, v, o) => {
+const appleTex = (col) => paint('apple' + col, 256, 256, (u, v, o) => {
   const b = rgb(col), s = fbU(u, v, 30, 2.2, 3, 11), fl = fbU(u, v, 4, 1.5, 3, 12);
   let c = mixc(b, [b[0] * 0.55, b[1] * 0.5, b[2] * 0.5], s * 0.8);
   c = mixc(c, [0.75, 0.62, 0.12], smooth(0.62, 0.85, fl) * 0.45 + smooth(0.86, 1, v) * 0.35);
@@ -1645,7 +1672,9 @@ function roleMat(r, p) {
     case 'seal': { const cm = crimpMaps(); return Ph({ color: sealColour(p), map: cm.map, normalMap: cm.normalMap, roughnessMap: cm.roughnessMap, roughness: 1, metalness: BAGS[p.id]?.film === 'metal' ? 0.35 : 0.05, clearcoat: BAGS[p.id]?.film === 'frost' ? 0.15 : 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide }); }
     case 'side': return isTech(p) || ['box', 'flatbox', 'bag', 'pouch', 'appliance'].includes(p.shape) ? S({ map: sideTexture(p), roughness: 0.55 }) : Ph({ color: p.color, roughness: 0.4, clearcoat: 0.4 });
     case 'top': return S({ color: col.clone().multiplyScalar(0.85), roughness: 0.55 });
-    case 'plain': return Ph({ color: p.color, roughness: p.cat === 'meat' || p.cat === 'deli' ? 0.5 : 0.38, clearcoat: p.cat === 'produce' ? 0.6 : 0.25, clearcoatRoughness: 0.4 });
+    case 'plain':
+      if (p.id === 'bananas' || p.id === 'tomatoes') return Ph({ map: fruitSkin(p), roughness: p.id === 'bananas' ? 0.58 : 0.35, clearcoat: p.id === 'bananas' ? 0.1 : 0.44 });
+      return Ph({ color: p.color, roughness: p.cat === 'meat' || p.cat === 'deli' ? 0.5 : 0.38, clearcoat: p.cat === 'produce' ? 0.6 : 0.25, clearcoatRoughness: 0.4 });
     case 'glass': return Ph({ color: p.color, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08 });
     case 'cap': return Ph({ color: col.clone().lerp(new THREE.Color(0xffffff), 0.3), roughness: 0.35, clearcoat: 0.4 });
     case 'lid': return S({ color: brandAccent(p), metalness: 0.6, roughness: 0.32 });
@@ -1653,7 +1682,7 @@ function roleMat(r, p) {
       // the same colour lift as meat: tone mapping turns golden-brown crust salmon pink (no extra shader: cheese and meat use these)
       return punch(p.shape === 'crescent' ? Ph({ ...o, clearcoat: 0.45, clearcoatRoughness: 0.5, normalScale: new V2(1.2, 1.2) }) : S({ ...o, normalScale: new V2(1.1, 1.1) }), 1.35); }
     case 'apple': return Ph({ map: appleTex(p.color), roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.3 });
-    case 'peel': return Ph({ color: p.color, bumpMap: dimples(), bumpScale: 2.5, roughness: 0.55, clearcoat: 0.25 });
+    case 'peel': return Ph({ map: fruitSkin(p), bumpMap: dimples(), bumpScale: 2.5, roughness: 0.55, clearcoat: 0.25 });
     case 'potato': return S({ map: potatoTex(), bumpMap: pebbles(), bumpScale: 1.5, roughness: 0.9 });
     case 'avocado': return Ph({ color: p.color, bumpMap: pebbles(), bumpScale: 4, roughness: 0.6, clearcoat: 0.2 });
     case 'steak': case 'chick': case 'mince': {

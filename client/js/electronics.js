@@ -139,7 +139,22 @@ export function techFront(p) {
   // tall boxes: the name and features at the bottom (kept inside the face), the device above them
   const tx = wide ? W * 0.64 : W / 2, ty = wide ? H * 0.36 : Math.min(H * 0.77, H - 10 * u - (t.feats.length - 1) * 15 * u - size * 0.9 - 8 * u);
   const area = wide ? [W * 0.06, H * 0.12, W * 0.56, H * 0.8] : [W * 0.06, H * 0.13, W * 0.88, ty - size * 0.75 - H * 0.13];
+  // Studio backdrop with a soft contact shadow under the product illustration.
+  const [ax, ay, aw, ah] = area;
+  g.save();
+  g.translate(ax + aw * 0.5, ay + ah * 0.94);
+  g.scale(aw * 0.49, ah * 0.08);
+  const shadow = g.createRadialGradient(0,0,0,0,0,1);
+  shadow.addColorStop(0, 'rgba(6,16,35,.35)');
+  shadow.addColorStop(1, 'rgba(6,16,35,0)');
+  g.fillStyle = shadow; g.fillRect(-1,-1,2,2);
+  g.restore();
+  g.save(); g.shadowBlur = 6 * u; g.shadowColor = 'rgba(6,16,35,.22)'; g.shadowOffsetY = 3 * u;
   (DRAW[p.id] || DRAW.phone)(g, ...area);
+  g.restore();
+  const gloss = g.createLinearGradient(0,0,W,H);
+  for (const [pos,alpha] of [[0,.02],[.32,.04],[.33,.15],[.52,0],[1,.05]]) gloss.addColorStop(pos, 'rgba(255,255,255,' + alpha + ')');
+  g.fillStyle = gloss; g.fillRect(0,0,W,H);
   g.font = `700 ${size}px "Barlow", Arial, sans-serif`; g.fillStyle = t.ink; g.textAlign = wide ? 'left' : 'center';
   g.fillText(t.model, tx, ty);
   g.font = `500 ${Math.round(12 * u)}px "Barlow", Arial, sans-serif`; g.globalAlpha = 0.75;
@@ -196,6 +211,7 @@ let screenMats = null;
 function screens() {
   if (screenMats) return screenMats;
   const mk = (kind, seed, W, H) => {
+    W *= 2; H *= 2;
     const [c, g] = canvas(W, H);
     wallpaper(g, 0, 0, W, H, seed, kind); if (kind !== 'landscape') appGrid(g, 0, 0, W, H);
     const t = tex(c, 4);
@@ -208,7 +224,21 @@ function screens() {
 const M = {};
 const darkBody = () => (M.dark ||= new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.35, metalness: 0.5 }));
 const alu = () => (M.alu ||= new THREE.MeshStandardMaterial({ color: 0xb8bec7, roughness: 0.3, metalness: 0.8 }));
-const keys = () => (M.keys ||= new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.7 }));
+function keys() {
+  if (M.keys) return M.keys;
+  const [c, g] = canvas(560, 200);
+  g.fillStyle = '#606b7d'; g.fillRect(0,0,560,200);
+  for (let row = 0; row < 5; row++) {
+    for (let col = 0; col < 14; col++) {
+      const space = row === 4 && col === 4;
+      rr(g, col*40+2, row*40+2, space ? 236 : 36, 36, 5);
+      g.fillStyle = '#161b25'; g.fill();
+      g.fillStyle = '#c3d8ed'; g.fillRect(col*40+14, row*40+14, space ? 210 : 8, 3);
+      if (space) col += 5;
+    }
+  }
+  return M.keys = new THREE.MeshStandardMaterial({ map: tex(c), roughness: 0.58 });
+}
 const bezel = () => (M.bezel ||= new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.4, metalness: 0.3 }));
 const GEO = new Map();
 const boxG = (w, h, d) => { const k = `b${w},${h},${d}`; if (!GEO.has(k)) GEO.set(k, new THREE.BoxGeometry(w, h, d)); return GEO.get(k); };
@@ -221,6 +251,8 @@ export function demoPhone(parent, x, y, z) {
   box(g, 0.05, 0.012, 0.06, darkBody(), 0, 0.006, 0);
   const p = new THREE.Group(); p.position.set(0, 0.012, 0); p.rotation.x = -0.35; g.add(p);
   box(p, 0.072, 0.15, 0.008, darkBody(), 0, 0.075, 0);
+  box(p, 0.02, 0.005, 0.001, bezel(), 0, 0.14, 0.0046);
+  box(p, 0.002, 0.026, 0.004, alu(), 0.036, 0.095, 0);
   screen(p, 0.066, 0.142, screens().phone, 0, 0.075, 0.0042);
   return g;
 }
@@ -229,6 +261,7 @@ export function demoTablet(parent, x, y, z) {
   box(g, 0.08, 0.012, 0.08, darkBody(), 0, 0.006, 0);
   const p = new THREE.Group(); p.position.set(0, 0.012, -0.02); p.rotation.x = -0.45; g.add(p);
   box(p, 0.18, 0.25, 0.007, alu(), 0, 0.125, 0);
+  box(p, 0.008, 0.003, 0.001, bezel(), 0, 0.247, 0.0038);
   screen(p, 0.17, 0.24, screens().tablet, 0, 0.125, 0.0037);
   return g;
 }
@@ -236,6 +269,8 @@ export function demoLaptop(parent, x, y, z) {
   const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g);
   box(g, 0.32, 0.012, 0.22, alu(), 0, 0.006, 0);
   box(g, 0.28, 0.002, 0.1, keys(), 0, 0.013, -0.02);
+  box(g, 0.105, 0.001, 0.059, darkBody(), 0, 0.0125, 0.07);
+  box(g, 0.102, 0.001, 0.056, alu(), 0, 0.013, 0.07);
   const lid = new THREE.Group(); lid.position.set(0, 0.012, -0.11); lid.rotation.x = -0.25; g.add(lid);
   box(lid, 0.32, 0.21, 0.008, alu(), 0, 0.105, 0);
   screen(lid, 0.3, 0.19, screens().laptop, 0, 0.107, 0.0042);
@@ -246,6 +281,8 @@ export function demoTV(parent, x, y, z, w = 0.9, alt = false) {
   const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g);
   const h = +(w * 0.58).toFixed(3);
   box(g, w, h, 0.03, bezel(), 0, 0, 0);
+  box(g, w * 0.65, 0.006, 0.008, alu(), 0, -h / 2 + 0.004, 0.016);
+  box(g, 0.012, 0.004, 0.003, (M.led ||= new THREE.MeshBasicMaterial({ color: 0x64ffd4 })), w * 0.43, -h / 2 + 0.005, 0.016);
   screen(g, w - 0.02, h - 0.02, alt ? screens().tv2 : screens().tv, 0, 0, 0.0155);
   return g;
 }

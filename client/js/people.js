@@ -404,6 +404,10 @@ function face(f, L) {
     // big glossy oval eyes with a white glint
     add(f, ball(0.5, 12, 8), dark, [sd * 0.085, 0.025, 0.211], [0.062, 0.086, 0.042], [0, 0, 0], { smooth: true, rough: 0.25, shadow: false });
     add(f, ball(0.0115, 6, 4), 0xffffff, [sd * 0.085 + 0.012, 0.047, 0.232], 1, [0, 0, 0], { basic: true, shadow: false });
+    // Lower iris and reflected fill light
+    add(f, ball(0.5, 10, 6), L.hair === 0x111111 ? 0x386878 : 0x754b36, [sd * 0.085, 0.014, 0.227], [0.046, 0.05, 0.012], [0,0,0], { rough: 0.23, shadow: false });
+    add(f, ball(0.5, 8, 6), 0x171421, [sd * 0.085, 0.023, 0.232], [0.032, 0.038, 0.009], [0,0,0], { shadow: false });
+    add(f, ball(0.005, 6, 4), 0xb8e5ff, [sd * 0.085 - 0.01, 0.005, 0.234], 1, [0,0,0], { basic: true, shadow: false });
     const bw = L.browW ?? 1;
     add(f, caps(0.012 * bw, 0.05 * bw, 6), L.brows ?? L.hair, [sd * 0.088, 0.1, 0.205], [1, 1, 0.8], [0, 0, Math.PI / 2 + sd * (L.browTilt ?? 0)], { shadow: false });
     add(f, ball(0.5, 8, 6), L.skin, [sd * 0.246, -0.005, 0], [0.06, 0.1, 0.08]); // ears

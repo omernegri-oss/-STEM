@@ -359,6 +359,14 @@ async function ensureNet() {
   loading(false);
 }
 async function refreshLists() { if (net.online) return; try { await ensureNet(); net.send({ t: 'list' }); } catch {} }
+$('m-mode').onchange = e => {
+  $('mode-tip').textContent = {
+    normal: 'The original supermarket experience.',
+    easy: 'No weekly bills. Your balance stays at or above zero.',
+    hard: 'Beat FreshCo across the street on price, service, cleanliness and stock. Compare results under Upgrades.',
+    chain: 'One shared wallet. Visit Upgrades on the store computer to open or switch branches during prep.'
+  }[e.target.value];
+};
 $('m-create').onclick = async () => { initAudio(); await ensureNet(); net.send({ t: 'create', name: prefs.name || 'Player', color: prefs.color, isPublic: $('m-public').checked }); };
 $('m-join').onclick = async () => {
   initAudio(); const code = $('m-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -380,7 +388,7 @@ refreshLists();
 // lobby
 $('l-copy').onclick = () => { navigator.clipboard?.writeText(G.code); ui.toast('Store code copied. Send it to your friends.', 'info', ''); };
 $('l-leave').onclick = () => { net.send({ t: 'leave' }); G.code = ''; host.stop(); if (net.online) { location.reload(); return; } showScreen('menu'); refreshLists(); };
-$('l-start').onclick = () => net.send({ t: 'start' });
+$('l-start').onclick = () => net.send({ t: 'start', mode: $('m-mode').value });
 $('l-roles').innerHTML = Object.entries(PLAYER_ROLES).map(([k, r]) => `<button data-role="${k}" title="${esc(r.desc)}">${svg(ROLE_ICON[k] || 'users', 16)} ${esc(r.name)}</button>`).join('');
 $('l-roles').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; prefs.role = b.dataset.role; savePrefs(); net.send({ t: 'lobby', role: prefs.role }); };
 
@@ -427,9 +435,15 @@ net.on('saveCopy', async (m) => {
   } catch (e) { console.error('could not keep a copy of the store', e); }
 });
 net.on('w', (m) => {
-  const w = m.world; G.world = w;
-  const key = `${w.w}x${w.d}`;
-  if (key !== envKey) { envKey = key; S.buildEnvironment(w.w, w.d); outdoor.list = S.obstacles; if (build.active) build.showGrid(true); }
+  const w = m.world;
+  if (G.world && w.branch && G.world.branch !== w.branch) {
+    firstSnap = true;
+    ui.closePanel(); ui.cart = {};
+    me.x = w.doorX + 1; me.z = w.d - 2; me.floor = 0;
+  }
+  G.world = w;
+  const key = [w.w, w.d, w.mode].join('|');
+  if (key !== envKey) { envKey = key; S.buildEnvironment(w.w, w.d, w.mode === 'hard'); outdoor.list = S.obstacles; if (build.active) build.showGrid(true); }
   world.set(w);
   ui.markDirty(); if (build.active) build.render();
   if (!G.started) { G.started = true; enterGame(); }

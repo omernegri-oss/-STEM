@@ -50,6 +50,75 @@ export class Game {
     this.rebuildGrid();
   }
 
+  configureMode(mode) {
+    const s = this.s;
+    s.mode = ['easy','hard','chain'].includes(mode) ? mode : 'normal';
+    if (s.mode === 'easy') s.cash = 1000;
+    if (s.mode === 'chain') {
+      s.cash = 800;
+      s.branch = 1;
+      s.stores = [];
+    }
+  }
+
+  // Only the active branch advances. Inactive stores never contain nested portfolios.
+  branchView() {
+    const s = this.s;
+    if (s.mode !== 'chain') return null;
+    const list = [s, ...s.stores].map(b => ({
+      id: b.branch, day: b.day, level: b.level, floors: b.floors,
+      units: b.furniture.reduce((n,f) => n + (f.slots || []).reduce((v,x) => v + x.qty, 0), 0),
+      due: b.bills.reduce((n,x) => n + (x.paid ? 0 : x.total), 0)
+    })).sort((a,b) => a.id - b.id);
+    return { list, current: s.branch, cost: list.length < 5 ? 1000 * list.length : null };
+  }
+
+  changeBranch(player, target, fail) {
+    const s = this.s, view = this.branchView();
+    if (!view || !player.host || s.phase !== 'prep' || !this.nearComputer(player))
+      return fail('The host can manage branches at the computer during prep.');
+    if ([...this.players.values()].some(p => p.carry.length || p.station || p.cart))
+      return fail('Everyone must put down items, leave checkouts and return carts first.');
+    let next, cash = s.cash;
+    if (target === 'new') {
+      if (!view.cost || cash < view.cost) return fail('Cannot open another branch.');
+      cash = round2(cash - view.cost);
+      next = new Game(this.code).s;
+      Object.assign(next, { mode: 'chain', name: s.name, phase: 'prep', branch: view.list.length + 1 });
+    } else {
+      next = s.stores.find(b => b.branch === target);
+      if (!next) return false;
+    }
+    const current = this.serialize();
+    delete current.stores;
+    delete current.cash;
+    next.stores = [...s.stores.filter(b => b !== next), current];
+    next.cash = cash;
+    this.load(next);
+    this.rt.clear();
+    this.customers = []; this.walkers = []; this.pigeons = []; this.spawnAcc = 0;
+    for (const p of this.players.values()) Object.assign(p, { floor: 0, x: next.doorX + 1, z: next.d - 2, ready: false });
+    this.rebuildGrid(); this.dirtyWorld(); this.dirtyMeta();
+    this.hooks.save?.();
+    return true;
+  }
+
+  competition() {
+    const s = this.s, L = s.ledger;
+    const stocked = s.furniture.flatMap(f => f.broken ? [] : (f.slots || []))
+      .filter(x => x.qty > 0 && !x.expired && PRODUCT_MAP[x.pid]);
+    const ids = [...new Set(stocked.map(x => x.pid))];
+    const price = ids.length ? Math.round(100 * ids.reduce((n,id) => n + this.effPrice(id) / PRODUCT_MAP[id].price, 0) / ids.length) : 0;
+    const service = L.satN ? Math.round(L.satSum / L.satN) : 75;
+    const clean = Math.max(0, 100 - s.dirt.length * 15);
+    const units = stocked.reduce((n,x) => n + x.qty, 0);
+    const stock = Math.min(100, Math.round(50 * Math.min(1, ids.length / (2 + s.level)) + 50 * Math.min(1, units / (12 + 6 * s.level))));
+    const rival = [98 - (s.day % 3), 78, 90, 80];
+    const scores = [price, service, clean, stock];
+    const wins = scores.filter((v,i) => i ? v > rival[i] : v && v < rival[i]).length;
+    return { scores, rival, wins, traffic: 40 + wins * 17 };
+  }
+
   fresh() {
     const e = EXPANSIONS[0];
     this.s = {
@@ -201,6 +270,7 @@ export class Game {
 
   // ------------------------------------------------------------------ economy helpers
   spend(amount, field = 'other') {
+    if (this.s.mode === 'easy') amount = Math.min(amount, this.s.cash);
     this.s.cash = round2(this.s.cash - amount);
     this.s.ledger[field] = round2((this.s.ledger[field] || 0) + amount);
     this.dirtyMeta();
@@ -245,6 +315,7 @@ export class Game {
 
     switch (a) {
       // ---------------- naming
+      case 'branch': return this.changeBranch(player, m.target, fail);
       case 'nameDraft': {
         if (s.phase !== 'naming') return false;
         const name = String(m.name || '').slice(0, 28);
@@ -674,7 +745,7 @@ export class Game {
       case 'restart': {
         if (s.phase !== 'bankrupt') return false;
         const name = s.name;
-        this.customers = []; this.rt.clear(); this.fresh();
+        this.customers = []; this.rt.clear(); this.fresh(); this.configureMode(s.mode);
         this.s.name = name; this.s.phase = 'prep';
         for (const p of this.players.values()) { p.carry = []; p.station = null; p.floor = 0; }
         this.rebuildGrid(); this.dirtyWorld(); this.dirtyMeta();
@@ -1250,6 +1321,7 @@ export class Game {
     }
     if (s.upgrades.led) power *= 0.7;
     if (s.upgrades.cafe && s.floors > 1) income += 120;
+    if (s.mode === 'easy') return { rent: 0, power: 0, maint: 0, income };
     return { rent: EXPANSIONS[s.expansion].rent, power: Math.round(power), maint: Math.round(maint), income };
   }
 
@@ -1290,9 +1362,9 @@ export class Game {
     // rent, electricity & maintenance add up day by day and arrive as one bill a week (day 7, 14, 21...)
     const fc = this.fixedCosts();
     const u = (s.unbilled ||= { rent: 0, power: 0, maint: 0, days: 0 });
-    u.rent += fc.rent; u.power += fc.power; u.maint += fc.maint; u.days++;
+    if (s.mode !== 'easy') { u.rent += fc.rent; u.power += fc.power; u.maint += fc.maint; u.days++; }
     let bill = null;
-    if (s.day - (s.lastBillDay ?? 0) >= BILL_EVERY_DAYS) {
+    if (s.mode !== 'easy' && s.day - (s.lastBillDay ?? 0) >= BILL_EVERY_DAYS) {
       bill = { id: this.id(), day: s.day, due: s.day + 3, days: u.days, items: { rent: u.rent, power: u.power, maint: u.maint, late: 0 }, total: u.rent + u.power + u.maint, paid: false };
       s.bills.push(bill); s.bills = s.bills.filter(b => !b.paid || b.day > s.day - 6);
       s.lastBillDay = s.day; s.unbilled = { rent: 0, power: 0, maint: 0, days: 0 };
@@ -1467,6 +1539,7 @@ export class Game {
     if (s.saleActive) perHour *= 1.5;
     if (s.upgrades.loyalty) perHour *= 1.15;
     if (s.upgrades.adcampaign) perHour *= 1.25;
+    if (s.mode === 'hard') perHour *= this.competition().traffic / 100;
     this.spawnAcc = (this.spawnAcc || 0) + perHour * dMin / 60;
     while (this.spawnAcc >= 1 && this.customers.length < MAX_CUSTOMERS) { this.spawnAcc -= 1; spawnCustomer(this); }
     if (this.spawnAcc > 1) this.spawnAcc = 1;
@@ -1536,7 +1609,7 @@ export class Game {
   worldView() {
     const s = this.s;
     return {
-      name: s.name, w: s.w, d: s.d, doorX: s.doorX, floors: s.floors, cafe: !!(s.upgrades.cafe && s.floors > 1), gates: !!s.upgrades.gates, floor: s.floor, wall: s.wall, brand: s.brand, lighting: s.lighting, expansion: s.expansion,
+      mode: s.mode, branch: s.branch, name: s.name, w: s.w, d: s.d, doorX: s.doorX, floors: s.floors, cafe: !!(s.upgrades.cafe && s.floors > 1), gates: !!s.upgrades.gates, floor: s.floor, wall: s.wall, brand: s.brand, lighting: s.lighting, expansion: s.expansion,
       furniture: s.furniture.map(f => ({ id: f.id, type: f.type, x: f.x, z: f.z, rot: f.rot, floor: f.floor || 0, upg: f.upg, broken: f.broken, repair: f.repair || 0,
         open: !!f.open, techEta: f.techEta, temp: f.temp !== undefined ? Math.round(f.temp) : undefined, slots: f.slots, boxes: f.boxes,
         oven: f.oven ? { pid: f.oven.pid, ready: f.oven.left <= 0 } : undefined })),
@@ -1548,6 +1621,7 @@ export class Game {
   metaView() {
     const s = this.s;
     return {
+      mode: s.mode || 'normal', chain: this.branchView(), rival: s.mode === 'hard' ? this.competition() : null,
       name: s.name, nameDraft: s.nameDraft, nameVotes: s.nameVotes, phase: s.phase, day: s.day, cash: s.cash,
       xp: s.xp, level: s.level, rep: s.rep, appeal: this.appeal(), expansion: s.expansion, floors: s.floors,
       staff: s.staff.map(st => ({ id: st.id, name: st.name, role: st.role, skill: st.skill, speed: st.speed, salary: st.salary,

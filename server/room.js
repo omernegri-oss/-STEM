@@ -16,6 +16,7 @@ export class Room {
     this.players = new Map();
     this.nextPid = 1;
     this.started = false;
+    this.loaded = !!save;
     this.emptySince = null;
     this.tickN = 0;
     this.lastWorld = 0; this.lastMeta = 0;
@@ -127,6 +128,7 @@ export class Room {
       }
       case 'start': {
         if (!p.host || this.started) return;
+        if (!this.loaded) g.configureMode(msg.mode);
         this.started = true;
         this.sendLobby();
         for (const q of this.players.values()) this.sendFullState(q);

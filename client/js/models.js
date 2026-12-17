@@ -188,6 +188,10 @@ export function makeFurniture(type, f = {}) {
       const peg = new THREE.Mesh(new THREE.BoxGeometry(W - 0.06, h - 0.15, 0.025), pegboardMat(W, h)); peg.position.set(0, h / 2 + 0.07, -0.29); peg.castShadow = true; peg.receiveShadow = true; g.add(peg);
       const xs = [-W / 2 + 0.03, W / 2 - 0.03, ...[...new Set(regs.map(r => r.x1))].filter(x => x < W / 2 - 0.1).map(x => x + 0.03)];
       for (const x of xs) { B(g, 0.05, h, 0.05, 0, x, h / 2, -0.29, { material: upr }); B(g, 0.03, 0.35, 0.56, 0, x, 0.3, 0.01, { material: upr }); }
+      const strip = mat(0xfff4d8, { emissive: 0xffe2ac, ei: 0.8 });
+      for (const y of [...ys.slice(1), h]) {
+        B(g, W - 0.12, 0.014, 0.034, 0, 0, y - 0.03, 0.22, { material: strip, shadow: false });
+      }
       for (const y of ys) {
         B(g, W - 0.08, 0.022, 0.56, 0, 0, y - 0.011, -0.01, { material: steel });
         B(g, W - 0.08, 0.05, 0.016, 0xe5e7eb, 0, y - 0.022, 0.275, { material: mat(0xf3f4f6, { rough: 0.3 }) });
@@ -453,6 +457,11 @@ export function makeFurniture(type, f = {}) {
       B(g, W - 0.06, 0.5, 0.012, 0, 0, 0.47, 0.336, { material: panel });
       B(g, W - 0.06, 0.02, 0.014, 0, 0, 0.75, 0.337, { material: mat(0x14b8a6, { emissive: 0x0f766e, ei: 0.5 }), shadow: false });
       B(g, W, 0.04, 0.72, 0, 0, 0.86, 0, { material: steel });
+      // Recessed service grille and illuminated lane chevrons
+      for (let k = 0; k < 6; k++) B(g, 0.32, 0.014, 0.01, 0, -0.68, 0.36 + k * 0.04, 0.346, { material: black });
+      for (const x of [0.44, 0.58, 0.72]) for (const dir of [-1, 1]) {
+        B(g, 0.045, 0.16, 0.014, 0, x, 0.47 + dir * 0.064, 0.35, { material: mat(0x55edce, { emissive: 0x0b967c, ei: 0.65 }), shadow: false }).rotation.z = dir * 0.62;
+      }
       const belt = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.025, 0.42), beltMat()); belt.position.set(-0.42, 0.89, 0.06); belt.receiveShadow = true; g.add(belt);
       g.userData.belt = belt;
       for (const x of [-0.955, 0.115]) C(g, 0.016, 0.016, 0.42, 0, x, 0.889, 0.06, { material: steel, seg: 10 }).rotation.x = Math.PI / 2;

@@ -161,7 +161,9 @@ function watchPerf(dt) {
   fpsNow = perfN / perfT;
   const el = $('fps'); if (el && !el.hidden) el.textContent = Math.round(fpsNow) + ' FPS';
   perfT = 0; perfN = 0;
-  if (gfx === 'low' || !gfxAuto) return;
+  if (!gfxAuto) return;
+  S.adapt(fpsNow);
+  if (gfx === 'low') return;
   slowWindows = fpsNow < 24 ? slowWindows + 1 : 0;
   if (slowWindows >= 3) {
     slowWindows = 0;

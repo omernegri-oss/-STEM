@@ -60,17 +60,26 @@ function charger(parent, x, z, car, carX, obs) {
 
 // quality: 'low' (no shadows, no effects), 'medium' (shadows, one render pass: the default), 'high' (adds ambient
 // occlusion and bloom, which draw the whole scene again and need a good graphics card)
-const PIXEL_RATIO = { low: 1, medium: 1.25, high: 1.5 };
+const PIXEL_RATIO = { low: 1, medium: 1.5, high: 2 };
 export function createScene(canvas, { quality = 'medium' } = {}) {
   const low = quality === 'low';
   let level = quality;
   setTextureQuality(low);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !low, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, PIXEL_RATIO[quality]));
+  let scale = 1;
+  function applyRatio() {
+    const cap = Math.sqrt(4000000 / Math.max(1, innerWidth * innerHeight));
+    const ratio = Math.min(Math.max(level === 'high' ? 1.35 : 1, window.devicePixelRatio), PIXEL_RATIO[level], cap) * scale;
+    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+  }
+  function adapt(fps) {
+    const next = fps < 33 ? Math.max(0.75, scale - 0.125) : fps > 55 ? Math.min(1, scale + 0.125) : scale;
+    if (next !== scale) { scale = next; resize(); }
+  }
+  applyRatio();
   renderer.shadowMap.enabled = !low;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  // AgX: a photographic response curve (keeps bright packaging and lights from looking cartoon-saturated)
-  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
@@ -125,6 +134,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
   const state = { W: 12, D: 9, streetLamps: [], windows: [], obstacles: [] };
 
   function resize() {
+    applyRatio();
     const w = window.innerWidth, h = window.innerHeight;
     renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
     if (composer) { composer.setSize(w, h); composer.setPixelRatio(renderer.getPixelRatio()); }
@@ -390,7 +400,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     const lampOn = night > 0.3 || dusk > 0.6;
     for (const l of state.streetLamps) l.userData.bulb.material.emissiveIntensity = lampOn ? 1.5 : 0.1;
     for (const w of state.windows) w.emissiveIntensity = lampOn ? 0.7 : 0;
-    renderer.toneMappingExposure = 0.98 + night * 0.1;
+    renderer.toneMappingExposure = 0.84 + night * 0.19;
     return { night, dusk };
   }
 
@@ -402,13 +412,13 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     renderer.shadowMap.enabled = q !== 'low';
     const size = q === 'high' ? 2048 : 1024;
     if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, PIXEL_RATIO[q]));
+    scale = 1;
     scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); });
     if (q !== 'high') { if (composer) { try { composer.dispose(); } catch {} } composer = null; }
     else if (!composer) { try { makeComposer(); } catch { composer = null; } }
     resize();
   }
-  return { renderer, scene, camera, sun, hemi, resize, buildEnvironment, get obstacles() { return state.obstacles; }, updateLighting, setBlackout, setQuality, render, get composer() { return composer; }, get quality() { return level; } };
+  return { renderer, scene, camera, sun, hemi, adapt, resize, buildEnvironment, get obstacles() { return state.obstacles; }, updateLighting, setBlackout, setQuality, render, get composer() { return composer; }, get quality() { return level; } };
 }
 
 export function tileTexture(a, b, px = 64, n = 2, opts = {}) {

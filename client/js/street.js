@@ -1,3 +1,4 @@
+import { footprint } from './footprint.js';
 // Street props built to look like the real thing instead of toy blocks: leafy trees with bark and
 // branches, and cars with a proper body shape, tinted glass, tyres with rims and lights.
 import * as THREE from 'three';
@@ -147,9 +148,9 @@ function leafCardTexture() {
 // rounded sidewalls, alloy or steel rim, a dark brake disc behind the spokes) so they can spin and steer.
 // Lights: parked cars use plain lamps; cars that drive use "live" lamps that glow at night and brake lights
 // that the driving code switches on.
-const glassM = new THREE.MeshPhysicalMaterial({ color: 0x0f161c, roughness: 0.04, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.8 });
+const glassM = new THREE.MeshPhysicalMaterial({ color: 0x23445a, roughness: 0.04, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.8 });
 const tyreM = new THREE.MeshStandardMaterial({ color: 0x171717, roughness: 0.88 });
-const rimM = new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.22, metalness: 0.92 });
+const rimM = new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.22, metalness: 0.68 });
 const steelRimM = new THREE.MeshStandardMaterial({ color: 0xd9dadb, roughness: 0.45, metalness: 0.35 });
 const darkM = new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.7, metalness: 0.2 });
 const trimM = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.55 });
@@ -342,9 +343,9 @@ function wheelParts(r, w, style) {
   const key = r + '|' + w + '|' + style; if (wheelCache.has(key)) return wheelCache.get(key);
   const rr = r * (style === 'steel' ? 0.6 : 0.64);
   const prof = [[rr * 0.97, -w / 2], [r - 0.05, -w / 2], [r - 0.012, -w / 2 + 0.03], [r, -w / 2 + 0.065], [r, w / 2 - 0.065], [r - 0.012, w / 2 - 0.03], [r - 0.05, w / 2], [rr * 0.97, w / 2]];
-  const tyre = new THREE.LatheGeometry(prof.map(([a, b]) => new THREE.Vector2(a, b)), 22).rotateX(Math.PI / 2);
+  const tyre = new THREE.LatheGeometry(prof.map(([a, b]) => new THREE.Vector2(a, b)), 32).rotateX(Math.PI / 2);
   const parts = [];
-  const lip = new THREE.TorusGeometry(rr, 0.02, 4, 20).translate(0, 0, w * 0.36); parts.push(lip);
+  const lip = new THREE.TorusGeometry(rr, 0.014, 6, 32).translate(0, 0, w * 0.36); parts.push(lip);
   parts.push(new THREE.CylinderGeometry(rr, rr, w * 0.7, 18, 1, true).rotateX(Math.PI / 2));
   const dark = [new THREE.CircleGeometry(rr, 18).translate(0, 0, w * 0.05)];
   if (style === 'steel') {
@@ -353,10 +354,10 @@ function wheelParts(r, w, style) {
     for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; parts.push(new THREE.CylinderGeometry(0.018, 0.018, 0.05, 6).rotateX(Math.PI / 2).translate(Math.cos(a) * rr * 0.3, Math.sin(a) * rr * 0.3, w * 0.29)); }
     for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3 + 0.3; dark.push(new THREE.CircleGeometry(rr * 0.11, 10).translate(Math.cos(a) * rr * 0.72, Math.sin(a) * rr * 0.72, w * 0.225)); }
   } else {
-    for (let k = 0; k < 5; k++) {
-      const a = k * Math.PI * 2 / 5;
-      parts.push(new THREE.BoxGeometry(rr * 0.9, 0.055, 0.04).translate(rr * 0.5, 0, w * 0.3).rotateZ(a));
-      parts.push(new THREE.BoxGeometry(rr * 0.85, 0.03, 0.035).translate(rr * 0.52, 0, w * 0.29).rotateZ(a + 0.16));
+    for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI / 4;
+      parts.push(new THREE.BoxGeometry(rr * 0.9, 0.032, 0.04).translate(rr * 0.5, 0, w * 0.3).rotateZ(a));
+      parts.push(new THREE.BoxGeometry(rr * 0.85, 0.018, 0.035).translate(rr * 0.52, 0, w * 0.29).rotateZ(a + 0.16));
     }
     parts.push(new THREE.CylinderGeometry(0.075, 0.085, 0.07, 12).rotateX(Math.PI / 2).translate(0, 0, w * 0.32));
     parts.push(new THREE.CylinderGeometry(0.035, 0.035, 0.02, 12).rotateX(Math.PI / 2).translate(0, 0, w * 0.37));
@@ -413,6 +414,7 @@ export function makeCar(color, kind = 'sedan', opts = {}) {
   const belt = bodyPts[4][1], roof = Math.max(...bodyPts.map(p => p[1]));
   const bend = bender(L, belt, roof);
   const car = new THREE.Group();
+  footprint(car,L*1.32,W*1.42);
   const shell = new THREE.Group(); shell.position.set(0, P.r + 0.05, 0); car.add(shell); // pitches when braking
   const body = new THREE.Group(); body.position.set(-L / 2, -(P.r + 0.05), 0); shell.add(body);
   const add = (geo, material, shadow = true, bent = true) => { const m = new THREE.Mesh(bent ? bend(geo) : geo, material); m.castShadow = shadow; m.receiveShadow = true; body.add(m); return m; };
@@ -481,6 +483,17 @@ export function makeCar(color, kind = 'sedan', opts = {}) {
   }
   // front: grille, lamps, bumper, number plate
   const yF = bodyPts[1][1], yR = bodyPts[bodyPts.length - 3][1];
+  const accents = [];
+  if (!P.ev && !P.intake) for (let i=0;i<5;i++)
+    accents.push(new THREE.BoxGeometry(0.014,0.009,W*0.408).translate(-0.041,yF-0.18+i*0.027,0));
+  for (const side of [-1,1]) {
+    const z = side*(W/2-0.3);
+    accents.push(new THREE.BoxGeometry(0.027,0.019,0.4).translate(-0.065,yF-0.124,z));
+    accents.push(new THREE.BoxGeometry(0.024,0.036,0.255).translate(-0.088,y0+0.07,z));
+    const span=P.wheels[1]-P.wheels[0]-2*ra;
+    accents.push(new THREE.BoxGeometry(span,0.036,0.028,8).translate((P.wheels[0]+P.wheels[1])/2,y0+0.09,side*(W/2+0.005)));
+  }
+  add(mergeGeometries(accents,false),rimM,false);
   if (P.intake) { // a big oval intake with a bright surround, and two lower side intakes
     add(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 24).rotateZ(Math.PI / 2).scale(1, 1, 1.25).translate(-0.01, bodyPts[0][1] + 0.16, 0), darkM, false);
     add(new THREE.TorusGeometry(0.2, 0.018, 6, 28).rotateY(Math.PI / 2).scale(1, 1, 1.25).translate(-0.03, bodyPts[0][1] + 0.16, 0), chromeM, false);

@@ -1392,15 +1392,15 @@ function paint(key, W, H, fn, wrap = true) {
 // A separate colour layer keeps the peel pattern independent of the store lighting.
 function fruitSkin(p) {
   const base = rgb(p.color);
-  return paint('skin-' + p.id, 256, 128, (u, v, o) => {
+  return paint('skin-' + p.id, 384, 192, (u, v, o) => {
     const patches = fbU(u,v,6,4,3,52);
     const pores = fbU(u,v,85,48,2,53);
-    let c = base.map(x => x * (0.74 + patches * 0.35 + pores * 0.14));
+    let c = base.map(x => x * ((0.5 + patches * 0.62 + pores * 0.34) * (0.54 + 0.46 * Math.sin(Math.PI*v))));
     if (p.id === 'bananas') {
       c = mixc(c, [0.22,0.35,0.025], smooth(0.83,1,Math.abs(2*v-1)) * 0.6);
-      c = mixc(c, [0.17,0.055,0.012], smooth(0.8,0.91,pores) * 0.84);
+      c = mixc(c, [0.17,0.055,0.012], smooth(0.7,0.87,pores) * 0.84);
     } else if (p.id === 'tomatoes') {
-      c = mixc(c,[0.95,0.33,0.04], smooth(0.7,1,v) * patches);
+      c = mixc(c,[0.95,0.33,0.04], smooth(0.53,0.98,v) * patches);
     } else {
       c = mixc(c,[1,0.56,0.08], smooth(0.63,0.84,pores) * 0.48);
     }
@@ -1412,7 +1412,10 @@ const appleTex = (col) => paint('apple' + col, 256, 256, (u, v, o) => {
   const b = rgb(col), s = fbU(u, v, 30, 2.2, 3, 11), fl = fbU(u, v, 4, 1.5, 3, 12);
   let c = mixc(b, [b[0] * 0.55, b[1] * 0.5, b[2] * 0.5], s * 0.8);
   c = mixc(c, [0.75, 0.62, 0.12], smooth(0.62, 0.85, fl) * 0.45 + smooth(0.86, 1, v) * 0.35);
-  if (vn(u * 70, v * 40, 13) > 0.9) c = mixc(c, [0.95, 0.85, 0.55], 0.45);
+  const stripe = Math.sin(194 * u + 14 * fl + 5 * s);
+  c = mixc(c,[0.28,0.006,0.008],smooth(0.12,1,stripe)*s*0.85);
+  c = mixc(c,[1,0.45,0.028],smooth(0.5,0.87,fl)*0.56);
+  if (vn(u * 70, v * 40, 13) > 0.84) c = mixc(c, [0.95, 0.85, 0.55], 0.45);
   o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
 });
 const POT = { dark: rgb(0x8f6638), light: rgb(0xbf9862), eye: rgb(0x4d3119) }, SAL = { a: rgb(0x6e1214), b: rgb(0x9a2326) };

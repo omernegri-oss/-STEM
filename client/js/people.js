@@ -1,3 +1,4 @@
+import { footprint } from './footprint.js';
 // Toy-style people: chunky, soft, low-poly (flat-shaded facets), big heads, short legs, mitten hands.
 //
 // A drop-in replacement for makeCharacter / lookFromSeed / animateCharacter in models.js, with the same exports and
@@ -17,7 +18,7 @@ import { SKIN_TONES, HAIR_COLOURS, CLOTH, INKS, cleanSkin, hasPrint } from '/sha
 import { drawPrint, randomPrint } from './prints.js';
 import { detailed } from './detail.js';
 
-const BASE = 1.2; // the body is modelled ~1.4 units tall and scaled up to game size
+const BASE = 1.045;
 
 // ------------------------------------------------------------------ shared materials and shapes
 const mats = new Map();
@@ -309,25 +310,26 @@ function buildCharacter(look) {
     cloth: new Set([L.pants, L.shirt, L.jacket, L.sleeve, typeof L.skirt === 'number' ? L.skirt : null, L.apron, L.legs, L.cuffs, L.stripe].filter(c => c != null)) };
   const root = joint(g); root.scale.setScalar(L.scale ?? 1);
   const body = joint(root); body.scale.setScalar(BASE);
-  const W = L.width, D = L.depth, prof = L.buff ? BUFF : SHIRT, skin = L.skin;
+  const W = L.width * 0.79, D = L.depth * 0.81, prof = L.buff ? BUFF : SHIRT, skin = L.skin;
   const R = y => radiusAt(prof, y);
   const P = { L, g, root, body, W, D, R, fz: y => R(y) * 0.8 * D, sx: y => R(y) * W };
 
-  // hips and legs: short and thick, big round shoes
-  const hips = joint(body, [0, 0.3, 0]); P.hips = hips;
+  // hips and legs: tapered trousers and trainers
+  const hips = joint(body, [0, 0.71, 0]); P.hips = hips;
   add(hips, lathe(HIPS), L.pants, [0, 0, 0], [W, 1, 0.82 * D]);
   if (L.skirt) add(hips, cyl(0.285, 0.35, 0.28, 14, true), L.skirt, [0, -0.03, 0], [W, 1, 0.84 * D], [0, 0, 0], { double: true });
   for (const sd of [-1, 1]) {
     const hip = joint(hips, [sd * 0.12 * W, 0, 0]);
     const legC = L.shorts ? skin : (L.legs ?? L.pants);
-    add(hip, caps(0.09, 0.06), legC, [0, -0.06, 0]);
-    if (L.shorts) add(hip, cyl(0.106, 0.112, 0.13, 10), L.pants, [0, -0.04, 0]);
-    const knee = joint(hip, [0, -0.13, 0]);
-    add(knee, ball(0.088, 10, 8), legC);
-    if (L.socks) add(knee, cyl(0.093, 0.093, 0.07, 10), L.socks, [0, -0.05, 0]);
-    if (L.cuffs) add(knee, cyl(0.1, 0.1, 0.05, 10), L.cuffs, [0, -0.03, 0]);
-    add(knee, ball(0.5, 10, 7), L.shoes, [0, -0.1, 0.045], [0.21, 0.14, 0.33]);
-    add(knee, ball(0.5, 12, 6), L.sole ?? 0x3b3430, [0, -0.152, 0.045], [0.205, 0.045, 0.335]);
+    add(hip, cyl(0.097, 0.069, 0.345, 12), legC, [0,-0.1725,0]);
+    if (L.shorts) add(hip, cyl(0.108,0.102,0.24,12), L.pants,[0,-0.1,0]);
+    const knee = joint(hip,[0,-0.345,0]);
+    add(knee, ball(0.069,10,6), legC);
+    add(knee, lathe([[0.054,-0.31],[0.06,-0.21],[0.076,-0.105],[0.069,0]]), legC);
+    if (L.socks || L.cuffs) add(knee,cyl(0.065,0.064,0.064,10),L.cuffs || L.socks,[0,-0.245,0]);
+    add(knee,ball(0.5,12,8),L.shoes,[0,-0.31,0.045],[0.158,0.118,0.28]);
+    add(knee,ball(0.5,12,6),L.sole ?? 0x393535,[0,-0.355,0.045],[0.16,0.05,0.285]);
+    for (const z of [0.055,0.08,0.105]) add(knee,box(0.082,0.009,0.012),L.sole ?? 0xe7ded2,[0,-0.252-(z-0.055)*0.12,z]);
     P[sd < 0 ? 'legL' : 'legR'] = hip; P[sd < 0 ? 'kneeL' : 'kneeR'] = knee;
   }
 
@@ -344,25 +346,25 @@ function buildCharacter(look) {
   // arms: shoulder ball, upper arm, elbow, forearm, a mitten hand with a thumb
   const ar = L.arm ?? 0.068, sleeve = (patM && !L.sleeve) ? patM : L.jacket ?? L.sleeve ?? L.shirt;
   for (const sd of [-1, 1]) {
-    const sh = joint(torso, [sd * (R(0.3) * W + ar * 0.65), 0.465, 0]);
-    add(sh, ball(ar * 1.12, 10, 8), L.sleeves === 'none' ? skin : sleeve);
-    add(sh, caps(ar * 1.03, 0.1), L.sleeves === 'long' ? sleeve : skin, [0, -0.09, 0]);
+    const sh = joint(torso, [sd * (R(0.3) * W + ar * 0.43), 0.465, 0]);
+    add(sh, ball(ar * 1.04, 10, 8), L.sleeves === 'none' ? skin : sleeve);
+    add(sh, caps(ar * 1.03, 0.18), L.sleeves === 'long' ? sleeve : skin, [0, -0.13, 0]);
     if (L.sleeves === 'short') add(sh, cyl(ar * 1.14, ar * 1.2, 0.11, 10), sleeve, [0, -0.05, 0]);
-    const el = joint(sh, [0, -0.18, 0]);
+    const el = joint(sh, [0, -0.26, 0]);
     const fore = L.sleeves === 'long' ? sleeve : skin;
     add(el, ball(ar * 0.99, 10, 8), fore);
-    add(el, caps(ar * 0.97, 0.08), fore, [0, -0.07, 0]);
-    if (L.cuff && L.sleeves === 'long') add(el, cyl(ar * 1.05, ar * 1.05, 0.03, 10), L.cuff, [0, -0.115, 0]);
-    const hand = group(el, [0, -0.175, 0]);
-    add(hand, ball(0.5, 10, 8), L.gloves ?? skin, [0, 0, 0], [0.15, 0.165, 0.135]);
+    add(el, caps(ar * 0.92, 0.151), fore, [0, -0.107, 0]);
+    if (L.cuff && L.sleeves === 'long') add(el, cyl(ar * 1.05, ar * 1.05, 0.03, 10), L.cuff, [0, -0.19, 0]);
+    const hand = group(el, [0, -0.245, 0]);
+    add(hand, ball(0.5, 10, 8), L.gloves ?? skin, [0, 0, 0], [0.112, 0.163, 0.105]);
     add(hand, ball(0.032, 8, 6), L.gloves ?? skin, [-sd * 0.05, 0.025, 0.045]); // thumb
     P[sd < 0 ? 'armL' : 'armR'] = sh; P[sd < 0 ? 'elbowL' : 'elbowR'] = el; P[sd < 0 ? 'handL' : 'handR'] = hand;
   }
 
   // head: big and round; face, hair and hats live in a group scaled with the head size
-  const hs = L.headS ?? 1;
-  const head = joint(torso, [0, 0.585 + 0.235 * hs, 0]); P.head = head;
-  const f = group(head); f.scale.setScalar(hs);
+  const hs = (L.headS ?? 1) * 0.69;
+  const head = joint(torso, [0, 0.61 + 0.235 * hs, 0]); P.head = head;
+  const f = group(head); f.scale.set(hs * 0.88, hs * 1.06, hs);
   add(f, ball(0.25, 16, 12), skin, [0, 0, 0], [1, 0.96, 0.94]);
   P.mouth = face(f, L);
   hair(f, L);
@@ -377,8 +379,8 @@ function buildCharacter(look) {
   const side = group(root, [(R(0.3) * W + 0.16) * BASE, 0.11, 0.04]); side.rotation.y = Math.PI / 2; P.side = side;
 
   g.userData.parts = P;
-  g.userData.hipY = 0.3;
-  g.userData.handY = -0.175; // the mitten, on the forearm (elbow) joint: the game hangs the baton and the mop there
+  g.userData.hipY = 0.71;
+  g.userData.handY = -0.245; // the mitten, on the forearm (elbow) joint: the game hangs the baton and the mop there
   g.userData.phase = rng((L.skin ^ L.shirt) >>> 0)() * 6;
   animateCharacter(g, 0, false, 'walk');
   // the thing in the left hand; some keep the arm in a fixed pose (phone, coffee, cane...)
@@ -387,6 +389,7 @@ function buildCharacter(look) {
   g.userData.arm = null;
   animateCharacter(g, 0, false, 'walk');
   mergeJoints(g);
+  footprint(g,0.93,0.64,2);
   CUR = null;
   return g;
 }
@@ -401,18 +404,18 @@ export function disposeCharacter(obj) {
 function face(f, L) {
   const dark = 0x1f1a24;
   for (const sd of [-1, 1]) {
-    // big glossy oval eyes with a white glint
-    add(f, ball(0.5, 12, 8), dark, [sd * 0.085, 0.025, 0.211], [0.062, 0.086, 0.042], [0, 0, 0], { smooth: true, rough: 0.25, shadow: false });
-    add(f, ball(0.0115, 6, 4), 0xffffff, [sd * 0.085 + 0.012, 0.047, 0.232], 1, [0, 0, 0], { basic: true, shadow: false });
-    // Lower iris and reflected fill light
-    add(f, ball(0.5, 10, 6), L.hair === 0x111111 ? 0x386878 : 0x754b36, [sd * 0.085, 0.014, 0.227], [0.046, 0.05, 0.012], [0,0,0], { rough: 0.23, shadow: false });
-    add(f, ball(0.5, 8, 6), 0x171421, [sd * 0.085, 0.023, 0.232], [0.032, 0.038, 0.009], [0,0,0], { shadow: false });
-    add(f, ball(0.005, 6, 4), 0xb8e5ff, [sd * 0.085 - 0.01, 0.005, 0.234], 1, [0,0,0], { basic: true, shadow: false });
+    const eye = group(f,[sd*0.084,0.019,0.218]); eye.rotation.y = sd*0.33;
+    add(eye,ball(0.5,12,8),dark,[0,0.005,0],[0.092,0.052,0.029]);
+    add(eye,ball(0.5,12,8),0xfff6e9,[0,0,0.003],[0.09,0.048,0.03]);
+    add(eye,ball(0.5,10,6),L.hair % 2 ? 0x476d72 : 0x75462a,[0,0,0.016],[0.043,0.044,0.011]);
+    add(eye,ball(0.013,8,6),dark,[0,0,0.016]);
+    add(eye,ball(0.005,6,4),0xffffff,[0.006,0.007,0.028],1,[0,0,0],{basic:true});
     const bw = L.browW ?? 1;
-    add(f, caps(0.012 * bw, 0.05 * bw, 6), L.brows ?? L.hair, [sd * 0.088, 0.1, 0.205], [1, 1, 0.8], [0, 0, Math.PI / 2 + sd * (L.browTilt ?? 0)], { shadow: false });
+    add(f, caps(0.012 * bw, 0.05 * bw, 6), L.brows ?? L.hair, [sd * 0.088, 0.077, 0.209], [1, 1, 0.8], [0, 0, Math.PI / 2 + sd * (L.browTilt ?? 0)], { shadow: false });
     add(f, ball(0.5, 8, 6), L.skin, [sd * 0.246, -0.005, 0], [0.06, 0.1, 0.08]); // ears
     if (L.blush) add(f, ball(0.5, 8, 6), 0xf29a8e, [sd * 0.14, -0.045, 0.188], [0.07, 0.038, 0.03], [0, 0, 0], { shadow: false });
   }
+  add(f, ball(0.5,10,6),L.skin,[0,0,0.23],[0.047,0.117,0.05]);
   add(f, ball(L.noseR ?? 0.036, 8, 6), L.noseC ?? L.skin, [0, -0.018, 0.232]);
   const mz = L.beard === 'full' ? 0.254 : L.beard === 'stubble' ? 0.238 : 0.218, mc = 0x5b2126;
   switch (L.mouth ?? 'smile') {
@@ -682,8 +685,8 @@ function dress(P, L) {
     case 'buttons': for (const y of [0.16, 0.26, 0.36, 0.45]) add(t, ball(0.018, 6, 4), 0xf7ecd2, onFront(P, 0, y, 0.004)); break;
     case 'pearls': for (let i = -5; i <= 5; i++) { const a = i / 5 * 1.15, x = Math.sin(a) * 0.13, y = 0.535 - Math.cos(a) * 0.075; add(t, ball(0.016, 6, 4), 0xfdfbf5, onFront(P, x, y, 0.01), 1, [0, 0, 0], { rough: 0.3 }); } break;
     case 'hoodie':
-      add(t, torus(0.16, 0.07, Math.PI * 2, 14), L.shirt, [0, 0.585, -0.02], [P.W, 1, 1], [Math.PI / 2, 0, 0]);
-      add(t, ball(0.5, 10, 8), L.shirt, [0, 0.63, -0.16], [0.38, 0.24, 0.2]);
+      add(t, torus(0.147, 0.038, Math.PI * 2, 14), L.shirt, [0, 0.565, -0.02], [P.W, 0.8, 1], [Math.PI / 2, 0, 0]);
+      add(t, ball(0.5, 10, 8), L.shirt, [0, 0.57, -0.16], [0.32, 0.17, 0.2]);
       add(t, box(0.3 * P.W, 0.13, 0.03), shade(L.shirt, 0.88), onFront(P, 0, 0.17, 0.0));
       for (const sd of [-1, 1]) add(t, cyl(0.008, 0.008, 0.15, 5), 0xf4f1ea, onFront(P, sd * 0.05, 0.48, 0.02));
       break;
@@ -879,7 +882,7 @@ function mergeJoints(g) {
 const RIGHT_ONLY = new Set(['wave', 'point', 'thumbs', 'nod', 'basket', 'walk']);
 // two-bone leg: thigh LEG_A, shin to the sole LEG_B (model units). Returns [hip, knee] rotations that put the sole at
 // (z forward, y up) from the hip joint, knee bending forwards.
-const LEG_A = 0.13, LEG_B = 0.1745;
+const LEG_A = 0.345, LEG_B = 0.38;
 function legIK(z, y) {
   const d = Math.max(0.05, Math.min(Math.hypot(z, y), (LEG_A + LEG_B) * 0.999));
   const al = Math.atan2(z, -y);

@@ -211,9 +211,33 @@ let screenMats = null;
 function screens() {
   if (screenMats) return screenMats;
   const mk = (kind, seed, W, H) => {
-    W *= 2; H *= 2;
+    W *= 4; H *= 4;
     const [c, g] = canvas(W, H);
-    wallpaper(g, 0, 0, W, H, seed, kind); if (kind !== 'landscape') appGrid(g, 0, 0, W, H);
+    const sky = g.createLinearGradient(0,0,0,H);
+    sky.addColorStop(0,seed%2 ? '#201953' : '#005187');
+    sky.addColorStop(0.42,'#f79070'); sky.addColorStop(0.62,'#ffe5ab'); sky.addColorStop(1,'#27477b');
+    g.fillStyle=sky; g.fillRect(0,0,W,H);
+    g.fillStyle='#fff7ce'; g.beginPath(); g.arc(W*0.68,H*0.42,H*0.085,0,Math.PI*2); g.fill();
+    for (let layer=0;layer<5;layer++) {
+      g.fillStyle=['#cc6867','#914567','#52385e','#252d52','#0a1930'][layer];
+      g.beginPath(); g.moveTo(0,H);
+      for (let i=0;i<=W;i++) {
+        const u=i/W, a=u*9+layer*8+seed;
+        g.lineTo(i,H*(0.48+0.095*layer+Math.sin(a)*0.084+Math.sin(a*3.2)*0.026+Math.sin(a*12)*0.009+Math.sin(i*43)*0.004));
+      }
+      g.lineTo(W,H); g.fill();
+    }
+    if (kind !== 'landscape') {
+      g.textAlign='center'; g.fillStyle='white'; g.font='500 '+Math.round(H*0.107)+'px Arial';
+      g.fillText('09:41',W/2,H*0.235);
+      const d=Math.min(H*0.085,W*0.138);
+      g.fillStyle='#ffffff40'; rr(g,W/2-2.9*d,H-1.64*d,5.8*d,1.36*d,d*0.35); g.fill();
+      ['#1289ff','#fb6939','#1ac07b','#8654dd'].forEach((color,i)=>{
+        const x=W/2+(i-1.5)*d*1.36;
+        g.fillStyle=color; rr(g,x-d/2,H-1.48*d,d,d,d*0.24); g.fill();
+        g.fillStyle='white'; g.font='bold '+d*0.67+'px Arial'; g.fillText(['@','▶','☎','♫'][i],x,H-0.76*d);
+      });
+    }
     const t = tex(c, 4);
     return new THREE.MeshStandardMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.55, roughness: 0.25 });
   };

@@ -183,30 +183,30 @@ export function makeFurniture(type, f = {}) {
       // metal gondola shelving: kick plate, pegboard back, steel decks with price rails, header
       const h = type === 'shelf_large' ? 1.9 : type === 'endcap' ? 1.48 : 1.7;
       const regs = slotRegions(type), ys = [...new Set(regs.map(r => r.y))];
-      const steel = mat(0xdfe3e8, { metal: 0.55, rough: 0.35 }), upr = mat(0x4b5563, { metal: 0.6, rough: 0.4 });
+      const steel = mat(0x405361, { metal: 0.55, rough: 0.35 }), upr = mat(0x4b5563, { metal: 0.6, rough: 0.4 });
       B(g, W - 0.02, 0.15, 0.03, 0x2d333b, 0, 0.075, 0.3, { material: mat(0x2d333b, { metal: 0.4, rough: 0.5 }) });
       const peg = new THREE.Mesh(new THREE.BoxGeometry(W - 0.06, h - 0.15, 0.025), pegboardMat(W, h)); peg.position.set(0, h / 2 + 0.07, -0.29); peg.castShadow = true; peg.receiveShadow = true; g.add(peg);
       const xs = [-W / 2 + 0.03, W / 2 - 0.03, ...[...new Set(regs.map(r => r.x1))].filter(x => x < W / 2 - 0.1).map(x => x + 0.03)];
       for (const x of xs) { B(g, 0.05, h, 0.05, 0, x, h / 2, -0.29, { material: upr }); B(g, 0.03, 0.35, 0.56, 0, x, 0.3, 0.01, { material: upr }); }
       const strip = mat(0xfff4d8, { emissive: 0xffe2ac, ei: 0.8 });
       for (const y of [...ys.slice(1), h]) {
-        B(g, W - 0.12, 0.014, 0.034, 0, 0, y - 0.03, 0.22, { material: strip, shadow: false });
+        B(g, W - 0.12, 0.012, 0.034, 0, 0, y - 0.048, 0.268, { material: strip, shadow: false });
       }
       for (const y of ys) {
         B(g, W - 0.08, 0.022, 0.56, 0, 0, y - 0.011, -0.01, { material: steel });
-        B(g, W - 0.08, 0.05, 0.016, 0xe5e7eb, 0, y - 0.022, 0.275, { material: mat(0xf3f4f6, { rough: 0.3 }) });
+        B(g, W - 0.08, 0.05, 0.016, 0xe5e7eb, 0, y - 0.022, 0.275, { material: mat(0x172930, { rough: 0.3 }) });
         B(g, W - 0.08, 0.008, 0.017, cc, 0, y + 0.005, 0.276, { shadow: false });
       }
       B(g, W - 0.06, 0.022, 0.56, 0, 0, h - 0.011, -0.01, { material: steel });
       // end panels with a rolled front edge, as on real gondola runs
       for (const sx of [-1, 1]) {
-        B(g, 0.02, h - 0.02, 0.58, 0, sx * (W / 2 - 0.01), h / 2 - 0.0, -0.0, { material: mat(0xd9dde2, { metal: 0.45, rough: 0.38 }) });
+        B(g, 0.02, h - 0.02, 0.58, 0, sx * (W / 2 - 0.01), h / 2 - 0.0, -0.0, { material: mat(0x88421f, { metal: 0.12, rough: 0.38 }) });
         C(g, 0.014, 0.014, h - 0.02, 0, sx * (W / 2 - 0.01), h / 2, 0.29, { material: steel, seg: 8 });
       }
-      B(g, W, 0.2, 0.035, 0xffffff, 0, h + 0.1, -0.29, { material: mat(0xf8fafc, { rough: 0.4 }) });
+      B(g, W, 0.2, 0.035, 0xffffff, 0, h + 0.1, -0.29, { material: mat(0x102e30, { rough: 0.4 }) });
       B(g, W, 0.025, 0.04, cc, 0, h + 0.01, -0.29, { shadow: false });
-      const lbl = makeLabel(type === 'endcap' ? 'SPECIAL OFFER' : CATEGORIES[def.cat].name, 0.07, { bg: null, color: '#334155', size: 32 }, 0.6);
-      lbl.position.set(-W / 2 + 0.35, h + 0.1, -0.27); g.add(lbl);
+      const lbl = makeLabel(type === 'endcap' ? 'SPECIAL OFFER' : CATEGORIES[def.cat].name.toUpperCase(), 0.138, { bg: null, color: '#fffbe3', size: 48 }, W - 0.15);
+      lbl.position.set(0, h + 0.1, -0.248); g.add(lbl);
       if (type === 'endcap') B(g, W - 0.06, 0.2, 0.02, 0x8a1c1c, 0, h + 0.1, -0.268, { shadow: false });
       break;
     }
@@ -450,18 +450,21 @@ export function makeFurniture(type, f = {}) {
     case 'checkout': {
       // checkout lane: conveyor belt (rollers at both ends) -> scanner (laser glass flat and upright) -> bagging
       // well. The till faces the cashier (-z); the customer display and the card terminal face the shopper (+z).
-      const body = mat(0xe9ebee, { rough: 0.45 }), panel = mat(0x2f3439, { rough: 0.5, metal: 0.2 }), steel = mat(0xcbd5e1, { metal: 0.85, rough: 0.22 });
+      const body = mat(0x113837, { rough: 0.32 }), panel = mat(0x2f3439, { rough: 0.5, metal: 0.2 }), steel = mat(0xcbd5e1, { metal: 0.85, rough: 0.22 });
       const black = mat(0x16181b, { rough: 0.4 });
       B(g, W - 0.04, 0.08, 0.6, 0, 0, 0.04, 0, { material: panel });
       B(g, W, 0.76, 0.66, 0, 0, 0.46, 0, { material: body });
       B(g, W - 0.06, 0.5, 0.012, 0, 0, 0.47, 0.336, { material: panel });
       B(g, W - 0.06, 0.02, 0.014, 0, 0, 0.75, 0.337, { material: mat(0x14b8a6, { emissive: 0x0f766e, ei: 0.5 }), shadow: false });
       B(g, W, 0.04, 0.72, 0, 0, 0.86, 0, { material: steel });
-      // Recessed service grille and illuminated lane chevrons
-      for (let k = 0; k < 6; k++) B(g, 0.32, 0.014, 0.01, 0, -0.68, 0.36 + k * 0.04, 0.346, { material: black });
-      for (const x of [0.44, 0.58, 0.72]) for (const dir of [-1, 1]) {
-        B(g, 0.045, 0.16, 0.014, 0, x, 0.47 + dir * 0.064, 0.35, { material: mat(0x55edce, { emissive: 0x0b967c, ei: 0.65 }), shadow: false }).rotation.z = dir * 0.62;
+      const oak = [0xc08049,0x99532b,0xb56d39].map(c => mat(c,{rough:0.52}));
+      for (let i=0; i<36; i++) {
+        B(g,(W-0.1)/40,0.51,0.022,0,(i-17.5)*(W-0.1)/36,0.47,0.35,{material:oak[i%3],shadow:false});
       }
+      B(g,1.02,0.288,0.042,0,0,0.47,0.375,{material:black});
+      const brand = makeLabel('FRESH  MARKET',0.166,{bg:null,color:'#fff6da',size:56,weight:800},0.92);
+      brand.position.set(0,0.47,0.4); g.add(brand);
+      for (const y of [0.18,0.77]) B(g,W,0.021,0.04,0,0,y,0.346,{material:steel});
       const belt = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.025, 0.42), beltMat()); belt.position.set(-0.42, 0.89, 0.06); belt.receiveShadow = true; g.add(belt);
       g.userData.belt = belt;
       for (const x of [-0.955, 0.115]) C(g, 0.016, 0.016, 0.42, 0, x, 0.889, 0.06, { material: steel, seg: 10 }).rotation.x = Math.PI / 2;

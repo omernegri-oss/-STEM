@@ -7,8 +7,10 @@
 // All patterns tile seamlessly. Each kind is made once and shared; materials only change the repeat.
 import * as THREE from 'three';
 
-let SIZE = 512;
-export function setTextureQuality(low) { SIZE = low ? 256 : 512; }
+let SIZE = 512, ANISO = 8;
+// low: smaller generated textures; aniso: how sharp floors and roads stay at a glancing angle (the graphics
+// card's maximum, capped at 16)
+export function setTextureQuality(low, aniso = 8) { SIZE = low ? 256 : 512; ANISO = Math.max(1, Math.min(16, aniso)); }
 export const lowTextures = () => SIZE === 256;
 
 // ------------------------------------------------------------------ tileable value noise
@@ -55,7 +57,7 @@ function generate(fn, { normal = 2.5, size = SIZE } = {}) {
     iN.data[i] = (nx * 0.5 + 0.5) * 255; iN.data[i + 1] = (ny * 0.5 + 0.5) * 255; iN.data[i + 2] = (nz * 0.5 + 0.5) * 255; iN.data[i + 3] = 255;
   }
   gA.putImageData(iA, 0, 0); gR.putImageData(iR, 0, 0); gN.putImageData(iN, 0, 0);
-  const tex = (c, srgb) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const tex = (c, srgb) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = ANISO; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
   return { map: tex(cA, true), roughnessMap: tex(cR, false), normalMap: tex(cN, false) };
 }
 
@@ -197,46 +199,49 @@ function base(kind) {
 // ------------------------------------------------------------------ photo textures
 const PHOTO_KINDS = ['vct', 'porcelain', 'paintbrick', 'block', 'plaster', 'wood', 'concrete', 'asphalt', 'brick', 'soil', 'grass', 'rooftile'];
 const photos = new Map();   // kind -> { map, normalMap, roughnessMap, meters } once loaded
-const handedOut = new Map(); // kind -> [{ t: texture, w, h }] textures given out before its photo came
+const handedOut = new Map(); // kind -> [{ t: texture, w, h, k, keep }] textures given out before its photo came
 let photoLoading = null;
-export function loadPhotoTextures(dir = 'tex/') {
+// hi (high graphics): surfaces that have them use the 2048px colour and normal maps
+export function loadPhotoTextures(dir = 'tex/', hi = false) {
   if (photoLoading || typeof document === 'undefined') return photoLoading;
   const load = (url) => new Promise((ok, no) => { const im = new Image(); im.decoding = 'async'; im.onload = () => ok(im); im.onerror = () => no(new Error(url)); im.src = url; });
   photoLoading = fetch(dir + 'textures.json').then(r => r.json()).then(meta => Promise.all(PHOTO_KINDS.filter(k => meta[k]).map(async (kind) => {
-    const [c, n, r] = await Promise.all(['c', 'n', 'r'].map(x => load(`${dir}${kind}_${x}.jpg`)));
-    const tex = (im, srgb) => { const t = new THREE.Texture(im); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
+    const two = hi && meta[kind].hi ? '2' : '';
+    const [c, n, r] = await Promise.all(['c' + two, 'n' + two, 'r'].map(x => load(`${dir}${kind}_${x}.jpg`)));
+    const tex = (im, srgb) => { const t = new THREE.Texture(im); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = ANISO; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
     const P = { map: tex(c, true), normalMap: tex(n, false), roughnessMap: tex(r, false), meters: meta[kind].meters };
     photos.set(kind, P);
     // the textures already in use take the photo's picture and its real size
-    for (const { t, w, h, k } of handedOut.get(kind) ?? []) { t.source = P[k].source; t.repeat.set(w / P.meters, h / P.meters); t.needsUpdate = true; }
+    for (const { t, w, h, k, keep } of handedOut.get(kind) ?? []) { t.source = P[k].source; if (!keep) t.repeat.set(w / P.meters, h / P.meters); t.needsUpdate = true; }
     handedOut.delete(kind);
   }))).catch(e => { console.warn('photo textures unavailable:', e.message); });
   return photoLoading;
 }
 export const photosExpected = (kind) => !!photoLoading && PHOTO_KINDS.includes(kind) && !photos.has(kind);
 
-// textures for a surface of w x h metres (repeat follows the real size of the pattern)
-export function surfaceMaps(kind, w = 1, h = 1) {
-  const P = photos.get(kind), b = P ?? base(kind), rx = w / b.meters, ry = h / b.meters;
+// textures for a surface of w x h metres (repeat follows the real size of the pattern); keep: w and h are
+// already the repeat (shared materials), which then stays the same when the photo arrives
+export function surfaceMaps(kind, w = 1, h = 1, keep = false) {
+  const P = photos.get(kind), b = P ?? base(kind), rx = keep ? w : w / b.meters, ry = keep ? h : h / b.meters;
   const out = {}, waiting = !P && photosExpected(kind);
   for (const k of ['map', 'normalMap', 'roughnessMap']) {
     const t = b[k].clone(); t.repeat.set(rx, ry); t.needsUpdate = true; out[k] = t;
-    if (waiting) { if (!handedOut.has(kind)) handedOut.set(kind, []); handedOut.get(kind).push({ t, w, h, k }); }
+    if (waiting) { if (!handedOut.has(kind)) handedOut.set(kind, []); handedOut.get(kind).push({ t, w, h, k, keep }); }
   }
   return out;
 }
 // a ready material: pbr('vct', 12, 9, { color: 0xffffff })
 export function pbr(kind, w = 1, h = 1, opts = {}) {
-  const { normalScale = 1, ...rest } = opts;
-  const m = new THREE.MeshStandardMaterial({ ...surfaceMaps(kind, w, h), roughness: 1, metalness: 0, ...rest });
+  const { normalScale = 1, keepRepeat = false, ...rest } = opts;
+  const m = new THREE.MeshStandardMaterial({ ...surfaceMaps(kind, w, h, keepRepeat), roughness: 1, metalness: 0, ...rest });
   m.normalScale.set(normalScale, normalScale);
   return m;
 }
 // shared materials for many small objects whose UVs are 0..1 per face (boxes): one repeat for all
 const shared = new Map();
 export function pbrShared(kind, key, repeat = 1, opts = {}) {
-  const k = kind + '|' + key + '|' + repeat, m = (photos.get(kind) ?? base(kind)).meters;
-  if (!shared.has(k)) shared.set(k, pbr(kind, repeat * m, repeat * m, opts));
+  const k = kind + '|' + key + '|' + repeat;
+  if (!shared.has(k)) shared.set(k, pbr(kind, repeat, repeat, { ...opts, keepRepeat: true }));
   return shared.get(k);
 }
 export const TEXTURE_KINDS = Object.keys(RECIPES);

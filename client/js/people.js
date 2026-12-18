@@ -37,7 +37,7 @@ function mat(color, o = {}) {
       : o.tex === 'skin' ? new THREE.MeshPhysicalMaterial({ ...base, sheen: 0.6, sheenColor: new THREE.Color(0.55, 0.22, 0.16), sheenRoughness: 0.55 })
       : new THREE.MeshStandardMaterial(base);
     const t = !o.basic && o.tex && surface(o.tex);
-    if (t) { if (t.map) m.map = t.map; if (t.bump) { m.bumpMap = t.bump; m.bumpScale = t.scale; } if (t.alpha) { m.alphaMap = t.alpha; m.alphaTest = 0.5; } }
+    if (t) { if (t.map) m.map = t.map; if (t.bump) { m.bumpMap = t.bump; m.bumpScale = t.scale; } if (t.alpha) { m.alphaMap = t.alpha; m.alphaTest = 0.5; m.alphaToCoverage = !simpleDetail(); } } // alpha to coverage: soft lock tips where edges are smoothed (multisampling)
     // fabric: soft creases over the fine weave
     if (o.tex === 'cloth' && typeof document !== 'undefined') { m.normalMap = folds(); m.normalScale.set(0.55, 0.55); }
     if (!o.basic) personShading(m);

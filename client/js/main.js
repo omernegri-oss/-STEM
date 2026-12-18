@@ -56,7 +56,7 @@ else if (!gfxChoice && (matchMedia('(pointer: coarse)').matches || (navigator.de
 let gfxAuto = true; try { gfxAuto = localStorage.getItem('st_gfx_auto') !== '0'; } catch {}
 setSimpleDetail(gfx === 'low'); // before any product or person is built
 const S = createScene(canvas, { quality: gfx });
-if (gfx !== 'low') loadPhotoTextures(); // photo textures for floors, walls and the street (not on low graphics)
+if (gfx !== 'low') loadPhotoTextures('tex/', gfx === 'high'); // photo textures for floors, walls and the street (not on low graphics; sharper ones on high)
 prewarmTextures();
 const world = new World(S.scene);
 const actors = new Actors(S.scene);
@@ -146,7 +146,7 @@ canvas.addEventListener('webglcontextlost', (e) => {
   setTimeout(() => location.reload(), 1800);
 });
 // step the graphics down one level when the game runs too slowly on this device (can be turned off in Settings)
-let perfT = 0, perfN = 0, slowWindows = 0, fpsNow = 0;
+let perfT = 0, perfN = 0, slowWindows = 0, fpsNow = 0, sharpCalm = 0;
 function setGfx(level, byPlayer) {
   gfx = level; setSimpleDetail(level === 'low', S.scene); S.setQuality(level);
   if (byPlayer) gfxChoice = level;
@@ -157,9 +157,15 @@ function watchPerf(dt) {
   perfT += dt; perfN++;
   if (perfT < 2) return;
   fpsNow = perfN / perfT;
-  const el = $('fps'); if (el && !el.hidden) el.textContent = Math.round(fpsNow) + ' FPS';
+  const el = $('fps'); if (el && !el.hidden) el.textContent = `${Math.round(fpsNow)} FPS · ${S.resolution.toFixed(2)}x`;
   perfT = 0; perfN = 0;
-  if (gfx === 'low' || !gfxAuto) return;
+  if (!gfxAuto) return;
+  // first the sharpness: a step sharper while it runs smoothly (not soon after softening), a step softer when it
+  // doesn't; only when it is already as soft as the level goes does the level itself step down
+  sharpCalm = Math.max(0, sharpCalm - 2);
+  if (fpsNow >= 55 && !sharpCalm) { if (S.sharpen(1)) sharpCalm = 4; }
+  else if (fpsNow < 38 && S.sharpen(-1)) { sharpCalm = 30; slowWindows = 0; return; }
+  if (gfx === 'low') return;
   slowWindows = fpsNow < 24 ? slowWindows + 1 : 0;
   if (slowWindows >= 3) {
     slowWindows = 0;

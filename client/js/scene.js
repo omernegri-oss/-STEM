@@ -84,13 +84,19 @@ function charger(parent, x, z, car, carX, obs) {
 
 // quality: 'low' (no shadows, no effects), 'medium' (shadows, one render pass: the default), 'high' (adds ambient
 // occlusion and bloom, which draw the whole scene again and need a good graphics card)
-const PIXEL_RATIO = { low: 1, medium: 1.25, high: 1.5 };
+// Rendering resolution, as a share of the screen's own pixels: each level starts at its first number and the
+// game sharpens itself (up to the second) while it runs smoothly, or softens back when it doesn't
+// (see sharpen() and main.js). Phones and laptops with sharp screens get a much crisper picture that way.
+const RES = { low: [1, 2], medium: [1.25, 2], high: [1.5, 2] };
+const SHADOW = { low: 1024, medium: 2048, high: 4096 };
 export function createScene(canvas, { quality = 'medium' } = {}) {
   const low = quality === 'low';
   let level = quality;
-  setTextureQuality(low);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !low, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, PIXEL_RATIO[quality]));
+  setTextureQuality(low, renderer.capabilities.getMaxAnisotropy());
+  const dpr = () => window.devicePixelRatio || 1;
+  let res = RES[quality][0];
+  renderer.setPixelRatio(Math.min(dpr(), res));
   renderer.shadowMap.enabled = !low;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   // AgX: a photographic response curve (keeps bright packaging and lights from looking cartoon-saturated)
@@ -137,7 +143,6 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff1de, 2.6);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
   scene.add(sun); scene.add(sun.target);
@@ -158,7 +163,9 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
   // high quality: ambient occlusion + soft bloom on the fluorescent lights
   let composer = null;
   const makeComposer = () => {
-    composer = new EffectComposer(renderer);
+    // the scene is drawn into a 4x multisampled buffer so edges stay smooth with the effects on
+    const rt = new THREE.WebGLRenderTarget(window.innerWidth * renderer.getPixelRatio(), window.innerHeight * renderer.getPixelRatio(), { type: THREE.HalfFloatType, samples: 4 });
+    composer = new EffectComposer(renderer, rt);
     composer.addPass(new RenderPass(scene, camera));
     const ao = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
     ao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.5, thickness: 1, scale: 1 });
@@ -168,8 +175,33 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     composer.addPass(new OutputPass());
   };
   if (quality === 'high') { try { makeComposer(); } catch (e) { console.warn('post-processing unavailable', e); composer = null; } }
-  sun.shadow.mapSize.set(quality === 'high' ? 2048 : 1024, quality === 'high' ? 2048 : 1024);
-  function render() { if (composer) composer.render(); else renderer.render(scene, camera); }
+  const shadowSize = (q) => Math.min(SHADOW[q], renderer.capabilities.maxTextureSize);
+  sun.shadow.mapSize.set(shadowSize(quality), shadowSize(quality));
+  // The sun's shadow follows what the camera looks at, over an area that grows with the camera's distance,
+  // so shadows near the player are fine-grained and the far side of the street gets shadows too. Its centre
+  // moves in whole shadow texels so the edges don't crawl as the camera moves.
+  const sunOff = new THREE.Vector3(-30, 40, 20), focus = new THREE.Vector3(), look = new THREE.Vector3(), lightRot = new THREE.Matrix4(), inv = new THREE.Matrix4();
+  let shadowExt = 0;
+  function fitShadow() {
+    camera.getWorldDirection(look);
+    const t = look.y < -0.08 ? Math.min(70, camera.position.y / -look.y) : 16;
+    focus.copy(camera.position).addScaledVector(look, t); focus.y = 0;
+    const ext = Math.max(16, Math.min(56, Math.ceil((t * 0.8 + 9) / 4) * 4));
+    if (ext !== shadowExt) { shadowExt = ext; Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 1, far: 160 }); sun.shadow.camera.updateProjectionMatrix(); }
+    const texel = 2 * ext / sun.shadow.mapSize.x;
+    lightRot.lookAt(sunOff, look.set(0, 0, 0), THREE.Object3D.DEFAULT_UP); inv.copy(lightRot).invert();
+    focus.applyMatrix4(inv); focus.x = Math.round(focus.x / texel) * texel; focus.y = Math.round(focus.y / texel) * texel; focus.applyMatrix4(lightRot);
+    sun.target.position.copy(focus); sun.position.copy(focus).add(sunOff);
+  }
+  function render() { if (renderer.shadowMap.enabled) fitShadow(); if (composer) composer.render(); else renderer.render(scene, camera); }
+  // one step sharper (dir 1) or softer (-1) within the level's range; returns the new ratio, or 0 if it can't
+  function sharpen(dir) {
+    const [lo, hi] = RES[level], top = Math.min(hi, Math.max(lo, dpr()));
+    const next = Math.max(lo, Math.min(top, res + dir * 0.25));
+    if (next === res) return 0;
+    res = next; renderer.setPixelRatio(Math.min(dpr(), res)); resize();
+    return res;
+  }
   window.addEventListener('resize', resize); resize();
 
   function buildEnvironment(W, D) {
@@ -408,12 +440,6 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     const pad2 = new THREE.Mesh(new THREE.PlaneGeometry(5, 2), new THREE.MeshBasicMaterial({ color: 0xd8c26a, transparent: true, opacity: 0.05 }));
     pad2.rotation.x = -Math.PI / 2; pad2.position.set(-2.5, 0.011, D + 2); env.add(pad2);
     mergeStatic(env, keepApart);
-    // sun & shadow frustum around the store
-    const cx = W / 2, cz = D / 2 + 2;
-    sun.target.position.set(cx, 0, cz);
-    const ext = Math.max(W, D) * 0.8 + 6;
-    Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 1, far: 120 });
-    sun.shadow.camera.updateProjectionMatrix();
     interior.forEach((l, i) => l.position.set((W / 4) * (1 + (i % 2) * 2), 3.2, (D / 4) * (1 + Math.floor(i / 2) * 2)));
   }
 
@@ -440,7 +466,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     sun.intensity = 2.3 * (1 - night * 0.85) * (1 - dusk * 0.25) * (1 - dark * 0.35);
     sun.color.setHSL(0.1, 0.6 + dusk * 0.4, 0.92 - dusk * 0.15);
     const ang = (Math.max(7, Math.min(21, h)) - 7) / 14 * Math.PI; // east->west
-    sun.position.set(state.W / 2 - Math.cos(ang) * 30, 12 + Math.sin(ang) * 28, state.D / 2 + 22);
+    sunOff.set(-Math.cos(ang) * 30, 12 + Math.sin(ang) * 28, 20); // where the sun stands, seen from what it lights (fitShadow)
     const storeOpen = phase === 'open' || phase === 'closing' || phase === 'prep';
     const base = style === 'gallery' ? 7 : 4.6; // supermarkets are brightly lit
     interior.forEach((l, i) => {
@@ -463,15 +489,15 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     if (q === level) return;
     level = q;
     renderer.shadowMap.enabled = q !== 'low';
-    const size = q === 'high' ? 2048 : 1024;
+    const size = shadowSize(q);
     if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, PIXEL_RATIO[q]));
+    res = RES[q][0]; renderer.setPixelRatio(Math.min(dpr(), res));
     scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); });
     if (q !== 'high') { if (composer) { try { composer.dispose(); } catch {} } composer = null; }
     else if (!composer) { try { makeComposer(); } catch { composer = null; } }
     resize();
   }
-  return { renderer, scene, camera, sun, hemi, resize, buildEnvironment, get obstacles() { return state.obstacles; }, updateLighting, setBlackout, setQuality, render, get composer() { return composer; }, get quality() { return level; } };
+  return { renderer, scene, camera, sun, hemi, resize, buildEnvironment, get obstacles() { return state.obstacles; }, updateLighting, setBlackout, setQuality, render, sharpen, get resolution() { return Math.min(dpr(), res); }, get composer() { return composer; }, get quality() { return level; } };
 }
 
 export function tileTexture(a, b, px = 64, n = 2, opts = {}) {

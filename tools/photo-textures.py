@@ -26,6 +26,9 @@ KINDS = {
     'rooftile':   ('clay_roof_tiles_02',   (0.48, 0.25, 0.18), False, 0.75, 1024),
 }
 
+# surfaces seen up close: these also get 2048px colour and normal maps (_c2, _n2) for high graphics
+HI = {'vct', 'porcelain', 'paintbrick', 'wood', 'brick', 'rooftile', 'asphalt', 'concrete'}
+
 def get(url):
     req = urllib.request.Request(url, headers={'User-Agent': 'texture-fetch/1.0'})
     with urllib.request.urlopen(req, timeout=120) as r: return r.read()
@@ -44,21 +47,27 @@ def main():
         if len(sys.argv) > 1 and kind not in sys.argv[1:]: continue
         info = json.loads(get(f'https://api.polyhaven.com/info/{pid}'))
         files = json.loads(get(f'https://api.polyhaven.com/files/{pid}'))
-        url = lambda m: files[m]['1k']['jpg']['url']
-        col = Image.open(io.BytesIO(get(url('Diffuse')))).convert('RGB')
-        nor = Image.open(io.BytesIO(get(url('nor_gl')))).convert('RGB')
+        url = lambda m, res='1k': files[m][res]['jpg']['url']
+        def colour_and_normal(res, size):
+            col = Image.open(io.BytesIO(get(url('Diffuse', res)))).convert('RGB')
+            nor = Image.open(io.BytesIO(get(url('nor_gl', res)))).convert('RGB')
+            ao = ImageOps.grayscale(Image.open(io.BytesIO(get(url('AO', res))))) if 'AO' in files else None
+            a = np.asarray(col, dtype='float32') / 255
+            if ao is not None: a = a * (np.asarray(ao.resize(col.size), dtype='float32')[..., None] / 255) ** 0.6  # darker cracks
+            col = Image.fromarray(np.uint8(fit(a, target, grey, contrast) * 255 + 0.5)).resize((size, size), Image.LANCZOS)
+            return col, nor.resize((size, size), Image.LANCZOS)
+        col, nor = colour_and_normal('1k', size)
         rgh = ImageOps.grayscale(Image.open(io.BytesIO(get(url('Rough')))))
-        ao = ImageOps.grayscale(Image.open(io.BytesIO(get(url('AO'))))) if 'AO' in files else None
-        a = np.asarray(col, dtype='float32') / 255
-        if ao is not None: a = a * (np.asarray(ao.resize(col.size), dtype='float32')[..., None] / 255) ** 0.6  # darker cracks
-        col = Image.fromarray(np.uint8(fit(a, target, grey, contrast) * 255 + 0.5)).resize((size, size), Image.LANCZOS)
-        nor = nor.resize((size, size), Image.LANCZOS)
+        if kind in HI:  # twice as sharp, for high graphics only
+            c2, n2 = colour_and_normal('2k', 2048)
+            c2.save(os.path.join(OUT, f'{kind}_c2.jpg'), quality=78, optimize=True, progressive=True)
+            n2.save(os.path.join(OUT, f'{kind}_n2.jpg'), quality=80, optimize=True)
         m = ImageStat.Stat(rgh).mean[0] / 255
         rgh = rgh.point(lambda v: max(0, min(255, int(((v / 255 - m) * 0.8 + rough) * 255)))).resize((size // 2, size // 2), Image.LANCZOS)
         col.save(os.path.join(OUT, f'{kind}_c.jpg'), quality=80, optimize=True, progressive=True)
         nor.save(os.path.join(OUT, f'{kind}_n.jpg'), quality=82, optimize=True)
         rgh.save(os.path.join(OUT, f'{kind}_r.jpg'), quality=85, optimize=True)
-        meta[kind] = {'source': f'https://polyhaven.com/a/{pid}', 'meters': round(info['dimensions'][0] / 1000, 3)}
+        meta[kind] = {'source': f'https://polyhaven.com/a/{pid}', 'meters': round(info['dimensions'][0] / 1000, 3), **({'hi': True} if kind in HI else {})}
         print(kind, pid, meta[kind]['meters'], 'm')
     path = os.path.join(OUT, 'textures.json')
     old = json.load(open(path)) if os.path.exists(path) else {}

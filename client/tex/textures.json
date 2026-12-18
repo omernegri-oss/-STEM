@@ -1,15 +1,18 @@
 {
  "vct": {
   "source": "https://polyhaven.com/a/granite_tile_03",
-  "meters": 1.802
+  "meters": 1.802,
+  "hi": true
  },
  "porcelain": {
   "source": "https://polyhaven.com/a/large_floor_tiles_02",
-  "meters": 3.0
+  "meters": 3.0,
+  "hi": true
  },
  "paintbrick": {
   "source": "https://polyhaven.com/a/whitewashed_brick",
-  "meters": 2.0
+  "meters": 2.0,
+  "hi": true
  },
  "block": {
   "source": "https://polyhaven.com/a/concrete_block_wall",
@@ -21,19 +24,23 @@
  },
  "wood": {
   "source": "https://polyhaven.com/a/white_oak_veneer",
-  "meters": 0.5
+  "meters": 0.5,
+  "hi": true
  },
  "concrete": {
   "source": "https://polyhaven.com/a/concrete_pavement",
-  "meters": 1.8
+  "meters": 1.8,
+  "hi": true
  },
  "asphalt": {
   "source": "https://polyhaven.com/a/asphalt_02",
-  "meters": 3.0
+  "meters": 3.0,
+  "hi": true
  },
  "brick": {
   "source": "https://polyhaven.com/a/red_brick",
-  "meters": 1.4
+  "meters": 1.4,
+  "hi": true
  },
  "soil": {
   "source": "https://polyhaven.com/a/brown_mud_dry",
@@ -45,6 +52,7 @@
  },
  "rooftile": {
   "source": "https://polyhaven.com/a/clay_roof_tiles_02",
-  "meters": 2.5
+  "meters": 2.5,
+  "hi": true
  }
 }

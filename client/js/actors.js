@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import { PRODUCT_MAP, ROLES, PLAYER_ROLES, BRANDS } from '/shared/data.js';
 import { heightAt } from '/shared/grid.js';
 import { makeCharacter, animateCharacter, lookFromSeed, lookFromSkin, addLowDetail, setCharacterFar } from './people.js';
-import { disposeOwned, makeSprite, setSpriteText, makeBasket, makeCart, makeBox, makeFBox, makeHandTruck, makePigeon, UNIT_GEOS, mat, B, C, productMaterial, S as Sph, makeBaton } from './models.js';
+import { disposeOwned, textTexture, makeSprite, setSpriteText, makeBasket, makeCart, makeBox, makeFBox, makeHandTruck, makePigeon, UNIT_GEOS, mat, B, C, productMaterial, S as Sph, makeBaton } from './models.js';
 import { unitGeo } from './products3d.js';
+import { makeMarketPerson, settleMarketPose, marketWork, marketFileFor } from './market.js';
 
 // visual for one carried item code: 'milk' | 'f:shelf' | 'raw:ribeye' | 'pack:ribeye'
 export function carryModel(code) {
@@ -25,6 +26,20 @@ function workingLook(seed) {
   return lookFromSeed(seed);
 }
 const skinKey = (inf) => inf.skin ? JSON.stringify(inf.skin) : '';
+// a FreshCo paper bag (green, with the name), for people who have shopped across the park
+let bagParts = null;
+function freshBag() {
+  bagParts ||= { body: mat(0x1f6b4a, { rough: 0.85 }), fold: mat(0x174f37, { rough: 0.85 }), label: new THREE.MeshBasicMaterial({ map: textTexture('FreshCo', { size: 48, pad: 10, radius: 1, bg: '#1f6b4a', color: '#fff3cd' }).tex }) };
+  const g = new THREE.Group();
+  B(g, 0.24, 0.28, 0.13, 0, 0, -0.16, 0, { material: bagParts.body });
+  B(g, 0.245, 0.03, 0.135, 0, 0, -0.03, 0, { material: bagParts.fold });
+  for (const sx of [-0.06, 0.06]) B(g, 0.012, 0.09, 0.012, 0, sx, 0.0, 0, { material: bagParts.fold });
+  const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.05), bagParts.label); lab.position.set(0, -0.12, 0.067); g.add(lab);
+  const lab2 = lab.clone(); lab2.position.z = -0.067; lab2.rotation.y = Math.PI; g.add(lab2);
+  g.traverse(o => { if (o.isMesh) { o.userData.sharedMat = true; o.castShadow = true; } });
+  return g;
+}
+const WORK_CLIP = new Set(['till', 'scan', 'pay', 'guard', 'clean']); // staff poses the Work clips stand in for
 const GESTURES = { wave: 'wave', pnt: 'point', thum: 'thumbs', shrg: 'shrug', clap: 'clap', nod: 'nod' };
 
 // store uniforms: brand-green polos with a name badge; white coat for the butcher, black polo at the deli
@@ -160,15 +175,21 @@ export class Actors {
   makeCustomer(seed, shopping=true) {
     const look = lookFromSeed(seed);
     if(shopping) look.hand=null;
-    const obj = makeCharacter(look);
+    const market = makeMarketPerson('shopper', seed); // a detailed Blender shopper when one is loaded (market.js)
+    const obj = market || makeCharacter(look);
     const bubble = { visible: false, position: { y: 0 } }, stars = null; // mood shows in body language
     const basket = makeBasket([0xef4444, 0x2563eb, 0x16a34a][seed % 3]);
     obj.userData.parts.side.add(basket);
     const items = new THREE.Group(); basket.add(items);
     this.root.add(obj);
-    return { obj, bubble, basket, items, stars, itemsKey: '', cart: null, x: 0, z: 0, rot: 0, tx: 0, tz: 0, trot: 0, moving: false, first: true, scale: look.scale, floor: 0, kind: 'customer' };
+    return { obj, bubble, basket, items, stars, itemsKey: '', cart: null, x: 0, z: 0, rot: 0, tx: 0, tz: 0, trot: 0, moving: false, first: true, scale: market ? 1 : look.scale, floor: 0, kind: 'customer' };
   }
 
+  // another detailed character has downloaded (market.js): staff still drawn as built-in people are rebuilt on the
+  // next snapshot (shoppers switch as new ones come in)
+  marketArrived(file) {
+    for (const [id, e] of this.staff) if (!e.obj.userData.market && marketFileFor(e.mrole, e.mseed) === file) { this.root.remove(e.obj); disposeOwned(e.obj); this.staff.delete(id); }
+  }
   // the store brand colour (Style tab) changes the aprons of cashiers and stockers
   resetBranch() {
     // Local IDs may refer to different shoppers and staff in another store.
@@ -189,18 +210,19 @@ export class Actors {
     const brand = BRANDS.find(b => b.id === this.brandId);
     const seeded = workingLook(seed);
     const look = { ...seeded, ...u, role, apron: (role === 'cashier' || role === 'stocker') && brand ? brand.apron : u.apron, cap: u.cap || null, hat: null, badge: u.badge || 0xe9e6df, longSleeves: u.longSleeves ?? seeded.longSleeves, pants: u.pants ?? 0x1a1a1a, jacket: null, bag: null, scale: 1, width: u.width ? Math.max(u.width, seeded.width) : seeded.width };
-    const obj = makeCharacter(look);
+    const market = makeMarketPerson(role, seed);
+    const obj = market || makeCharacter(look);
     const tag = { visible: false }, bubble = { visible: false, position: { y: 0 } };
     const carry = new THREE.Group(); obj.userData.parts.hold.add(carry);
     const stars = null;
     let mop = null;
-    if (role === 'cleaner') {
+    if (role === 'cleaner' && !market) { // (the detailed cleaners have their own mop)
       // the mop is held in the right hand: the handle runs from just above the mitt down to the floor ahead
       mop = new THREE.Group(); C(mop, 0.016, 0.016, 1.3, 0x92400e, 0, -0.4, 0); B(mop, 0.3, 0.06, 0.12, 0x7dd3fc, 0, -1.03, 0);
       mop.position.set(0, obj.userData.handY ?? -0.2, 0); obj.userData.parts.elbowR.add(mop);
     }
     this.root.add(obj);
-    return { obj, tag, bubble, carry, stars, carryPid: '', mop, x: 0, z: 0, rot: 0, tx: 0, tz: 0, trot: 0, moving: false, first: true, floor: 0, kind: 'staff' };
+    return { obj, tag, bubble, carry, stars, carryPid: '', mop, x: 0, z: 0, rot: 0, tx: 0, tz: 0, trot: 0, moving: false, first: true, floor: 0, kind: 'staff', mrole: role, mseed: seed };
   }
 
   // A sample of everyone who can appear in a store, used only to prepare the drawing programs while the store
@@ -327,7 +349,7 @@ export class Actors {
     for (const [id, e] of this.pigeons) if (!seenG.has(id)) { this.root.remove(e.obj); this.pigeons.delete(id); }
     // people walking past on the sidewalks
     const seenW = new Set();
-    for (const [id, x, z, rot, moving, seed, stun] of s.WK || []) {
+    for (const [id, x, z, rot, moving, seed, stun, bag] of s.WK || []) {
       seenW.add(id);
       let e = this.walkers.get(id);
       if (!e || e.seed !== seed) { // a new person (the same slot gets a new passer-by at the end of the street)
@@ -335,6 +357,7 @@ export class Actors {
         e = this.makeCustomer(seed,false); e.basket.visible = false; e.seed = seed; e.kind = 'walker'; e.x = x; e.z = z; e.rot = rot; this.walkers.set(id, e);
       }
       e.fk = 'w:' + id; e.tx = x; e.tz = z; e.trot = rot; e.moving = !!moving; e.stun = !!stun; e.floor = 0;
+      if (bag && !e.bag) { e.bag = freshBag(); e.bag.position.set(0, -0.2, 0.02); e.obj.userData.parts.handR.add(e.bag); } // shopped at FreshCo
       this.sample(e, x, z, rot, 0, now);
     }
     for (const [id, e] of this.walkers) if (!seenW.has(id)) { this.root.remove(e.obj); disposeOwned(e.obj); this.walkers.delete(id); }
@@ -467,12 +490,14 @@ export class Actors {
       if (e.swingT > 0) { e.swingT -= dt; const P = e.obj.userData.parts; P.armR.rotation.x = -1.6 - Math.sin((0.3 - e.swingT) / 0.3 * Math.PI) * 0.6; P.armR.rotation.z = 0.2; }
       else if (e.baton && !carrying) { const P = e.obj.userData.parts; P.armR.rotation.x = -0.45; P.elbowR.rotation.x = -0.7; } // baton held ready
       if (e.stun) { const P = e.obj.userData.parts; P.head.rotation.z = Math.sin(performance.now() / 150) * 0.15; }
+      settleMarketPose(e.obj);
       e.tag.visible = !e.local;
     }
     for (const e of this.walkers.values()) {
       this.follow(e, now, rdt, k);
       this.place(e);
       animateCharacter(e.obj, adt, e.walking ?? e.moving, 'walk', 0.9);
+      settleMarketPose(e.obj);
     }
     for (const e of this.customers.values()) {
       this.follow(e, now, rdt, k);
@@ -480,6 +505,7 @@ export class Actors {
       animateCharacter(e.obj, adt, e.walking ?? e.moving, e.cart ? 'cart' : 'basket', 0.85);
       this.updatePickup(e,adt);
       if (e.upset) { const P = e.obj.userData.parts; P.head.rotation.y = Math.sin(performance.now() / 110) * 0.35; }
+      settleMarketPose(e.obj);
     }
     for (const e of this.staff.values()) {
       this.follow(e, now, rdt, k);
@@ -488,7 +514,10 @@ export class Actors {
       const pose = sst === 'stocking' ? 'stock' : sst === 'clearing' || sst === 'taking' ? 'take' : sst === 'cutting' ? (e.role === 'deli' ? 'slice' : 'chop')
         : sst === 'scan' || sst === 'pay' ? sst : e.carryPid ? 'carry' : sst === 'cleaning' ? 'clean'
         : sst === 'working' && still ? (e.role === 'guard' ? 'guard' : e.role === 'stocker' ? 'walk' : 'till') : e.mop ? 'mop' : 'walk';
+      // a detailed member of staff standing at their post plays their own Work clip (scanning, mopping, keeping watch...)
+      if (marketWork(e.obj, adt, still && !e.carryPid && WORK_CLIP.has(pose))) continue;
       animateCharacter(e.obj, adt, e.walking ?? e.moving, pose, 1);
+      settleMarketPose(e.obj);
       // stocking: the box is put down on the floor by their left foot while they fill the shelf
       if (pose === 'stock') e.carry.position.set(0.4, -0.7, 0.05); else if (e.carry.position.y) e.carry.position.set(0, 0, 0);
       if (e.mop) { // the handle keeps leaning forward to the floor whatever the arm does

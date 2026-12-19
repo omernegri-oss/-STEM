@@ -1132,7 +1132,7 @@ const RIGHT_ONLY = new Set(['wave', 'point', 'thumbs', 'nod', 'basket', 'walk'])
 // two-bone leg: thigh LEG_A, shin to the sole LEG_B (model units). Returns [hip, knee] rotations that put the sole at
 // (z forward, y up) from the hip joint, knee bending forwards.
 const LEG_A = 0.345, LEG_B = 0.38;
-function legIK(z, y) {
+function legIK(z, y, LEG_A, LEG_B) {
   const d = Math.max(0.05, Math.min(Math.hypot(z, y), (LEG_A + LEG_B) * 0.999));
   const al = Math.atan2(z, -y);
   const g = Math.acos(Math.max(-1, Math.min(1, (LEG_A * LEG_A + d * d - LEG_B * LEG_B) / (2 * LEG_A * d))));
@@ -1212,7 +1212,7 @@ export function animateCharacter(ch, dt, moving, pose, speed = 1) {
   // body exactly as fast as the body moves), then lifts and swings forward in an arc. The knees bend to reach the
   // floor (two-bone IK), so the hips dip as the stride opens. Short quick steps when walking; runners take longer
   // strides and spend part of each step with both feet in the air.
-  const ms = BASE * (P.root.scale.x || 1); // model units -> metres
+  const ms = u.unit ?? BASE * (P.root.scale.x || 1); // model units -> metres
   const vg = moving ? v : 0;
   if (vg > 0.05) u.cad = Math.max(1.4, Math.min(3.2, vg / 0.75)); // strides per second
   u.cad ??= 1.6;
@@ -1222,7 +1222,7 @@ export function animateCharacter(ch, dt, moving, pose, speed = 1) {
   const duty = Math.max(0.22, Math.min(0.62, 0.45 / S));  // share of the stride a foot is on the floor
   const sweep = S * duty / ms, half = sweep / 2;          // how far the planted foot travels under the hip
   const lift = (0.05 + 0.03 * Math.min(1, vg / 4)) * W;
-  const reach = LEG_A + LEG_B;
+  const legA = u.legA ?? LEG_A, legB = u.legB ?? LEG_B, reach = legA + legB;
   const feet = [0, 0.5].map(off => {
     const f = (u.gp + off) % 1;
     if (f < duty) return { z: (half - sweep * (f / duty)) * W, y: 0, down: true };
@@ -1235,12 +1235,12 @@ export function animateCharacter(ch, dt, moving, pose, speed = 1) {
   if (!feet[0].down && !feet[1].down) hipH = Math.min(u.hipY - u.crouch, Math.sqrt(Math.max(0, (reach * 0.985) ** 2 - half * half * W * W))) + 0.012 * W;
   u.hipH = u.hipH == null || dt === 0 ? hipH : u.hipH + (hipH - u.hipH) * Math.min(1, dt * 30);
   for (const [i, ft] of feet.entries()) {
-    const [hx, kx] = legIK(ft.z, ft.y - u.hipH);
+    const [hx, kx] = legIK(ft.z, ft.y - u.hipH, legA, legB);
     (i ? P.legR : P.legL).rotation.x = hx; (i ? P.kneeR : P.kneeL).rotation.x = kx;
   }
   // which leg is ahead drives the arm swing, the hip roll and the twist of the body (opposite arm to leg)
   const sw = Math.max(-1, Math.min(1, (feet[1].z - feet[0].z) / (sweep || 1))) * W * amp, step = Math.abs(sw);
-  P.hips.position.y = u.hipH + Math.sin(ph) * 0.003 * (1 - W);
+  P.hips.position.y = u.hipH + (u.hipOff || 0) + Math.sin(ph) * 0.003 * (1 - W);
   P.hips.rotation.z = sw * 0.06;
   P.legL.rotation.z = P.legR.rotation.z = -sw * 0.06; // the hips roll, the feet stay where they are
   P.legL.rotation.y = P.legR.rotation.y = 0;

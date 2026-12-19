@@ -25,6 +25,7 @@ import { initAudio, play, audio, setVolumes, setMusicStyle } from './audio.js';
 import { svg, setIcon, ROLE_ICON } from './icons.js';
 import { warmShaders, prewarm, warmState } from './warmup.js';
 import { setSimpleDetail } from './detail.js';
+import { initMarket } from './market.js';
 import { createInspector } from './inspect.js';
 
 const $ = (id) => document.getElementById(id);
@@ -60,6 +61,8 @@ if (gfx !== 'low') loadPhotoTextures('tex/', gfx === 'high'); // photo textures 
 prewarmTextures();
 const world = new World(S.scene);
 const actors = new Actors(S.scene);
+// the detailed Blender shoppers and staff (market.js): medium and high graphics, not on phones with little memory
+initMarket(gfx !== 'low', (file) => actors.marketArrived(file));
 const traffic = new Traffic(S.scene); // cars on the road and birds over the street
 const fx = new FX(S.scene);
 fx.cars = () => traffic.cars; // the delivery truck keeps its distance behind cars
@@ -681,11 +684,11 @@ function frame(now) {
     const fpsView = rig.fps && !build.active;
     currentInter = build.active ? null : findInteraction(G, world, me, G.carry || [], G.station, fpsView);
     if(!build.active && G.world && !G.station && !ui.panel && me.z>G.world.d+28){
-      const deal=freshOffer(G.world.w,G.world.d,me.x,me.z,me.floor);
+      const deal=freshOffer(G.world.w,G.world.d,me.x,me.z,me.floor,G.meta?.day ?? 1,G.meta?.rivalPrice);
       if(deal){
         const p=PRODUCT_MAP[deal.pid];
-        currentInter={label:'FreshCo   •   Buy '+p.name+' × '+p.box+'   ·   '+fmtMoney(deal.total),action:{a:'freshBuy',pid:p.id}};
-      }else if(!currentInter)currentInter={label:'FreshCo   •   Walk down the centre aisle to buy flour, sugar or oil'};
+        currentInter={label:'FreshCo   •   '+(deal.deal?'Today\'s deal: ':'')+'Buy '+p.name+' × '+p.box+'   ·   '+fmtMoney(deal.total),action:{a:'freshBuy',pid:p.id}};
+      }else if(!currentInter)currentInter={label:'FreshCo   •   Walk down the centre aisle: flour, sugar and oil on the right, pasta, rice and beans on the left'};
     }
     // aiming at a shelf price label (empty hands): E or click opens the price calculator
     aimedTag = null;

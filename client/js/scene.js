@@ -226,9 +226,9 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     focus.applyMatrix4(inv); focus.x = Math.round(focus.x / texel) * texel; focus.y = Math.round(focus.y / texel) * texel; focus.applyMatrix4(lightRot);
     sun.target.position.copy(focus); sun.position.copy(focus).add(sunOff);
   }
-  // the shadow map is redrawn about 30 times a second (every frame costs a whole extra pass over the scene),
-  // and less often while the picture is already as soft as this level goes
-  let lastShadow = -Infinity, fogNear = 9, fogFar = 52;
+  // The shadow map is redrawn every frame (frames of even cost keep the motion smooth); only while the game is
+  // struggling with the picture already as soft as this level goes is it redrawn every other frame.
+  let shadowSkip = false, fogNear = 9, fogFar = 52;
   renderer.shadowMap.autoUpdate = false;
   function render() {
     const now = performance.now();
@@ -238,7 +238,8 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
       const dx = Math.max(0, Math.abs(camera.position.x - cell.x) - 5), dz = Math.max(0, Math.abs(camera.position.z - cell.z) - 5);
       cell.mesh.visible = dx * dx + dz * dz < cell.range * cell.range;
     }
-    if (renderer.shadowMap.enabled && now - lastShadow >= (res <= RES[level][0] && slow ? 100 : 30)) { fitShadow(); renderer.shadowMap.needsUpdate = true; lastShadow = now; }
+    shadowSkip = slow && res <= RES[level][0] ? !shadowSkip : false;
+    if (renderer.shadowMap.enabled && !shadowSkip) { fitShadow(); renderer.shadowMap.needsUpdate = true; }
     if (composer) composer.render(); else renderer.render(scene, camera);
   }
   // one step sharper (dir 1) or softer (-1) within the level's range; returns the new ratio, or 0 if it can't

@@ -62,7 +62,10 @@ prewarmTextures();
 const world = new World(S.scene);
 const actors = new Actors(S.scene);
 // the detailed Blender shoppers and staff (market.js): medium and high graphics, not on phones with little memory
-initMarket(gfx !== 'low', (file) => actors.marketArrived(file));
+initMarket(gfx !== 'low', (file) => actors.marketArrived(file), (obj) => {
+  obj.position.set(0, -50, 0); S.scene.add(obj); // out of sight, just so the programs are built (in the background where supported)
+  S.renderer.compileAsync(obj, S.camera, S.scene).catch(() => {}).finally(() => { S.scene.remove(obj); obj.userData.skeleton?.dispose(); });
+});
 const traffic = new Traffic(S.scene); // cars on the road and birds over the street
 const fx = new FX(S.scene);
 fx.cars = () => traffic.cars; // the delivery truck keeps its distance behind cars

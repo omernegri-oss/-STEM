@@ -14,15 +14,16 @@ const BASE = new URL('../assets/market-characters/', import.meta.url);
 const STAFF_ROLE = { cashier: 'Checkout', stocker: 'Produce', cleaner: 'Cleaning', guard: 'Security', butcher: 'Bakery', deli: 'Bakery', manager: 'Manager' };
 const SHOPPER_POOL = 16; // how many different shoppers one session downloads (about 1.5 MB each)
 
-let on = false, roster = null, loader = null, onLoad = null;
+let on = false, roster = null, loader = null, onLoad = null, warm = null;
 const templates = new Map(); // file -> prepared template, or a promise while it loads
 // one material for every character: their colours are baked into the vertices (one draw call per person
 // instead of thirty-odd)
 const skinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0 });
 
 // call once at start: true on medium/high graphics. onReady(file) runs whenever another character arrives.
-export function initMarket(enabled, onReady) {
-  on = enabled; onLoad = onReady;
+// warmUp(obj) prepares the drawing programs for the first one (so the first shopper to appear doesn't stall a frame)
+export function initMarket(enabled, onReady, warmUp) {
+  on = enabled; onLoad = onReady; warm = warmUp;
   if (!on || roster) return;
   roster = fetch(new URL('manifest.json', BASE)).then(r => r.ok ? r.json() : null).then(m => {
     if (!m?.characters?.length) { on = false; return null; }
@@ -54,7 +55,11 @@ function load(file, front = false) {
   loader ||= import('three/addons/loaders/GLTFLoader.js').then(m => new m.GLTFLoader());
   let done; templates.set(file, new Promise(r => { done = r; }));
   (front ? queue.unshift.bind(queue) : queue.push.bind(queue))(() => loader.then(l => l.loadAsync(new URL(file, BASE).href))
-    .then(g => { templates.set(file, prepare(g)); onLoad?.(file); })
+    .then(g => {
+      const t = prepare(g); templates.set(file, t);
+      if (t && warm) { const w = warm; warm = null; try { w(instance(t, 'shopper')); } catch {} }
+      onLoad?.(file);
+    })
     .catch(e => { console.warn('character unavailable', file, e); templates.set(file, null); })
     .finally(() => { done(); busy--; pump(); }));
   pump();
@@ -64,20 +69,17 @@ function pump() { while (busy < 2 && queue.length) { busy++; queue.shift()(); } 
 // once per file: bake the material colours into the vertices, measure the arms
 function prepare(gltf) {
   const scene = gltf.scene;
-  let mesh = null; scene.traverse(o => { if (o.isSkinnedMesh && !mesh) mesh = o; });
-  if (!mesh) return null;
-  const geo = mesh.geometry, mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  const n = geo.attributes.position.count, col = new Float32Array(n * 3), c = new THREE.Color();
-  const idx = geo.index;
-  const groups = geo.groups.length ? geo.groups : [{ start: 0, count: idx ? idx.count : n, materialIndex: 0 }];
-  for (const g of groups) {
-    const m = mats[g.materialIndex] || mats[0];
-    c.copy(m.color || c.set(0xffffff)); // linear already
-    for (let k = g.start; k < g.start + g.count; k++) { const v = idx ? idx.getX(k) : k; col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b; }
+  // The file's body is one mesh with a primitive per material (33 of them): the loader makes each a skinned mesh
+  // with its own skeleton, i.e. 33 draws and 33 bone textures per person. Merge them into one mesh with the
+  // material colours baked into the vertices, all on the first part's skeleton.
+  const parts = []; scene.traverse(o => { if (o.isSkinnedMesh) parts.push(o); });
+  if (!parts.length) return null;
+  const mesh = parts[0];
+  mesh.geometry = mergeParts(parts);
+  for (const p of parts) {
+    for (const m of Array.isArray(p.material) ? p.material : [p.material]) m.dispose();
+    if (p !== mesh) { p.geometry.dispose(); p.removeFromParent(); }
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  geo.clearGroups();
-  for (const m of mats) m.dispose();
   mesh.material = skinMat;
   mesh.castShadow = true; mesh.receiveShadow = true;
   mesh.frustumCulled = false; // a skinned mesh's bounds don't follow the pose; people are small anyway
@@ -88,6 +90,37 @@ function prepare(gltf) {
   const bendL = bend('HandL'), bendR = bend('HandR');
   const clips = new Map(gltf.animations.map(a => [a.name, a]));
   return { scene, bendL, bendR, clips, unit: bone('Character')?.scale.x ?? scene.children[0]?.scale.x ?? 1 };
+}
+
+function mergeParts(parts) {
+  const names = ['position', 'normal', 'skinIndex', 'skinWeight'];
+  let n = 0, ni = 0;
+  for (const p of parts) { n += p.geometry.attributes.position.count; ni += p.geometry.index ? p.geometry.index.count : p.geometry.attributes.position.count; }
+  const out = new THREE.BufferGeometry(), c = new THREE.Color();
+  for (const name of names) {
+    const a0 = parts[0].geometry.attributes[name], size = a0.itemSize;
+    const Arr = a0.array.constructor, arr = new Arr(n * size);
+    let o = 0;
+    for (const p of parts) {
+      const a = p.geometry.attributes[name];
+      for (let i = 0; i < a.count; i++) for (let k = 0; k < size; k++) arr[o++] = a.getComponent(i, k);
+    }
+    out.setAttribute(name, new THREE.BufferAttribute(arr, size, a0.normalized));
+  }
+  const col = new Float32Array(n * 3), index = new (n > 65535 ? Uint32Array : Uint16Array)(ni);
+  let base = 0, o = 0;
+  for (const p of parts) {
+    const g = p.geometry, cnt = g.attributes.position.count, m = Array.isArray(p.material) ? p.material[0] : p.material;
+    c.copy(m.color || c.set(0xffffff)); // linear already
+    for (let v = 0; v < cnt; v++) { col[(base + v) * 3] = c.r; col[(base + v) * 3 + 1] = c.g; col[(base + v) * 3 + 2] = c.b; }
+    if (g.index) for (let k = 0; k < g.index.count; k++) index[o++] = base + g.index.getX(k);
+    else for (let k = 0; k < cnt; k++) index[o++] = base + k;
+    base += cnt;
+  }
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  out.setIndex(new THREE.BufferAttribute(index, 1));
+  out.computeBoundingSphere();
+  return out;
 }
 
 // A ready character for a shopper or a member of staff, or null (not loaded yet: use a built-in person)

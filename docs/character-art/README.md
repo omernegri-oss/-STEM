@@ -23,7 +23,7 @@ The Blender 5.3 roster contains **100 static characters** across seven roles. Th
 - **Lightweight** averages 10,368 triangles per character. The HD renders use this same geometry at higher image resolution.
 - **Detailed** averages 58,447 triangles per character. Facial contours, eyelids, irises, lips, seams, cuffs, collars and pockets are modeled. Blender adds procedural fabric detail.
 
-Both versions are static, with no skeletons or animation clips. These images document the artwork. The Blender projects and exported GLB models are private and are not included in this folder or loaded into the game by this change.
+The PDF and images show the original static designs. The [current detailed models](../../client/assets/market-characters/) each include an 18-joint rig and Idle, Walk and Work clips. Blender source projects remain separate.
 
 ## Original prototypes
 

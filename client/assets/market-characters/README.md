@@ -1,30 +1,60 @@
-# Supermarket characters · detailed edition
+# Animated supermarket characters
 
-100 standalone GLB files for Three.js. See [the art brief](../../../docs/character-art/README.md) for previews. The files contain static meshes with materials and props. There are no skeletons or animation clips. Use the scene root to preserve each character's scale.
+100 self-contained GLB files, each with an 18-joint skeleton, skinned mesh and three looping animation clips. [Manifest](manifest.json) · [Original character art](../../../docs/character-art/README.md)
 
-[manifest.json](manifest.json) lists stable three-digit IDs, case-sensitive role names, filenames and byte sizes. All filenames are relative to the manifest. The total is 131 MB. Load on demand and reuse cached models.
+These replace the static assets at their existing paths. IDs and roles are unchanged. The game must drive the animations. Use a fresh asset cache when switching versions.
 
-| Role | Count |
-|---|---:|
-| Checkout | 8 |
-| Produce | 7 |
-| Bakery | 7 |
-| Security | 6 |
-| Cleaning | 6 |
-| Manager | 6 |
-| Shopper | 60 |
+| Clip | Duration | Use |
+| --- | --- | --- |
+| Idle | 3.2 s | Breathing and head movement |
+| Walk | 1.08 s | In-place two-step stride. Move and turn the game entity separately. |
+| Work | 2.8 s (3.6 s for Security) | Role-specific interaction |
 
-## Example for a module in client/js/
+| Role | Work animation |
+| --- | --- |
+| Checkout | Sweep the scanner across the counter and reach for an item |
+| Produce | Raise and inspect an apple |
+| Bakery | Present and turn a baguette |
+| Security | Look both ways and gesture to a visitor |
+| Cleaning | Sweep the mop side to side |
+| Manager | Check the phone and tap the screen |
+| Shopper | Reach toward a shelf or check a phone when equipped |
 
-The server maps client/ to the site root. The static build copies client/ into dist/. Make GLTFLoader available in both builds before using the example. The current static build does not copy the loaders directory. Pass an initialized GLTFLoader as loader.
+## Three.js integration
+
+For a module in client/js/, resolve the manifest relative to the module. Pass an initialized GLTFLoader. Make sure your static build includes GLTFLoader and its dependencies. Use SkeletonUtils.clone for independent skinned instances, keeping the entire hierarchy and original scale. Bind a separate mixer to each instance. GLB coordinates are Y-up, facing +Z.
 
 ```js
-const url = new URL('../assets/market-characters/manifest.json', import.meta.url);
-const response = await fetch(url);
-if (!response.ok) throw new Error('Missing character manifest');
-const { characters } = await response.json();
-const shopper = characters.find(c => c.role === 'Shopper');
-const { scene } = await loader.loadAsync(new URL(shopper.file, url).href);
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { AnimationMixer } from 'three';
+
+const base = new URL('../assets/market-characters/manifest.json', import.meta.url);
+const { characters } = await (await fetch(base)).json();
+const cache = new Map();
+
+export async function createActor(loader, id) {
+  const entry = characters.find(c => c.id === String(id).padStart(3, '0'));
+  if (!entry) throw new Error('Unknown market character ' + id);
+  if (!cache.has(entry.file)) {
+    cache.set(entry.file, loader.loadAsync(new URL(entry.file, base).href)
+      .catch(e => { cache.delete(entry.file); throw e; }));
+  }
+  const gltf = await cache.get(entry.file);
+  const model = clone(gltf.scene);
+  const mixer = new AnimationMixer(model);
+  const actions = new Map(gltf.animations.map(c => [c.name, mixer.clipAction(c)]));
+  let current;
+  function play(name) {
+    const next = actions.get(name);
+    if (!next || next === current) return;
+    current?.fadeOut(0.18);
+    next.reset().fadeIn(0.18).play();
+    current = next;
+  }
+  play('Idle');
+  return { model, play, update: dt => mixer.update(dt),
+    dispose() { mixer.stopAllAction(); mixer.uncacheRoot(model); model.removeFromParent(); } };
+}
 ```
 
-These assets do not replace the game's existing actors automatically.
+Call update with elapsed seconds, e.g. actor.update(deltaSeconds). Switch with actor.play('Walk') or actor.play('Work'). Place the actor at the workstation and handle inventory, scanning events and navigation in game logic. Props are part of the skinned character. No external objects are created by the clips. Load only the actors you need.

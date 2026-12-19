@@ -228,11 +228,12 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
   }
   // the shadow map is redrawn about 30 times a second (every frame costs a whole extra pass over the scene),
   // and less often while the picture is already as soft as this level goes
-  let lastShadow = -Infinity;
+  let lastShadow = -Infinity, fogNear = 9, fogFar = 52;
   renderer.shadowMap.autoUpdate = false;
   function render() {
     const now = performance.now();
     breeze.value = now * 0.001;
+    const up = Math.max(0, camera.position.y - 2); scene.fog.near = fogNear + up * 1.3; scene.fog.far = fogFar + up * 2.6;
     for (const cell of sectors) { // grass and flower patches far from the camera are skipped
       const dx = Math.max(0, Math.abs(camera.position.x - cell.x) - 5), dz = Math.max(0, Math.abs(camera.position.z - cell.z) - 5);
       cell.mesh.visible = dx * dx + dz * dz < cell.range * cell.range;
@@ -712,7 +713,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     sun.color.setHSL(.102,.69+dusk*.25,.836-.106*amber-.06*dusk);
     const ang = (Math.max(7, Math.min(21, h)) - 7) / 14 * Math.PI; // east->west
     sunOff.set(-Math.cos(ang) * 34, 8 + Math.sin(ang) * 26, 19); // where the sun stands, seen from what it lights (fitShadow)
-    scene.fog.near = 9 - 3 * dusk; scene.fog.far = 52 - 11 * dusk;
+    fogNear = 9 - 3 * dusk; fogFar = 52 - 11 * dusk; // close haze at street level; render() pushes it back as the camera rises
     if (night < 0.5) scene.fog.color.lerp(lightCol.setHex(0xf1dfac), 0.39 + 0.29 * amber);
     const storeOpen = phase === 'open' || phase === 'closing' || phase === 'prep';
     const base = style === 'gallery' ? 7 : 4.6; // supermarkets are brightly lit

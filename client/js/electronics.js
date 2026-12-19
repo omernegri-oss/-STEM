@@ -8,7 +8,7 @@ import { SHAPE_DIMS } from '/shared/data.js';
 const TECH = {
   smartwatch: { brand: 'NOVA', model: 'Watch S2', bg: '#f5f5f4', ink: '#111827', accent: '#ef4444', feats: ['Heart rate & sleep', 'GPS · 5 ATM', '2-day battery'], size: '44 mm · Midnight' },
   headphones: { brand: 'SONORA', model: 'Studio ANC', bg: '#111317', ink: '#f5f5f4', accent: '#f59e0b', feats: ['Active noise cancelling', '40 h battery', 'Bluetooth 5.3'], size: 'Over-ear · Silver' },
-  phone: { brand: 'NOVA', model: 'Phone 15 Pro', bg: '#fafafa', ink: '#111827', accent: '#6366f1', feats: ['6.1" OLED display', 'Triple camera 48 MP', '256 GB'], size: '256 GB · Graphite' },
+  phone: { brand: 'NOVA', model: 'Halo Pro', bg: '#fafafa', ink: '#111827', accent: '#6366f1', feats: ['6.1" OLED display', 'Triple camera 48 MP', '256 GB'], size: '256 GB · Graphite' },
   tablet: { brand: 'NOVA', model: 'Tab 11', bg: '#fafafa', ink: '#111827', accent: '#0ea5e9', feats: ['11" Liquid display', 'All-day battery', '128 GB · Wi-Fi'], size: '128 GB · Silver' },
   console: { brand: 'PLAYCORE', model: 'PlayCore X', bg: '#0b1020', ink: '#f8fafc', accent: '#22d3ee', feats: ['4K 120 fps gaming', '1 TB SSD', 'Wireless controller'], size: '1 TB · White' },
   camera: { brand: 'PIXELON', model: 'Z50 Mirrorless', bg: '#18181b', ink: '#fafafa', accent: '#facc15', feats: ['24 MP full frame', '4K video', '24-70 mm lens kit'], size: 'Body + lens' },
@@ -26,10 +26,10 @@ function rr(g, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); g.beginPath(); g.
 function wallpaper(g, x, y, w, h, seed = 0, kind = 'abstract') {
   g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
   if (kind === 'landscape') {
-    const sky = g.createLinearGradient(0, y, 0, y + h); sky.addColorStop(0, '#2b6cb0'); sky.addColorStop(0.55, '#f6ad55'); sky.addColorStop(1, '#c05621');
+    const sky = g.createLinearGradient(0, y, 0, y + h); sky.addColorStop(0, '#163267'); sky.addColorStop(0.55, '#ff8267'); sky.addColorStop(1, '#ffbf63');
     g.fillStyle = sky; g.fillRect(x, y, w, h);
     g.fillStyle = '#fff3c4'; g.beginPath(); g.arc(x + w * 0.68, y + h * 0.5, h * 0.12, 0, Math.PI * 2); g.fill();
-    for (const [c, k, a] of [['#4a5568', 0.62, 0.9], ['#2d3748', 0.72, 1.3], ['#1a202c', 0.84, 2.1]]) {
+    for (const [c, k, a] of [['#823f70', 0.62, 0.9], ['#472961', 0.72, 1.3], ['#161d43', 0.84, 2.1]]) {
       g.fillStyle = c; g.beginPath(); g.moveTo(x, y + h);
       for (let i = 0; i <= 24; i++) { const t = i / 24; g.lineTo(x + w * t, y + h * k - Math.abs(Math.sin(t * 7 * a + seed + k * 9)) * h * 0.16); }
       g.lineTo(x + w, y + h); g.fill();
@@ -125,7 +125,7 @@ function face(p) { const d = SHAPE_DIMS[p.shape] || SHAPE_DIMS.box; return { w: 
 // the front: brand at the top, the device big in the middle, the model name and three features
 export function techFront(p) {
   const k = 'f' + p.id; if (cache.has(k)) return cache.get(k);
-  const f = face(p), long = 512, W = f.w >= f.h ? long : Math.round(long * f.w / f.h), H = f.w >= f.h ? Math.round(long * f.h / f.w) : long;
+  const f = face(p), long = 1024, W = f.w >= f.h ? long : Math.round(long * f.w / f.h), H = f.w >= f.h ? Math.round(long * f.h / f.w) : long;
   const [c, g] = canvas(W, H), t = T(p), u = Math.min(W, H) / 256; // u: one unit of type size
   g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
   const dark = t.bg < '#80'; // dark boxes get a soft glow behind the device
@@ -139,7 +139,22 @@ export function techFront(p) {
   // tall boxes: the name and features at the bottom (kept inside the face), the device above them
   const tx = wide ? W * 0.64 : W / 2, ty = wide ? H * 0.36 : Math.min(H * 0.77, H - 10 * u - (t.feats.length - 1) * 15 * u - size * 0.9 - 8 * u);
   const area = wide ? [W * 0.06, H * 0.12, W * 0.56, H * 0.8] : [W * 0.06, H * 0.13, W * 0.88, ty - size * 0.75 - H * 0.13];
+  // Studio backdrop with a soft contact shadow under the product illustration.
+  const [ax, ay, aw, ah] = area;
+  g.save();
+  g.translate(ax + aw * 0.5, ay + ah * 0.94);
+  g.scale(aw * 0.49, ah * 0.08);
+  const shadow = g.createRadialGradient(0,0,0,0,0,1);
+  shadow.addColorStop(0, 'rgba(6,16,35,.35)');
+  shadow.addColorStop(1, 'rgba(6,16,35,0)');
+  g.fillStyle = shadow; g.fillRect(-1,-1,2,2);
+  g.restore();
+  g.save(); g.shadowBlur = 6 * u; g.shadowColor = 'rgba(6,16,35,.22)'; g.shadowOffsetY = 3 * u;
   (DRAW[p.id] || DRAW.phone)(g, ...area);
+  g.restore();
+  const gloss = g.createLinearGradient(0,0,W,H);
+  for (const [pos,alpha] of [[0,.02],[.32,.04],[.33,.15],[.52,0],[1,.05]]) gloss.addColorStop(pos, 'rgba(255,255,255,' + alpha + ')');
+  g.fillStyle = gloss; g.fillRect(0,0,W,H);
   g.font = `700 ${size}px "Barlow", Arial, sans-serif`; g.fillStyle = t.ink; g.textAlign = wide ? 'left' : 'center';
   g.fillText(t.model, tx, ty);
   g.font = `500 ${Math.round(12 * u)}px "Barlow", Arial, sans-serif`; g.globalAlpha = 0.75;
@@ -150,7 +165,7 @@ export function techFront(p) {
 // the back: what's in the box, the specs, legal small print, a barcode and the recycling marks
 export function techBack(p) {
   const k = 'b' + p.id; if (cache.has(k)) return cache.get(k);
-  const f = face(p), long = 512, W = f.w >= f.h ? long : Math.round(long * f.w / f.h), H = f.w >= f.h ? Math.round(long * f.h / f.w) : long;
+  const f = face(p), long = 1024, W = f.w >= f.h ? long : Math.round(long * f.w / f.h), H = f.w >= f.h ? Math.round(long * f.h / f.w) : long;
   const [c, g] = canvas(W, H), t = T(p), u = Math.min(W, H) / 256, m = 12 * u;
   g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
   g.fillStyle = t.ink; g.textBaseline = 'top'; g.textAlign = 'left';
@@ -196,8 +211,33 @@ let screenMats = null;
 function screens() {
   if (screenMats) return screenMats;
   const mk = (kind, seed, W, H) => {
+    W *= 5; H *= 5;
     const [c, g] = canvas(W, H);
-    wallpaper(g, 0, 0, W, H, seed, kind); if (kind !== 'landscape') appGrid(g, 0, 0, W, H);
+    const sky = g.createLinearGradient(0,0,0,H);
+    sky.addColorStop(0,seed%2 ? '#201953' : '#005187');
+    sky.addColorStop(0.42,'#f79070'); sky.addColorStop(0.62,'#ffe5ab'); sky.addColorStop(1,'#27477b');
+    g.fillStyle=sky; g.fillRect(0,0,W,H);
+    g.fillStyle='#fff7ce'; g.beginPath(); g.arc(W*0.68,H*0.42,H*0.085,0,Math.PI*2); g.fill();
+    for (let layer=0;layer<5;layer++) {
+      g.fillStyle=['#cc6867','#914567','#52385e','#252d52','#0a1930'][layer];
+      g.beginPath(); g.moveTo(0,H);
+      for (let i=0;i<=W;i++) {
+        const u=i/W, a=u*9+layer*8+seed;
+        g.lineTo(i,H*(0.48+0.095*layer+Math.sin(a)*0.084+Math.sin(a*3.2)*0.026+Math.sin(a*12)*0.009+Math.sin(i*43)*0.004));
+      }
+      g.lineTo(W,H); g.fill();
+    }
+    if (kind !== 'landscape') {
+      g.textAlign='center'; g.fillStyle='white'; g.font='500 '+Math.round(H*0.107)+'px Arial';
+      g.fillText('09:41',W/2,H*0.235);
+      const d=Math.min(H*0.085,W*0.138);
+      g.fillStyle='#ffffff40'; rr(g,W/2-2.9*d,H-1.64*d,5.8*d,1.36*d,d*0.35); g.fill();
+      ['#1289ff','#fb6939','#1ac07b','#8654dd'].forEach((color,i)=>{
+        const x=W/2+(i-1.5)*d*1.36;
+        g.fillStyle=color; rr(g,x-d/2,H-1.48*d,d,d,d*0.24); g.fill();
+        g.fillStyle='white'; g.font='bold '+d*0.67+'px Arial'; g.fillText(['@','▶','☎','♫'][i],x,H-0.76*d);
+      });
+    }
     const t = tex(c, 4);
     return new THREE.MeshStandardMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.55, roughness: 0.25 });
   };
@@ -208,34 +248,126 @@ function screens() {
 const M = {};
 const darkBody = () => (M.dark ||= new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.35, metalness: 0.5 }));
 const alu = () => (M.alu ||= new THREE.MeshStandardMaterial({ color: 0xb8bec7, roughness: 0.3, metalness: 0.8 }));
-const keys = () => (M.keys ||= new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.7 }));
+function keys() {
+  if (M.keys) return M.keys;
+  const [c, g] = canvas(560, 200);
+  g.fillStyle = '#606b7d'; g.fillRect(0,0,560,200);
+  for (let row = 0; row < 5; row++) {
+    for (let col = 0; col < 14; col++) {
+      const space = row === 4 && col === 4;
+      rr(g, col*40+2, row*40+2, space ? 236 : 36, 36, 5);
+      g.fillStyle = '#161b25'; g.fill();
+      g.fillStyle = '#c3d8ed'; g.fillRect(col*40+14, row*40+14, space ? 210 : 8, 3);
+      if (space) col += 5;
+    }
+  }
+  return M.keys = new THREE.MeshStandardMaterial({ map: tex(c), roughness: 0.58 });
+}
 const bezel = () => (M.bezel ||= new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.4, metalness: 0.3 }));
 const GEO = new Map();
 const boxG = (w, h, d) => { const k = `b${w},${h},${d}`; if (!GEO.has(k)) GEO.set(k, new THREE.BoxGeometry(w, h, d)); return GEO.get(k); };
 const planeG = (w, h) => { const k = `p${w},${h}`; if (!GEO.has(k)) GEO.set(k, new THREE.PlaneGeometry(w, h)); return GEO.get(k); };
 function box(parent, w, h, d, material, x, y, z) { const m = new THREE.Mesh(boxG(w, h, d), material); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; }
 function screen(parent, w, h, material, x, y, z) { const m = new THREE.Mesh(planeG(w, h), material); m.position.set(x, y, z); parent.add(m); return m; }
-// a phone on a little tilted stand
-export function demoPhone(parent, x, y, z) {
-  const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g);
-  box(g, 0.05, 0.012, 0.06, darkBody(), 0, 0.006, 0);
-  const p = new THREE.Group(); p.position.set(0, 0.012, 0); p.rotation.x = -0.35; g.add(p);
-  box(p, 0.072, 0.15, 0.008, darkBody(), 0, 0.075, 0);
-  screen(p, 0.066, 0.142, screens().phone, 0, 0.075, 0.0042);
-  return g;
+import {sculpt} from './sculpt.js';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+function part(parent,geometry,material,x,y,z){
+ const m=new THREE.Mesh(geometry,material);m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m;
 }
-export function demoTablet(parent, x, y, z) {
-  const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g);
-  box(g, 0.08, 0.012, 0.08, darkBody(), 0, 0.006, 0);
-  const p = new THREE.Group(); p.position.set(0, 0.012, -0.02); p.rotation.x = -0.45; g.add(p);
-  box(p, 0.18, 0.25, 0.007, alu(), 0, 0.125, 0);
-  screen(p, 0.17, 0.24, screens().tablet, 0, 0.125, 0.0037);
-  return g;
+const ceramic=()=>M.ceramic||=new THREE.MeshStandardMaterial({color:0xeeeeef,roughness:.26,metalness:.14,side:THREE.DoubleSide});
+const glow=()=>M.glow||=new THREE.MeshBasicMaterial({color:0x60dbff});
+function round(parent,w,h,d,r,mat,x,y,z){
+ const k=[w,h,d,r].join('/');
+ if(!GEO.has(k))GEO.set(k,new RoundedBoxGeometry(w,h,d,2,r));
+ return part(parent,GEO.get(k),mat,x,y,z);
 }
+function glass(mode){
+ if(M[mode])return M[mode];
+ const wide=mode==='slate',W=wide?1024:448,H=wide?640:920;
+ const [c,g]=canvas(W,H);
+ g.fillStyle='#090e1a';g.fillRect(0,0,W,H);
+ rr(g,3,3,W-6,H-6,wide?24:57);g.clip();
+ if(mode==='halo'){
+   for(let j=0;j<6;j++){
+     g.shadowColor=j<3?'#6ddaff':'#ffdbb3';g.shadowBlur=30;
+     const y=13+j*151;
+     rr(g,11,y,W-22,138,61);g.fillStyle='#030d17';g.fill();
+     g.strokeStyle='#ceecff';g.lineWidth=4;g.stroke();
+   }
+   g.shadowBlur=0;
+ }else{
+   g.fillStyle=wide?'#ffc1b9':'#c1c8d3';g.fillRect(0,0,W,H);
+   for(let j=0;j<4;j++){
+     const a=wide?[[.03,.61],[.67,.1],[.89,.83],[.29,.96]][j]:[[.14,.17],[.96,.33],[.18,.78],[.88,1]][j];
+     const x=a[0]*W,y=a[1]*H,r=wide?380:345;
+     const grad=g.createRadialGradient(x-r*.5,y-r*.43,0,x,y,r);
+     grad.addColorStop(0,wide?'#ffe1cb':'#fff3de');grad.addColorStop(1,wide?['#9077ed','#f68692','#ff9675','#9f83f5'][j]:['#a9a5a9','#7f889c','#637696','#354461'][j]);
+     g.fillStyle=grad;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill();
+   }
+ }
+ if(!wide){g.fillStyle='#070912';rr(g,mode==='halo'?160:211,22,mode==='halo'?128:26,28,14);g.fill()}
+ return M[mode]=new THREE.MeshBasicMaterial({map:tex(c),toneMapped:false});
+}
+function stand(parent,x,y,z,w){
+ const g=new THREE.Group();parent.add(g);g.position.set(x,y,z);
+ round(g,w,.013,.097,.006,alu(),0,.0065,-.022);
+ const p=new THREE.Group();g.add(p);p.position.y=.014;p.rotation.x=-.24;
+ box(g,.023,.075,.019,alu(),0,.044,-.055);return p;
+}
+export function demoPhone(parent,x,y,z,style=0,back=false){
+ const p=stand(parent,x,y,z,.081);p.rotation.y=back?Math.PI:0;
+ p.rotation.x=back?.24:-.24;
+ round(p,.094,.19,.013,.006,style?darkBody():ceramic(),0,.095,0);
+ round(p,.092,.188,.005,.002,bezel(),0,.095,.006);
+ screen(p,.089,.184,glass(style?'ice':'halo'),0,.095,.0087);
+ box(p,.002,.033,.004,alu(),.047,.111,0);
+ if(!style)round(p,.087,.062,.007,.003,ceramic(),0,.156,-.008);
+ for(let i=0;i<3;i++){
+  const u=!style&&i===2?-.004:.027,v=style?.17-i*.028:[.17,.141,.156][i];
+  const depth=style?-.006:-.011;
+  part(p,sculpt('Optic').rotateX(-Math.PI/2),alu(),u,v,depth);
+  part(p,new THREE.CircleGeometry(.0118,24).rotateY(Math.PI),bezel(),u,v,depth-.0061);
+  part(p,new THREE.CircleGeometry(.007,18).rotateY(Math.PI),darkBody(),u,v,depth-.0064);
+  part(p,new THREE.CircleGeometry(.0016,10).rotateY(Math.PI),glow(),u-.003,v+.003,depth-.0066);
+ }
+ part(p,new THREE.CircleGeometry(.004,14).rotateY(Math.PI),ceramic(),-.022,.171,-.012);
+ return p;
+}
+export function demoTablet(parent,x,y,z){
+ const p=stand(parent,x,y,z,.19);
+ round(p,.324,.212,.014,.006,alu(),0,.106,0);
+ round(p,.321,.209,.004,.002,bezel(),0,.106,.007);
+ screen(p,.303,.19,glass('slate'),0,.106,.0092);
+ round(p,.009,.216,.009,.004,ceramic(),.149,.108,.016).rotation.z=-.18;
+ box(p,.008,.012,.008,alu(),.149,.108,.016).rotation.z=-.18;
+ box(p,.008,.015,.009,alu(),.172,.1,.004);return p;
+}
+export function demoConsole(parent,x,y,z){
+ const g=new THREE.Group();g.position.set(x,y,z);parent.add(g);
+ round(g,.153,.017,.25,.007,bezel(),0,.008,0);
+ round(g,.081,.385,.201,.028,bezel(),0,.202,0);
+ for(const d of [-1,1]){
+  const wing=part(g,sculpt('Wing'),ceramic(),0,.017,0);wing.scale.x=d;
+  box(g,.003,.333,.004,glow(),d*.036,.205,.102);
+  for(let i=0;i<11;i++)box(g,.012,.004,.145,darkBody(),d*.036,.30+i*.008,-.006);
+ }
+ for(let i=0;i<2;i++)box(g,.006,.011,.003,alu(),0,.09+i*.024,.101);
+ const pad=new THREE.Group();g.add(pad);pad.position.set(.148,.057,.109);pad.rotation.x=-.39;
+ part(pad,sculpt('Pad'),ceramic(),0,0,0);
+ round(pad,.082,.034,.008,.004,bezel(),0,.012,.024);
+ for(const d of [-1,1]){
+   part(pad,sculpt('Grip'),ceramic(),d*.069,-.052,-.013).scale.x=-d;
+   part(pad,new THREE.CylinderGeometry(.011,.012,.016,16).rotateX(Math.PI/2),bezel(),d*.025,-.014,.027);
+   for(let i=0;i<4;i++)part(pad,new THREE.CylinderGeometry(.004,.004,.007,9).rotateX(Math.PI/2),darkBody(),d*.059+.009*Math.cos(i*Math.PI/2),.001+.009*Math.sin(i*Math.PI/2),.019);
+ }
+}
+
 export function demoLaptop(parent, x, y, z) {
   const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g);
   box(g, 0.32, 0.012, 0.22, alu(), 0, 0.006, 0);
   box(g, 0.28, 0.002, 0.1, keys(), 0, 0.013, -0.02);
+  box(g, 0.105, 0.001, 0.059, darkBody(), 0, 0.0125, 0.07);
+  box(g, 0.102, 0.001, 0.056, alu(), 0, 0.013, 0.07);
   const lid = new THREE.Group(); lid.position.set(0, 0.012, -0.11); lid.rotation.x = -0.25; g.add(lid);
   box(lid, 0.32, 0.21, 0.008, alu(), 0, 0.105, 0);
   screen(lid, 0.3, 0.19, screens().laptop, 0, 0.107, 0.0042);
@@ -246,6 +378,8 @@ export function demoTV(parent, x, y, z, w = 0.9, alt = false) {
   const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g);
   const h = +(w * 0.58).toFixed(3);
   box(g, w, h, 0.03, bezel(), 0, 0, 0);
+  box(g, w * 0.65, 0.006, 0.008, alu(), 0, -h / 2 + 0.004, 0.016);
+  box(g, 0.012, 0.004, 0.003, (M.led ||= new THREE.MeshBasicMaterial({ color: 0x64ffd4 })), w * 0.43, -h / 2 + 0.005, 0.016);
   screen(g, w - 0.02, h - 0.02, alt ? screens().tv2 : screens().tv, 0, 0, 0.0155);
   return g;
 }

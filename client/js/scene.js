@@ -1,3 +1,4 @@
+import {sculpt} from './sculpt.js';
 // Renderer, camera, lighting with a day/night cycle, and the street environment around the store.
 import * as THREE from 'three';
 import { B, C, S, mat, makeStreetLamp, rng, textTexture, mergeStatic } from './models.js';
@@ -87,7 +88,9 @@ function charger(parent, x, z, car, carX, obs) {
 // Rendering resolution, as a share of the screen's own pixels: each level starts at its first number and the
 // game sharpens itself (up to the second) while it runs smoothly, or softens back when it doesn't
 // (see sharpen() and main.js). Phones and laptops with sharp screens get a much crisper picture that way.
+// On very big screens (4K) the total number of pixels is capped instead, so the frame rate holds.
 const RES = { low: [1, 2], medium: [1.25, 2], high: [1.5, 2] };
+const PIXEL_CAP = { low: 4800000, medium: 4800000, high: 8400000 };
 const SHADOW = { low: 1024, medium: 2048, high: 4096 };
 export function createScene(canvas, { quality = 'medium' } = {}) {
   const low = quality === 'low';
@@ -95,18 +98,20 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !low, powerPreference: 'high-performance' });
   setTextureQuality(low, renderer.capabilities.getMaxAnisotropy());
   const dpr = () => window.devicePixelRatio || 1;
+  const nativePixels = new URLSearchParams(location.search).has('native4k'); // tests: draw exactly one pixel per screen pixel
   let res = RES[quality][0];
-  renderer.setPixelRatio(Math.min(dpr(), res));
+  const ratio = () => nativePixels ? 1 : Math.min(dpr(), res, Math.sqrt(PIXEL_CAP[level] / Math.max(1, innerWidth * innerHeight)));
+  function applyRatio() { const r = ratio(); if (renderer.getPixelRatio() !== r) renderer.setPixelRatio(r); }
+  applyRatio();
   renderer.shadowMap.enabled = !low;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  // AgX: a photographic response curve (keeps bright packaging and lights from looking cartoon-saturated)
-  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xa7bfd6);
-  scene.fog = new THREE.Fog(0xb4c4d2, 40, 120);
+  scene.fog = new THREE.Fog(0xb4c4d2, 28, 98);
 
   const camera = new THREE.PerspectiveCamera(48, 1, 0.05, 300);
   // the sky: a dome around the camera, deeper blue overhead, the haze colour at the horizon, slow drifting clouds
@@ -152,10 +157,12 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
   const interior = [];
   for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xfff1d0, 0, 18, 1.6); l.visible = false; scene.add(l); interior.push(l); }
 
+  const sectors=[],breeze={value:0};
   const env = new THREE.Group(); scene.add(env);
   const state = { W: 12, D: 9, streetLamps: [], windows: [], obstacles: [] };
 
   function resize() {
+    applyRatio();
     const w = window.innerWidth, h = window.innerHeight;
     renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
     if (composer) { composer.setSize(w, h); composer.setPixelRatio(renderer.getPixelRatio()); }
@@ -168,11 +175,37 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     composer = new EffectComposer(renderer, rt);
     composer.addPass(new RenderPass(scene, camera));
     const ao = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
-    ao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.5, thickness: 1, scale: 1 });
+    ao.updateGtaoMaterial({ radius: 0.48, distanceExponent: 1.5, thickness: 1, scale: 1 });
     ao.blendIntensity = 0.75;
-    composer.addPass(ao);
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.4, 0.3, 1.8));
-    composer.addPass(new OutputPass());
+    // Bound auxiliary buffers only. Scene, depth-tested color and final composition stay native.
+    const addEffect=pass=>{
+      const resizeEffect=pass.setSize.bind(pass);
+      pass.setSize=(w,h)=>{
+        const scale=Math.min(1,1920/w,1080/h);
+        resizeEffect(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)));
+      };
+      composer.addPass(pass);
+    };
+    // Three r170. Preserve geometry normals, GTAO and denoise. Apply the same
+    // multiplicative blend in both bloom extraction and output instead of copying 4K buffers.
+    ao.needsSwap=false;
+    ao.output=GTAOPass.OUTPUT.Off;
+    addEffect(ao);
+    const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.4,.3,1.8);
+    const output=new OutputPass();
+    for(const mat of [bloom.materialHighPassFilter,output.material]){
+      mat.uniforms.ambientMap={value:ao.pdRenderTarget.texture};
+      mat.uniforms.ambientMix={value:ao.blendIntensity};
+      mat.fragmentShader=mat.fragmentShader.replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse, ambientMap; uniform float ambientMix;')
+        .replace('texture2D( tDiffuse, vUv )','(texture2D(tDiffuse,vUv)*mix(vec4(1.),texture2D(ambientMap,vUv),ambientMix))');
+    }
+    output.uniforms.glowMap={value:bloom.renderTargetsHorizontal[0].texture};
+    output.material.fragmentShader=output.material.fragmentShader.replace('uniform sampler2D tDiffuse,','uniform sampler2D glowMap; uniform sampler2D tDiffuse,')
+      .replace('gl_FragColor = (texture2D','gl_FragColor = vec4(texture2D(glowMap,vUv).rgb,0.) + (texture2D');
+    const draw=bloom.fsQuad.render.bind(bloom.fsQuad);
+    bloom.fsQuad.render=r=>{if(bloom.fsQuad.material!==bloom.blendMaterial)draw(r)};
+    addEffect(bloom);
+    composer.addPass(output);
   };
   if (quality === 'high') { try { makeComposer(); } catch (e) { console.warn('post-processing unavailable', e); composer = null; } }
   const shadowSize = (q) => Math.min(SHADOW[q], renderer.capabilities.maxTextureSize);
@@ -193,25 +226,40 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     focus.applyMatrix4(inv); focus.x = Math.round(focus.x / texel) * texel; focus.y = Math.round(focus.y / texel) * texel; focus.applyMatrix4(lightRot);
     sun.target.position.copy(focus); sun.position.copy(focus).add(sunOff);
   }
-  function render() { if (renderer.shadowMap.enabled) fitShadow(); if (composer) composer.render(); else renderer.render(scene, camera); }
+  // the shadow map is redrawn about 30 times a second (every frame costs a whole extra pass over the scene),
+  // and less often while the picture is already as soft as this level goes
+  let lastShadow = -Infinity;
+  renderer.shadowMap.autoUpdate = false;
+  function render() {
+    const now = performance.now();
+    breeze.value = now * 0.001;
+    for (const cell of sectors) { // grass and flower patches far from the camera are skipped
+      const dx = Math.max(0, Math.abs(camera.position.x - cell.x) - 5), dz = Math.max(0, Math.abs(camera.position.z - cell.z) - 5);
+      cell.mesh.visible = dx * dx + dz * dz < cell.range * cell.range;
+    }
+    if (renderer.shadowMap.enabled && now - lastShadow >= (res <= RES[level][0] && slow ? 100 : 30)) { fitShadow(); renderer.shadowMap.needsUpdate = true; lastShadow = now; }
+    if (composer) composer.render(); else renderer.render(scene, camera);
+  }
   // one step sharper (dir 1) or softer (-1) within the level's range; returns the new ratio, or 0 if it can't
+  let slow = false;
   function sharpen(dir) {
     const [lo, hi] = RES[level], top = Math.min(hi, Math.max(lo, dpr()));
     const next = Math.max(lo, Math.min(top, res + dir * 0.25));
+    slow = dir < 0 && next === lo;
     if (next === res) return 0;
-    res = next; renderer.setPixelRatio(Math.min(dpr(), res)); resize();
+    res = next; resize();
     return res;
   }
   window.addEventListener('resize', resize); resize();
 
-  function buildEnvironment(W, D) {
+  function buildEnvironment(W, D, rival = false) {
     state.W = W; state.D = D;
-    env.clear(); state.streetLamps = []; state.windows = [];
+    sectors.length=0;env.clear(); state.streetLamps = []; state.windows = [];
     const r = rng(1234);
     const keepApart = new Set();
     const obs = []; // what you can't walk through outside: { x, z, r } circles and { x, z, hx, hz } boxes
     const trees = []; // collected here and built together at the end (three draw calls for all of them)
-    const tree = (x, z, s = 1) => { trees.push({ x, z, s, lite: Math.abs(x - W / 2) > W / 2 + 22 || z > D + 21 || z < -8 }); obs.push({ x, z, r: 0.26 * s }); };
+    const tree = (x, z, s = 1) => { trees.push({ x, z, s, lite: low || Math.abs(x - W / 2) > W / 2 + 22 || z > D + 25 || z < -8 }); obs.push({ x, z, r: 0.26 * s }); };
     const lamp = (x, z, ry) => { const l = makeStreetLamp(); l.position.set(x, 0, z); l.rotation.y = ry; env.add(l); state.streetLamps.push(l); obs.push({ x, z, r: 0.14 }); };
     const X0 = -OUT_SIDE - 10, X1 = W + OUT_SIDE + 10, LEN = X1 - X0, XC = (X0 + X1) / 2; // the street runs past the walkable ends
     const lotX0 = W + 1.5, lotX1 = W + LOT_W - 0.5, drive0 = W + 4, drive1 = W + 11; // car park beside the store, its driveway
@@ -249,11 +297,31 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     // ---- the park between the street and the houses: gravel paths, a fountain on a round plaza, benches,
     // flower beds, a playground, lots of trees
     const PZ = D + 20, FX = W / 2; // the long path and the fountain
-    const pathM = pbr('concrete', LEN, 2.2, { color: 0xd9ccb0 });
-    B(env, LEN - 16, 0.02, 2.2, 0, XC, 0.012, PZ, { shadow: false, material: pathM });
+    const soil=document.createElement('canvas');soil.width=1024;soil.height=512;
+    const ctx=soil.getContext('2d'),scatter=rng(4321);
+    ctx.fillStyle='#b79269';ctx.fillRect(0,0,1024,512);
+    for(let i=0;i<55000;i++){
+      const x=scatter()*1024,y=scatter()*512,k=i<450?scatter()*33+5:scatter()**5*2.9+.42;
+      ctx.fillStyle=scatter()<.5?'#795030':'#ffe2a5';
+      ctx.globalAlpha=(k>4?.045:.17)*scatter()+.028;
+      ctx.beginPath();ctx.ellipse(x,y,k*1.33,k*.76,scatter()*.95,0,Math.PI*2);ctx.fill();
+    }
+    const gravel=new THREE.CanvasTexture(soil);gravel.colorSpace=THREE.SRGBColorSpace;
+    gravel.wrapS=gravel.wrapT=THREE.RepeatWrapping;gravel.repeat.set((LEN-16)/4,1);gravel.anisotropy=8;
+    const pathM=new THREE.MeshStandardMaterial({map:gravel,bumpMap:gravel,bumpScale:.019,roughness:1});
+    const plazaM=pbr('concrete',10.4,10.4,{color:0xcdbda2});
+    const bend=x=>.43*Math.sin((x-FX)*.48)+.19*Math.sin((x-FX)*.97);
+    const ribbon=new THREE.PlaneGeometry(LEN-16,2.08,Math.floor(LEN*14),4).rotateX(-Math.PI/2);
+    const v=ribbon.attributes.position;
+    for(let i=0;i<v.count;i++){
+      const x=v.getX(i)+XC;
+      v.setZ(i,v.getZ(i)+bend(x)+.047*Math.sin(13*x)+.026*Math.sin(i*71));
+    }
+    const trail=new THREE.Mesh(ribbon,pathM);trail.position.set(XC,.014,PZ);trail.receiveShadow=true;env.add(trail);
+    
     const cross = [FX, -30, W + 30];
     for (const x of cross) B(env, 2, 0.02, 9.8, 0, x, 0.011, D + 20, { shadow: false, material: pathM });
-    C(env, 5.2, 5.2, 0.022, 0, FX, 0.013, PZ, { shadow: false, material: pathM, seg: 40 });
+    C(env, 5.2, 5.2, 0.022, 0, FX, 0.013, PZ, { shadow: false, material: plazaM, seg: 40 });
     // fountain: stone basin, water, a pedestal with a bowl that spills over
     const stone = 0xc9c3b6, waterM = new THREE.MeshStandardMaterial({ color: 0x4f9cc4, roughness: 0.04, metalness: 0.15, emissive: 0x0b2a3a, emissiveIntensity: 0.4 });
     C(env, 2.5, 2.6, 0.55, stone, FX, 0.27, PZ, { seg: 36, rough: 0.8 });
@@ -283,7 +351,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
       }
       obs.push({ x: bx, z: bz, hx: 1.5, hz: 0.7 });
     }
-    const fl = freeAfterUpload(flowerField(plants, r)); fl.position.y = 0.35; env.add(fl); keepApart.add(fl); // (merging would drop the flower colours)
+    const fl = freeAfterUpload(flowerField(low?plants.filter((_,i)=>i%3===0):plants, r)); fl.position.y = 0.35; env.add(fl); keepApart.add(fl); // (merging would drop the flower colours)
     // benches with backs along the long path, facing it, and bins beside some of them
     const bench = (x, z, face) => {
       const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = face; env.add(g);
@@ -317,7 +385,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
       if ((i % 2 === 0) !== (zr < D + 20) && Math.abs(x - W / 2) > 30) continue; // further down the street, every other one
       const tx = x + (r() - 0.5) * 2, tz = zr + (r() - 0.5) * 1.6;
       if (Math.hypot(tx - FX, tz - PZ) < 7 || cross.some(c => Math.abs(tx - c) < 2.6) || (Math.abs(tx - PX) < 6.5 && tz > D + 19)) continue;
-      tree(tx, tz, 0.75 + r() * 0.55);
+      tree(tx,tz,1.03+r()*.71);
     }
 
     // ---- houses and closed-up shops along the far side. Homes have pitched roofs of clay tiles with gable
@@ -347,9 +415,54 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
       B(env, ww, 0.04, 0.02, fc, x, y + wh * 0.18, z - 0.06, { shadow: false, rough: 0.5 });
       B(env, ww + 0.28, 0.06, 0.16, 0xd8d4cb, x, y - wh / 2 - 0.1, z - 0.06, { shadow: false, rough: 0.7 }); // sill
     };
+    const market=Math.floor(W/2),front=D+28;
+    {
+      const box=(w,h,d,c,x,y,z,opt)=>B(env,w,h,d,c,market+x,y,front+z,opt);
+      const pine=0x13483d,oak=0xbe8354;
+      const label=(text,x,y,z,width,bg='#13483d')=>{
+        const {tex,aspect}=textTexture(text,{size:64,pad:14,radius:1,bg,color:'#fff3cd'});
+        const sign=new THREE.Mesh(new THREE.PlaneGeometry(width,width/aspect),new THREE.MeshBasicMaterial({map:tex}));
+        sign.rotation.y=Math.PI;sign.position.set(market+x,y,front+z);env.add(sign);
+      };
+      box(8,.12,7,0xd4b891,0,0,3.5);
+      box(8,3.8,.16,pine,0,1.9,7);
+      box(8,1.26,.25,pine,0,3.13,0);
+      label('FreshCo   /   MARKET',0,3.13,-.15,5.7);
+      label('FRESH   •   LOCAL',0,2.55,6.86,3.9);
+      box(8,.13,1.4,oak,0,2.5,-.55);
+      const glow=new THREE.MeshBasicMaterial({color:0xfff4cc});
+      for(const side of [-1,1]){
+        box(.15,3.8,7,0xe9d6ae,side*4,1.9,3.5);
+        box(3,.66,.2,pine,side*2.5,.33,0);
+        for(const i of [1,2.5,3.94])box(.1,2.5,.2,pine,side*i,1.25,0);
+        box(.3,.1,5,0,side*2,3.22,3.5,{material:glow});
+        for(const [cx,z,len] of [[3.54,3.6,5.8],[1.5,3.5,2.94]]){
+          const x=cx*side;
+          box(.72,.35,len,pine,x,.22,z);
+          box(.07,1.32,len,oak,x,.86,z);
+          for(let row=0;row<4;row++){
+            const y=.4+row*.35;
+            box(.78,.055,len,oak,x,y,z);
+            for(let i=0;i<Math.floor(len/.24);i++){
+              const col=[0xd95036,0xe9b036,0x89af52,0x528eaf,0xffedbe,0x8b4663][(Math.floor(i/4)+row+(side+1))%6];
+              for(const k of (cx>3?[-side]:[-1,1])){
+                const u=x+k*.21,v=z-len/2+.14+i*.24;
+                if(row%2)box(.19,.28,.19,col,u,y+.17,v);
+                else C(env,.085,.095,.23,col,market+u,y+.15,front+v,{seg:8});
+                box(.012,.09,.14,0xffefca,u+k*.097,y+.16,v);
+              }
+            }
+          }
+        }
+      }
+    }
     for (let x = X0 + 2, i = 0; x < X1 - 2; i++) {
       const w = 5 + Math.floor(r() * 5), h = 4 + Math.floor(r() * 7), d = 6;
       const bx = x + w / 2, bz = D + 31, fz = bz - d / 2, bw = w - 0.3;
+      if(x<market+4 && x+w>market-4){
+        for(const [l,u] of [[x,market-4],[market+4,x+w]])if(u>l)addWall(plasterOf(0xc6ab89),metreBox(u-l,h,d),(l+u)/2,h/2,bz);
+        x+=w;continue;
+      }
       const fac = i % 3 === 0 ? brickM : plasterOf(colors[i % colors.length]);
       const shop = h <= 6 && hr() < 0.6, fc = frameCol[i % frameCol.length];
       addWall(fac, metreBox(bw, h, d), bx, h / 2, bz);
@@ -411,6 +524,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     { const dw = new THREE.Mesh(new THREE.PlaneGeometry(drive1 - drive0, 4.6), pbr('asphalt', drive1 - drive0, 4.6)); dw.rotation.x = -Math.PI / 2; dw.position.set((drive0 + drive1) / 2, 0.009, D + 2.6); env.add(dw); }
     B(env, 0.25, 0.15, lz1 - lz0, 0, lotX1 + 0.1, 0.07, (lz0 + lz1) / 2, { shadow: false, material: kerbM }); // kerbs round the car park
     B(env, lotX1 - lotX0, 0.15, 0.25, 0, (lotX0 + lotX1) / 2, 0.07, lz0 - 0.1, { shadow: false, material: kerbM });
+    const parkingRows=new Map();
     const carCols = [0xc7cacd, 0x1c1f22, 0xf2f2f0, 0x3d4b5c, 0x7a1e1e, 0x5d6166, 0x2f4f3a, 0x8a7458, 0xb3121b, 0x1d3f8f, 0xe8b70f];
     const kinds = CAR_KINDS;
     const rows = [[W + 4.3, Math.PI], [W + 15.2, 0], [W + 20.2, Math.PI]]; // centre x of each row, which way the noses point
@@ -422,10 +536,136 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
       if (ri === 2 && i < 3) continue; // the charging spaces
       if (r() < 0.4 || (ri === 0 && z > D - 2)) continue;
       const car = makeCar(carCols[(i * 3 + ri) % carCols.length], kinds[Math.floor(r() * kinds.length)]);
-      car.position.set(cx, 0, z); car.rotation.y = r() < 0.15 ? rot + Math.PI : rot; env.add(car);
+      car.position.set(cx, 0, z); car.rotation.y = r() < 0.15 ? rot + Math.PI : rot;
+      if(!parkingRows.has(ri))parkingRows.set(ri,new THREE.Group());
+      car.traverse(o=>{if(o.isMesh)o.castShadow=false});
+      parkingRows.get(ri).add(car);
       obs.push({ x: cx, z, hx: car.userData.vehicle.len / 2, hz: 0.95 });
     }
     for (const z of [lz0 + 4, (lz0 + lz1) / 2 + 2]) lamp(W + 17.7, z, 0);
+    // Diffuse occlusion around the roots, also visible when shadow maps are off.
+    const shade=document.createElement('canvas');shade.width=shade.height=128;
+    const brush=shade.getContext('2d'),grad=brush.createRadialGradient(64,64,0,64,64,64);
+    for(const [u,v] of [[0,.68],[.15,.44],[.47,.24],[.78,.105],[1,0]])grad.addColorStop(u,'rgba(24,36,29,'+v+')');
+    brush.fillStyle=grad;brush.fillRect(0,0,128,128);
+    const groveRand=rng(913);
+    for(let j=-8;j<=8;j++){
+      const x=FX+j*4.55+.89,z=PZ+(j%2?-1:1)*(3.62+groveRand()*.72);
+      if(Math.abs(x-FX)<7||cross.some(v=>Math.abs(v-x)<1.4)||trees.some(t=>Math.hypot(x-t.x,z-t.z)<2.7)||obs.some(o=>Math.abs(o.x-x)<1&&Math.abs(o.z-z)<.92))continue;
+      tree(x,z,.82+groveRand()*.47);
+    }
+    const cover=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(shade),transparent:true,depthWrite:false}),trees.length);
+    const rootPose=new THREE.Object3D();
+    trees.forEach(({x,z,s},i)=>{rootPose.position.set(x,.026,z);rootPose.scale.set(6.05*s,1,5.52*s);rootPose.updateMatrix();cover.setMatrixAt(i,rootPose.matrix)});
+    env.add(cover);keepApart.add(cover);
+    // Plant groups use their own random sequence so the original park layout stays stable.
+    const flora=rng(58427),patches=new Map(),pose=new THREE.Object3D();
+    function scatterOne(kind,x,y,z,w,h,d,color,lean=0){
+      pose.position.set(x,y,z);pose.rotation.set(lean,flora()*6.28,lean*.42);
+      pose.scale.set(w,h,d);pose.updateMatrix();
+      if(!patches.has(kind))patches.set(kind,[]);
+      patches.get(kind).push([pose.matrix.clone(),color]);
+    }
+    const clearMeadow=(x,z)=>Math.abs(z-PZ-bend(x))>1.15&&Math.abs(z-PZ)<4.65&&
+      Math.hypot(x-FX,z-PZ)>5.55&&!cross.some(c=>Math.abs(x-c)<1.16)&&
+      !(Math.abs(Math.abs(x-FX)-4.7)<1.62&&Math.abs(Math.abs(z-PZ)-3.3)<.85);
+    const grassRand=rng(2910);
+    for(let i=0;i<(low?2400:13400);i++){
+      const x=FX+(grassRand()-.5)*86,z=PZ+(grassRand()-.5)*9.45;
+      if(!clearMeadow(x,z))continue;
+      const patch=.47+.19*Math.cos(1.4*x+2*z)+.18*Math.sin(3.6*z-x)+.13*Math.sin(x*4.1-z*.8);
+      const h=.25+patch*.76+grassRand()*.34;
+      const tint=new THREE.Color().setHSL(.181+.063*grassRand(),.47+.17*grassRand(),.237+.161*patch+.095*grassRand());
+      scatterOne('Fescue',x,-.022,z,1.22,h*1.12,1.22,tint);
+    }
+    for(let i=0;i<110;i++){
+      const x=FX+(grassRand()-.5)*74,z=PZ+(grassRand()>.5?1:-1)*(2.54+grassRand()*1.95);
+      if(!clearMeadow(x,z)||obs.some(o=>Math.abs(o.x-x)<.73&&Math.abs(o.z-z)<.59))continue;
+      const size=.64+grassRand()*.68;
+      for(let j=0;j<4;j++){
+        const h=size*(.52+grassRand()*.62);
+        scatterOne('Thicket',x+.47*Math.cos(j*2.1)*size,-.04,z+.27*Math.sin(j*2.1),h,h,h,[0x637d2f,0x789638,0x41602c,0x56722d][j]);
+      }
+    }
+    for(let k=0;k<(low?340:1080);k++){
+      const x=FX+(flora()-.5)*76,z=PZ+(flora()-.5)*9.2;
+      if(!clearMeadow(x,z))continue;
+      const seed=flora(),rock=seed<.16,lav=seed>.88;
+      const paint=seed<.55?0xfff7dd:seed<.74?0xffc128:0xf44321;
+      const n=rock?3:lav?6:6+Math.floor(flora()*6);
+      for(let j=0;j<n;j++){
+        const px=x+(flora()-.5)*.79,pz=z+(flora()-.5)*.75;
+        if(!clearMeadow(px,pz))continue;
+        const k=.61+flora()*.85;
+        if(rock){
+          scatterOne('RiverStone',px,0,pz,.084*k,.086*k,.099*k,[0xb8b399,0x928673,0xd3c6ac][j]);
+          continue;
+        }
+        const h=(lav?.30:.148)*k;
+        scatterOne('stems',px,h*.5-.018,pz,.004,h,.004,0x749139);
+        if(!low)for(let leaf=0;leaf<(lav?5:2);leaf++){
+          scatterOne('BentBlade',px,.013,pz,1.62,lav?k*.99:k*.58,1.23,leaf%2?0x76903c:0x90a54a,.4+flora()*.67);
+        }
+        if(lav)scatterOne('Lavender',px,h-.02,pz,.95,k,.95,j%2?0xc79bef:0xab74df,.21);
+        else{
+          const size=k*(paint===0xfff7dd?.92:1.09);
+          scatterOne(paint===0xfff7dd?'Chamomile':paint===0xf44321?'CornRose':'Poppy',px,h-.019,pz,size,size,size,paint,.33*flora());
+          scatterOne('cores',px,h-.01,pz,.012*size,.011,.012*size,paint===0xf44321?0x492a21:0xefab26);
+        }
+      }
+    }
+    for(let j=-7;j<=7;j++){
+      const x=FX+j*5.08+1.87,z=PZ+(j%2?1:-1)*(3.72+flora()*.61);
+      if(!clearMeadow(x,z)||trees.some(t=>Math.hypot(t.x-x,t.z-z)<1.96))continue;
+      const s=.6+flora()*.37;
+      scatterOne('Cypress',x,.19,z,s*.69,s,s*.68,flora()<.5?0x58753c:0x426940);
+      scatterOne('stems',x,.18,z,.102,.44,.102,0x745130);
+      obs.push({x,z,r:.23});
+    }
+    for(const [kind,items] of patches){
+      const geo=kind==='stems'?new THREE.CylinderGeometry(.78,1,1,5,1,true):kind==='cores'?new THREE.SphereGeometry(1,6,4):sculpt(kind);
+      const material=new THREE.MeshLambertMaterial({side:['Poppy','Fescue','Chamomile','CornRose'].includes(kind)?THREE.DoubleSide:THREE.FrontSide});
+      if(kind==='Cypress'){
+        const attr=geo.attributes.position,colors=[];
+        for(let n=0;n<attr.count;n++){
+          const y=attr.getY(n)/5.7,u=.48+.58*y+.21*Math.sin(57*attr.getY(n)+13*attr.getX(n));
+          colors.push(u,u+.05,u*.82);
+        }
+        geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));material.vertexColors=true;
+      }
+      if(['Poppy','Chamomile','CornRose','Lavender'].includes(kind))material.emissive.setHex(kind==='Lavender'?0x291538:0x201006);
+      if(kind==='Thicket'||kind==='Fescue'){
+        const v=geo.attributes.position,colors=[];
+        for(let i=0;i<v.count;i++){
+          const k=kind==='Fescue'?.39+v.getY(i)*4.5:.48+v.getY(i)*1.35+.09*Math.sin(i*76);
+          colors.push(k*1.06,k,k*.84);
+        }
+        geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));material.vertexColors=true;
+      }
+      if(kind==='Fescue'){
+        material.onBeforeCompile=shader=>{
+          shader.uniforms.grassTime=breeze;
+          shader.vertexShader='uniform float grassTime;\n'+shader.vertexShader.replace('#include <project_vertex>',`vec4 bladeWorld=instanceMatrix*vec4(transformed,1.);
+          float wave=sin(bladeWorld.x*1.6+bladeWorld.z*.92+grassTime*1.95)+.55*sin(bladeWorld.x*3.7+grassTime*3.2);
+          bladeWorld.x+=.18*position.y*wave;
+          vec4 mvPosition=modelViewMatrix*bladeWorld;
+          gl_Position=projectionMatrix*mvPosition;`);
+        };
+      }
+      const groups=new Map();
+      for(const item of items){
+        const key=kind==='Cypress'?0:Math.floor(item[0].elements[12]/10);
+        if(!groups.has(key))groups.set(key,[]);
+        groups.get(key).push(item);
+      }
+      for(const [key,itemsHere] of groups){
+        const batch=new THREE.InstancedMesh(geo,material,itemsHere.length);
+        itemsHere.forEach(([m,c],i)=>{batch.setMatrixAt(i,m);batch.setColorAt(i,new THREE.Color(c))});
+        batch.receiveShadow=true;batch.castShadow=kind==='Cypress'||kind==='Thicket'||(level==='high'&&kind==='Fescue');
+        if(kind!=='Cypress')sectors.push({mesh:batch,x:key*10+5,z:PZ,range:kind==='Thicket'?35:kind==='Fescue'?16:20});
+        env.add(batch);keepApart.add(batch);
+      }
+    }
     env.add(freeAfterUpload(treeField(trees, r)));
     state.obstacles = obs;
     // delivery pad markings
@@ -439,6 +679,10 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     // overflow pad (beside the building)
     const pad2 = new THREE.Mesh(new THREE.PlaneGeometry(5, 2), new THREE.MeshBasicMaterial({ color: 0xd8c26a, transparent: true, opacity: 0.05 }));
     pad2.rotation.x = -Math.PI / 2; pad2.position.set(-2.5, 0.011, D + 2); env.add(pad2);
+    // Preserve a separate bounding volume per row so indoor views can skip parked vehicles.
+    for(const row of parkingRows.values()){
+      mergeStatic(row,new Set(),{all:true});env.add(row);keepApart.add(row);
+    }
     mergeStatic(env, keepApart);
     interior.forEach((l, i) => l.position.set((W / 4) * (1 + (i % 2) * 2), 3.2, (D / 4) * (1 + Math.floor(i / 2) * 2)));
   }
@@ -462,11 +706,14 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     sky.material.uniforms.top.value.setHex(0x4f86c2).lerp(SKY.night, night * 0.95).lerp(SKY.dusk, dusk * 0.25);
     sky.material.uniforms.clouds.value = 1 - night * 0.7;
     dark += (darkTarget - dark) * 0.04; // power outage: the store lights fade out and back in
-    hemi.intensity = (1.15 - night * 0.55) * (1 - dark * 0.55);
-    sun.intensity = 2.3 * (1 - night * 0.85) * (1 - dusk * 0.25) * (1 - dark * 0.35);
-    sun.color.setHSL(0.1, 0.6 + dusk * 0.4, 0.92 - dusk * 0.15);
+    hemi.intensity = (1.13 - night * 0.55) * (1 - dark * 0.55);
+    sun.intensity = 3.19 * (1 - night * 0.85) * (1 - dusk * 0.25) * (1 - dark * 0.35);
+    const amber=1-THREE.MathUtils.smoothstep(Math.min(h-7,20-h),0,4);
+    sun.color.setHSL(.102,.69+dusk*.25,.836-.106*amber-.06*dusk);
     const ang = (Math.max(7, Math.min(21, h)) - 7) / 14 * Math.PI; // east->west
-    sunOff.set(-Math.cos(ang) * 30, 12 + Math.sin(ang) * 28, 20); // where the sun stands, seen from what it lights (fitShadow)
+    sunOff.set(-Math.cos(ang) * 34, 8 + Math.sin(ang) * 26, 19); // where the sun stands, seen from what it lights (fitShadow)
+    scene.fog.near = 9 - 3 * dusk; scene.fog.far = 52 - 11 * dusk;
+    if (night < 0.5) scene.fog.color.lerp(lightCol.setHex(0xf1dfac), 0.39 + 0.29 * amber);
     const storeOpen = phase === 'open' || phase === 'closing' || phase === 'prep';
     const base = style === 'gallery' ? 7 : 4.6; // supermarkets are brightly lit
     interior.forEach((l, i) => {
@@ -478,7 +725,7 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     const lampOn = night > 0.3 || dusk > 0.6;
     for (const l of state.streetLamps) l.userData.bulb.material.emissiveIntensity = lampOn ? 1.5 : 0.1;
     for (const w of state.windows) w.emissiveIntensity = lampOn ? 0.7 : 0;
-    renderer.toneMappingExposure = 0.98 + night * 0.1;
+    renderer.toneMappingExposure = 0.84 + night * 0.19;
     setOutdoorLevel((1 - night * 0.9) * (1 - dusk * 0.35));
     return { night, dusk };
   }
@@ -491,13 +738,15 @@ export function createScene(canvas, { quality = 'medium' } = {}) {
     renderer.shadowMap.enabled = q !== 'low';
     const size = shadowSize(q);
     if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
-    res = RES[q][0]; renderer.setPixelRatio(Math.min(dpr(), res));
+    res = RES[q][0]; slow = false;
     scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); });
     if (q !== 'high') { if (composer) { try { composer.dispose(); } catch {} } composer = null; }
     else if (!composer) { try { makeComposer(); } catch { composer = null; } }
     resize();
   }
-  return { renderer, scene, camera, sun, hemi, resize, buildEnvironment, get obstacles() { return state.obstacles; }, updateLighting, setBlackout, setQuality, render, sharpen, get resolution() { return Math.min(dpr(), res); }, get composer() { return composer; }, get quality() { return level; } };
+  // adapt(fps): the older name for the automatic sharpness (main.js steps it with sharpen() instead)
+  const adapt = (fps) => fps < 33 ? sharpen(-1) : fps > 55 ? sharpen(1) : 0;
+  return { renderer, scene, camera, sun, hemi, adapt, resize, buildEnvironment, get obstacles() { return state.obstacles; }, updateLighting, setBlackout, setQuality, render, sharpen, get resolution() { return renderer.getPixelRatio(); }, get composer() { return composer; }, get quality() { return level; } };
 }
 
 export function tileTexture(a, b, px = 64, n = 2, opts = {}) {

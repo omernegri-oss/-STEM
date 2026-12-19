@@ -1,3 +1,4 @@
+import {sculpt} from './sculpt.js';
 // Product models, all made in code.
 // - Packaged goods are soft, toy-like shapes (rounded cartons, rimmed cans, chunky caps) with printed labels: the
 //   label band of a can, bottle, jar or tub carries the package art, centred on the front.
@@ -235,8 +236,8 @@ const CUT_K = 1.3; // the view from above covers ±1.3 × the half sizes
 const wav = (s, a1, a2, a3) => (a) => 1 + a1 * Math.sin(2 * a + s) + a2 * Math.sin(3 * a + 2 * s) + a3 * Math.sin(5 * a + 3 * s);
 // angles: 0 = +x (right), π/2 = +z (the front, towards the customer), π = left, 3π/2 = the back
 const CUTS = {
-  ribeye: { rx: 0.074, rz: 0.056, h: 0.024, R: wav(1, 0.06, 0.045, 0.02), fat: [2.2, 4.3], cap: 0.0095, marb: 0.6, kernel: true, base: 0x7e1020, seed: 1 },
-  wagyu: { rx: 0.068, rz: 0.052, h: 0.02, R: wav(4, 0.05, 0.04, 0.02), fat: [3.5, 5.4], cap: 0.0065, marb: 1.8, base: 0xa22a3a, seed: 2 },
+  ribeye: { rx: 0.074, rz: 0.056, h: 0.024, R: wav(1, 0.06, 0.045, 0.02), fat: [2.2, 4.3], cap: 0.0095, marb: 0.6, kernel: true, base: 0x721f2b, seed: 1 },
+  wagyu: { rx: 0.068, rz: 0.052, h: 0.02, R: wav(4, 0.05, 0.04, 0.02), fat: [3.5, 5.4], cap: 0.0065, marb: 1.8, base: 0x902d39, seed: 2 },
   tbone: { rx: 0.08, rz: 0.06, h: 0.022, R: wav(7, 0.04, 0.03, 0.02), fat: [2.4, 4.4], cap: 0.0085, marb: 0.45, bone: true, base: 0x7a1020, seed: 3 },
   lamb: { rx: 0.03, rz: 0.025, h: 0.017, R: wav(2, 0.05, 0.03, 0.02), fat: [3.3, 6.1], cap: 0.0055, marb: 0.25, base: 0x92202e, fatCol: 0xf6f1e7, seed: 5 },
   chicken: { rx: 0.066, rz: 0.031, h: 0.02, R: (a) => (1 - 0.3 * Math.cos(a)) * (1 + 0.03 * Math.sin(3 * a + 1)), dome: 0.6, paint: 'chicken', seed: 6 },
@@ -416,7 +417,7 @@ function build(IG = ID_GEO, IM = ID_MATS, SM = SHAPE_MATS) {
     const pull = canParts(model(), r, h)
       .add(new TorusG(0.008, 0.0016, 4, 10), 'metal', tf(0, h - 0.0028, r * 0.35, Math.PI / 2, 0, 0, 1, 1, 0.6))
       .add(new BoxG(0.008, 0.0012, 0.012), 'metal', tf(0, h - 0.003, r * 0.15));
-    byId('energy', pull); ID_GEO.catfood = ID_GEO.energy; ID_MATS.catfood = ID_MATS.energy;
+    byId('energy', pull); IG.catfood=IG.energy; IM.catfood=IM.energy;
     // coffee: a tin with a snap-on plastic lid
     byId('coffee', model().add(band(r, r, 0.006, h - 0.016, 16, 2), 'label')
       .add(lathe([[0.0005, 0.002], [r * 0.85, 0], [r, 0.006]], 16), 'metal')
@@ -504,20 +505,27 @@ function build(IG = ID_GEO, IM = ID_MATS, SM = SHAPE_MATS) {
   // --- produce
   {
     const R = D.sphere.w / 2, H = D.sphere.h;
-    const apple = lathe([[0.0005, H * 0.1], [R * 0.25, H * 0.035], [R * 0.6, H * 0.02], [R * 0.86, H * 0.12], [R * 0.99, H * 0.32], [R, H * 0.52], [R * 0.94, H * 0.72], [R * 0.76, H * 0.88], [R * 0.46, H * 0.97], [R * 0.2, H * 0.94], [0.0005, H * 0.87]], 16);
-    const leaf = () => ellG(0.015, 0.0022, 0.0075, 8, 4).translate(0.013, 0, 0);
+    const apple = DETAIL===1?sculpt('Orchard').scale(R,H,R):new SphereG(R,9,6).translate(0,H*.5,0);
+    const leaf = () => DETAIL===1?sculpt("Leaf"):ellG(0.015, 0.0022, 0.0075, 8, 4).translate(0.013, 0, 0);
     put('sphere', model().add(apple, 'apple').add(cyl(0.0022, 0.0028, 0.018, 5), 'stem', tf(0.002, H * 0.93, 0, 0, 0, -0.25)).add(leaf(), 'leaf', tf(0.003, H * 0.97, 0, 0.3, 0.5, 0.35)));
-    ID_GEO.apples = G.sphere; ID_MATS.apples = SHAPE_MATS.sphere;
+    IG.apples=G.sphere; IM.apples=SM.sphere;
     // orange: dimpled peel, a small star where the stem was
-    byId('oranges', model().add(organic(new SphereG(R, 18, 12), v => { v.y *= 0.94; }, true), 'peel', tf(0, R * 0.94, 0))
+    byId('oranges', model().add(DETAIL===1?sculpt('Valencia').scale(R,R,R):new SphereG(R,9,6), 'peel', tf(0, R * 0.94, 0))
       .add(cyl(0.006, 0.0065, 0.003, 5), 'leaf', tf(0, R * 1.88, 0)).add(cyl(0.0015, 0.0015, 0.005, 4), 'stem', tf(0, R * 1.9, 0)));
     // vine tomato: lobed, flattened, a green star of sepals with a stalk
     {
-      const t = organic(new SphereG(R, 20, 12), v => { const a = Math.atan2(v.z, v.x), rr = Math.hypot(v.x, v.z) / R; const k = 1 + 0.06 * Math.cos(a * 5) * rr; v.x *= k; v.z *= k; v.y *= 0.8; if (v.y > R * 0.6) v.y -= (v.y - R * 0.6) * 0.6; });
+      const t = DETAIL===1?sculpt('Vine').scale(R,R,R):new SphereG(R,9,6).scale(1,.8,1);
       const m = model().add(t, 'plain', tf(0, R * 0.8, 0));
       for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; m.add(ellG(0.014, 0.0018, 0.004, 6, 3).translate(0.012, 0, 0), 'leaf', tf(0, R * 1.5, 0, 0, a, -0.25)); }
       m.add(cyl(0.002, 0.0025, 0.014, 5), 'leaf', tf(0, R * 1.62, 0, 0, 0, 0.3));
       byId('tomatoes', m);
+    }
+    for (const id of ['pepperRed','pepperGold','pepperGreen']) {
+      const bell=DETAIL===1 ? sculpt('Bell').scale(R,R*.95,R) : new SphereG(R*.9,9,6).translate(0,R,0);
+      const m=model().add(bell,'pepper');
+      m.add(DETAIL===1?sculpt('Stem'):cyl(.003,.006,.014,7),'leaf',tf(.002,(DETAIL===1?1.77:1.92)*R,0,0,0,-.34));
+      m.add(ellG(.011,.004,.011,8,5),'leaf',tf(0,1.8*R,0));
+      byId(id,m);
     }
     // lettuce: a pale heart wrapped in ruffled darker leaves
     {
@@ -603,7 +611,11 @@ function build(IG = ID_GEO, IM = ID_MATS, SM = SHAPE_MATS) {
     }
     // chicken breast: two plump fillets
     {
-      const C = CUTS.chicken, m = tray(model()), f = cutSlab(C);
+      const C = CUTS.chicken, m = tray(model()), f = DETAIL===1?sculpt('Fillet'):cutSlab(C);
+      if(DETAIL===1){
+        const p=f.attributes.position,uv=f.attributes.uv;
+        for(let i=0;i<p.count;i++)uv.setXY(i,.5+p.getX(i)/(2*C.rx*CUT_K),.65+.7*p.getZ(i)/(2*C.rz*CUT_K));
+      }
       m.add(f, 'chick', tf(0.004, BASE_Y, -0.032, 0, 0.12, 0)).add(f, 'chick', tf(-0.002, BASE_Y, 0.032, 0, Math.PI + 0.1, 0));
       byId('chicken', film(m, BASE_Y + C.h * 1.6 + 0.004));
     }
@@ -684,7 +696,7 @@ function build(IG = ID_GEO, IM = ID_MATS, SM = SHAPE_MATS) {
     // a ball of fresh mozzarella in a clear bag of brine
     {
       const gouda = put('wedge', cheeseWedge(D.wedge.w * 0.95, D.wedge.h, Math.PI / 3.2)); turnCentre(gouda, Math.PI / 2 + Math.PI / 6.4 - 0.25);
-      byId('bluecheese', cheeseWedge(D.wedge.w * 0.85, D.wedge.h * 0.78, Math.PI / 3.6)); turnCentre(ID_GEO.bluecheese, Math.PI / 2 + Math.PI / 7.2 - 0.25);
+      byId('bluecheese', cheeseWedge(D.wedge.w * 0.85, D.wedge.h * 0.78, Math.PI / 3.6)); turnCentre(IG.bluecheese, Math.PI / 2 + Math.PI / 7.2 - 0.25);
       const cb = model(), bw = 0.12, bh = 0.062, bd = 0.08;
       cb.add(organic(softBox(bw, bh, bd, 0.004), v => { v.y += wob(v.x * 70, 2, v.z * 70) * 0.0008; }, true), 'cheese', tf(0, bh / 2, 0));
       cb.add(new PlaneG(0.05, 0.034).rotateX(-Math.PI / 2), 'label', tf(bw * 0.18, bh + 0.0008, bd * 0.12, 0, -0.15, 0));
@@ -1005,7 +1017,7 @@ function paperTopTexture(p) {
   g.moveTo(0, 0); g.lineTo(W * 0.3, H / 2); g.lineTo(0, H); g.moveTo(W, 0); g.lineTo(W * 0.7, H / 2); g.lineTo(W, H); g.moveTo(W * 0.3, H / 2); g.lineTo(W * 0.7, H / 2); g.stroke();
   g.fillStyle = 'rgba(0,0,0,0.06)'; g.beginPath(); g.moveTo(0, 0); g.lineTo(W * 0.3, H / 2); g.lineTo(0, H); g.fill();
   if (S.layout === 'band') { g.fillStyle = S.accent; g.fillRect(0, 0, W, 10); g.fillRect(0, H - 10, W, 10); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; ptopCache.set(p.id, t); return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; ptopCache.set(p.id, t); return t;
 }
 const texCache = new Map();
 export function packagingTexture(p) {
@@ -1075,6 +1087,15 @@ export function packagingTexture(p) {
     g.fillStyle = S.layout === 'burst' ? '#0a3a1e' : '#ffffff'; g.textAlign = 'center'; g.font = '700 11px "Barlow Condensed", Arial, sans-serif';
     const t = (SIZE_FOR[p.id] || SIZES[p.shape] || '').split(' · ')[0].split(' '); t.slice(0, 2).forEach((s, i) => g.fillText(s, bx, by - (t.length > 1 ? 5 : 0) + i * 11));
   }
+  // Printed edge shading and a soft foil highlight, baked into the existing label atlas.
+  const finish = g.createLinearGradient(0, 0, W, 0);
+  finish.addColorStop(0, 'rgba(24,12,10,.19)');
+  finish.addColorStop(.09, 'rgba(255,255,255,.04)');
+  finish.addColorStop(.26, B?.film === 'paper' ? 'rgba(255,255,255,.05)' : 'rgba(255,255,255,.16)');
+  finish.addColorStop(.42, 'rgba(255,255,255,0)');
+  finish.addColorStop(.9, 'rgba(24,12,10,.02)');
+  finish.addColorStop(1, 'rgba(24,12,10,.19)');
+  g.fillStyle = finish; g.fillRect(0, 0, W, H);
   if (B?.film === 'frost') frostOver(g, W, H, r);
   if (B?.kind === 'standup') { g.strokeStyle = 'rgba(0,0,0,0.25)'; g.setLineDash([3, 2]); g.lineWidth = 1; g.beginPath(); g.moveTo(8, 7); g.lineTo(W - 8, 7); g.stroke(); g.setLineDash([]); } // where the zip runs
   g.fillStyle = '#fff'; g.fillRect(W - 74, H - 36, 62, 28); g.fillStyle = '#111';
@@ -1103,7 +1124,7 @@ function sideTexture(p) {
   for (let i = 0; i < 12; i++) { const y = 74 + i * 12; g.fillRect(10, y, 30 + r() * 50, 4); g.fillRect(W - 28, y, 18, 4); }
   g.fillRect(10, 222, W - 20, 1.5);
   g.font = '600 10px Barlow, Arial, sans-serif'; g.fillText('Best before: see top', 10, 240);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   sideCache.set(p.id, t); return t;
 }
 // ---- the back of a pack: a nutrition table per 100 g with %RI, the ingredients, how to store it and the barcode
@@ -1168,7 +1189,7 @@ function backTexture(p) {
   if (isTech(p)) return techBack(p);
   if (backCache.has(p.id)) return backCache.get(p.id);
   const face = bagFace(p), B = BAGS[p.id];
-  const W = 256, H = Math.round(W * face.h / face.w), K = 1.75, c = document.createElement('canvas'); c.width = Math.round(W * K); c.height = Math.round(H * K);
+  const W = 256, H = Math.round(W * face.h / face.w), K = 2.5, c = document.createElement('canvas'); c.width = Math.round(W * K); c.height = Math.round(H * K);
   const g = c.getContext('2d'); g.scale(K, K);
   const brand = BRAND_FOR[p.id] || BRANDS[seedOf(p.id) % BRANDS.length], S = BRAND_STYLE[brand];
   g.fillStyle = S.layout === 'burst' ? '#0f8a4a' : S.bg; g.fillRect(0, 0, W, H);
@@ -1354,7 +1375,10 @@ export function breadMaps(kind) {
     return bake('bread-' + kind, BREAD_TEX[kind][0], BREAD_TEX[kind][1], (u, v, o) => {
       const px = 2 * u - 1, pz = 2 * v - 1, r = Math.min(1, Math.hypot(px, pz)), ph = Math.atan2(pz, px), th = r * BREAD_TH;
       const top = breadAt(kind, Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph), P);
-      crustPixel(o, P.x, P.z, px * ax, pz * az, P.y / top, BREAD_CUTS[kind], LOOK[kind]); toSRGB(o);
+      crustPixel(o, P.x, P.z, px * ax, pz * az, P.y / top, BREAD_CUTS[kind], LOOK[kind]);
+      const grain=vn(u*178,v*169,83),f=1-.18*smooth(.68,.92,grain)-.14*smooth(.64,.9,vn(u*21,v*15,81));
+      o[0]*=f; o[1]*=f*f; o[2]*=f*f;
+      toSRGB(o);
     }, 2.2);
   }
   // croissant: u runs along the crescent, v around it (0 = top). Seven rolled segments: glossy, egg-washed
@@ -1377,15 +1401,40 @@ function paint(key, W, H, fn, wrap = true) {
   const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), img = g.createImageData(W, H), o = [0, 0, 0];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { fn((x + 0.5) / W, 1 - (y + 0.5) / H, o); toSRGB(o); const k = (y * W + x) * 4; img.data[k] = clamp01(o[0]) * 255; img.data[k + 1] = clamp01(o[1]) * 255; img.data[k + 2] = clamp01(o[2]) * 255; img.data[k + 3] = 255; }
   g.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   texCache2.set(key, t); return t;
 }
+// A separate colour layer keeps the peel pattern independent of the store lighting.
+function fruitSkin(p) {
+  const base = rgb(p.color);
+  return paint('skin-' + p.id, 384, 192, (u, v, o) => {
+    const patches = fbU(u,v,6,4,3,52);
+    const pores = fbU(u,v,85,48,2,53);
+    let c = base.map(x => x * ((0.5 + patches * 0.62 + pores * 0.34) * (0.54 + 0.46 * Math.sin(Math.PI*v))));
+    if (p.id === 'bananas') {
+      c = mixc(c, [0.22,0.35,0.025], smooth(0.83,1,Math.abs(2*v-1)) * 0.6);
+      c = mixc(c, [0.17,0.055,0.012], smooth(0.7,0.87,pores) * 0.84);
+    } else if (p.id === 'tomatoes') {
+      c = mixc(c,[.44,.012,.007],.33);
+      const shoulder=smooth(.64,.96,v+.04*Math.sin(u*44));
+      c=mixc(c,[.65,.42,.045],shoulder*patches*.84);
+      c=mixc(c,[1,.51,.19],smooth(.73,.9,pores)*.23);
+    } else {
+      c = mixc(c,[1,0.56,0.08], smooth(0.63,0.84,pores) * 0.48);
+    }
+    if(p.id==='oranges')c=mixc(c,[.79,.16,.006],.25+pores*.20);
+    o[0]=c[0]; o[1]=c[1]; o[2]=c[2];
+  });
+}
 // apple skin: streaks running stem to base, a yellow-green flush, pale freckles
-const appleTex = (col) => paint('apple' + col, 128, 128, (u, v, o) => {
+const appleTex = (col) => paint('apple' + col, 512, 512, (u, v, o) => {
   const b = rgb(col), s = fbU(u, v, 30, 2.2, 3, 11), fl = fbU(u, v, 4, 1.5, 3, 12);
   let c = mixc(b, [b[0] * 0.55, b[1] * 0.5, b[2] * 0.5], s * 0.8);
   c = mixc(c, [0.75, 0.62, 0.12], smooth(0.62, 0.85, fl) * 0.45 + smooth(0.86, 1, v) * 0.35);
-  if (vn(u * 70, v * 40, 13) > 0.9) c = mixc(c, [0.95, 0.85, 0.55], 0.45);
+  const stripe = Math.sin(194 * u + 14 * fl + 5 * s);
+  c = mixc(c,[0.28,0.006,0.008],smooth(0.12,1,stripe)*s*0.85);
+  c = mixc(c,[1,0.45,0.028],smooth(0.5,0.87,fl)*0.56);
+  if (vn(u * 113, v * 72, 13) > 0.89) c = mixc(c, [0.95, 0.85, 0.55], 0.22);
   o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
 });
 const POT = { dark: rgb(0x8f6638), light: rgb(0xbf9862), eye: rgb(0x4d3119) }, SAL = { a: rgb(0x6e1214), b: rgb(0x9a2326) };
@@ -1500,7 +1549,10 @@ function cutMaps(id) {
       const x = (u - 0.5) * 2 * C.rx * CUT_K, z = ((Math.max(v, 0.3) - 0.3) / 0.7 - 0.5) * 2 * C.rz * CUT_K;
       let a = Math.atan2(z / C.rz, x / C.rx); if (a < 0) a += Math.PI * 2;
       const r = C.R(a), rr = Math.hypot(C.rx * r * Math.cos(a), C.rz * r * Math.sin(a)), s = Math.hypot(x / C.rx, z / C.rz) / r;
-      P(o, C, false, a, Math.max(0, (1 - s) * rr), x, z, C.h); toSRGB(o);
+      P(o, C, false, a, Math.max(0, (1 - s) * rr), x, z, C.h);
+      const fibres=.92+.08*Math.sin(313*u+49*v+9*vn(u*7,v*7,152))*.6+.08*vn(u*163,v*183,101);
+      o[0]*=fibres;o[1]*=fibres;o[2]*=fibres;
+      toSRGB(o);
     } else {
       const a = u * Math.PI * 2, r = C.R(a);
       P(o, C, true, a, 0, C.rx * r * Math.cos(a), C.rz * r * Math.sin(a), Math.min(1, v / 0.27) * C.h); toSRGB(o);
@@ -1545,7 +1597,9 @@ const PASTE = {
 function pasteMaps(id) {
   const P = PASTE[id] || PASTE.gouda, r = rnd(seedOf(id) + 77), holes = [];
   for (let i = 0; i < (P.holes || 0); i++) holes.push([0.012 + r() * (P.W - 0.024), 0.01 + r() * (P.H - 0.02), P.hole[0] + r() * (P.hole[1] - P.hole[0])]);
-  return bake('paste-' + id, 256, 256, (u, v, o) => { P.fn(o, u * P.W, v * P.H, Math.min((1 - v) * P.H, v * P.H, (1 - u) * P.W), holes); toSRGB(o); }, 2.4);
+  return bake('paste-' + id, 256, 256, (u, v, o) => { P.fn(o, u * P.W, v * P.H, Math.min((1 - v) * P.H, v * P.H, (1 - u) * P.W), holes);
+    const pore=smooth(.78,.98,vn(u*110,v*104,215))*.14;
+    o[0]*=1-pore;o[1]*=1-pore;o[2]*=1-1.4*pore;toSRGB(o); }, 2.7);
 }
 const blueRindTex = () => paint('bluerind', 128, 128, (u, v, o) => {
   let c = mixc(CH.blueRind, scl(CH.blueRind, 0.82), fb(u * 9, v * 9, 3, 195));
@@ -1645,22 +1699,25 @@ function roleMat(r, p) {
     case 'seal': { const cm = crimpMaps(); return Ph({ color: sealColour(p), map: cm.map, normalMap: cm.normalMap, roughnessMap: cm.roughnessMap, roughness: 1, metalness: BAGS[p.id]?.film === 'metal' ? 0.35 : 0.05, clearcoat: BAGS[p.id]?.film === 'frost' ? 0.15 : 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide }); }
     case 'side': return isTech(p) || ['box', 'flatbox', 'bag', 'pouch', 'appliance'].includes(p.shape) ? S({ map: sideTexture(p), roughness: 0.55 }) : Ph({ color: p.color, roughness: 0.4, clearcoat: 0.4 });
     case 'top': return S({ color: col.clone().multiplyScalar(0.85), roughness: 0.55 });
-    case 'plain': return Ph({ color: p.color, roughness: p.cat === 'meat' || p.cat === 'deli' ? 0.5 : 0.38, clearcoat: p.cat === 'produce' ? 0.6 : 0.25, clearcoatRoughness: 0.4 });
+    case 'plain':
+      if (p.id === 'bananas' || p.id === 'tomatoes') return Ph({ map: fruitSkin(p), roughness: p.id === 'bananas' ? 0.58 : 0.35, clearcoat: p.id === 'bananas' ? 0.1 : 0.44 });
+      return Ph({ color: p.color, roughness: p.cat === 'meat' || p.cat === 'deli' ? 0.5 : 0.38, clearcoat: p.cat === 'produce' ? 0.6 : 0.25, clearcoatRoughness: 0.4 });
     case 'glass': return Ph({ color: p.color, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08 });
     case 'cap': return Ph({ color: col.clone().lerp(new THREE.Color(0xffffff), 0.3), roughness: 0.35, clearcoat: 0.4 });
     case 'lid': return S({ color: brandAccent(p), metalness: 0.6, roughness: 0.32 });
-    case 'crust': { const mp = breadMaps(p.shape), o = { map: mp.map, normalMap: mp.normalMap, roughnessMap: mp.roughnessMap, roughness: 1 };
+    case 'crust': { const mp = breadMaps(p.shape), o = { normalScale:new THREE.Vector2(1.45,1.45), map: mp.map, normalMap: mp.normalMap, roughnessMap: mp.roughnessMap, roughness: 1 };
       // the same colour lift as meat: tone mapping turns golden-brown crust salmon pink (no extra shader: cheese and meat use these)
-      return punch(p.shape === 'crescent' ? Ph({ ...o, clearcoat: 0.45, clearcoatRoughness: 0.5, normalScale: new V2(1.2, 1.2) }) : S({ ...o, normalScale: new V2(1.1, 1.1) }), 1.35); }
+      return punch(p.shape === 'crescent' ? Ph({ ...o, clearcoat: 0.45, clearcoatRoughness: 0.5, normalScale: new V2(1.2, 1.2) }) : S({ ...o, normalScale: new V2(1.32, 1.32) }), 1.1); }
     case 'apple': return Ph({ map: appleTex(p.color), roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.3 });
-    case 'peel': return Ph({ color: p.color, bumpMap: dimples(), bumpScale: 2.5, roughness: 0.55, clearcoat: 0.25 });
+    case 'pepper': return Ph({color:p.color,roughness:.31,clearcoat:.37,clearcoatRoughness:.24,bumpMap:dimples(),bumpScale:.14});
+    case 'peel': return Ph({ map: fruitSkin(p), bumpMap: dimples(), bumpScale: 1.5, roughness: 0.47, clearcoat: 0.25 });
     case 'potato': return S({ map: potatoTex(), bumpMap: pebbles(), bumpScale: 1.5, roughness: 0.9 });
     case 'avocado': return Ph({ color: p.color, bumpMap: pebbles(), bumpScale: 4, roughness: 0.6, clearcoat: 0.2 });
     case 'steak': case 'chick': case 'mince': {
       const mp = r === 'chick' ? cutMaps('chicken') : r === 'steak' ? cutMaps(CUTS[p.id] ? p.id : 'ribeye') : p.id === 'burgers' ? cutMaps('burger') : minceMaps(p.id);
       // raw meat is wet but not mirror-like: a soft sheen, so the deep red is not washed out by reflections
-      return punch(Ph({ map: mp.map, normalMap: mp.normalMap, roughnessMap: mp.roughnessMap, roughness: 1.25, clearcoat: r === 'chick' ? 0.25 : 0.12, clearcoatRoughness: 0.5, specularIntensity: 0.6 }), r === 'chick' ? 1.2 : 1.5); }
-    case 'cheese': { const mp = pasteMaps(p.id); return punch(S({ map: mp.map, normalMap: mp.normalMap, roughnessMap: mp.roughnessMap, roughness: 1 }), 1.25); }
+      return punch(Ph({ map: mp.map, normalMap: mp.normalMap, roughnessMap: mp.roughnessMap, normalScale:new THREE.Vector2(1.36,1.36), roughness: 1.08, clearcoat: r === 'chick' ? 0.25 : 0.12, clearcoatRoughness: 0.5, specularIntensity: 0.6 }), r === 'chick' ? 1.09 : 1.045); }
+    case 'cheese': { const mp = pasteMaps(p.id); return punch(S({ normalScale:new THREE.Vector2(1.18,1.18), map: mp.map, normalMap: mp.normalMap, roughnessMap: mp.roughnessMap, roughness: 1 }), 1.07); }
     case 'rind': if (p.id === 'bluecheese') return S({ map: blueRindTex(), bumpMap: pebbles(), bumpScale: 1.2, roughness: 0.9 });
       return punch(Ph({ color: 0xa01420, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.3, bumpMap: dimples(), bumpScale: 0.3 }), 1.4);
     case 'mozz': return Ph({ color: 0xf8f6ef, roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.35, bumpMap: mozzLines(), bumpScale: 0.6 });

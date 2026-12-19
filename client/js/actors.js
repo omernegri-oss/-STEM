@@ -69,12 +69,12 @@ export class Actors {
     for (const [id, e] of this.players) if (id !== this.myId) { this.root.remove(e.obj); disposeOwned(e.obj); this.players.delete(id); } // rebuilt on the next snapshot
   }
 
-  // people further than 9 m (back within 7.5 m) are drawn with their light copy; one copy is built per frame at most
+  // people beyond 7 m (back within 5.7 m) are drawn with their light copy; one copy is built per frame at most
   updateDetail(camera) {
     const cp = camera.getWorldPosition(this.camPos ||= new THREE.Vector3());
     let built = false;
     for (const map of [this.players, this.customers, this.staff, this.walkers]) for (const e of map.values()) {
-      const o = e.obj, d2 = o.position.distanceToSquared(cp), far = o.userData.far ? d2 > 56 : d2 > 81;
+      const o = e.obj, d2 = o.position.distanceToSquared(cp), far = o.userData.far ? d2 > 21 : d2 > 32;
       if (far && !o.userData.lowDone) { if (built) continue; addLowDetail(o); built = true; }
       setCharacterFar(o, far);
     }
@@ -105,8 +105,61 @@ export class Actors {
     return e;
   }
 
-  makeCustomer(seed) {
+  // The server owns stock and basket contents. Animate only the visible transfer.
+  pickup(cid,pid,point){
+    const e=this.customers.get(cid), p=PRODUCT_MAP[pid];
+    if(!e||!p||!point||e.stun||e.obj.position.distanceToSquared(point)>8)return;
+    if(e.pick)this.finishPickup(e);
+    const mesh=new THREE.Mesh(unitGeo(p),productMaterial(p));
+    mesh.position.copy(e.obj.worldToLocal(point.clone()));
+    e.obj.add(mesh);
+    e.pick={mesh,pid,start:point.clone(),time:0,index:e.items.children.length};
+  }
+  finishPickup(e){
+    e.pick.mesh.removeFromParent();
+    if(e.pick.target)e.pick.target.visible=true;
+    e.pick=null;
+  }
+  updatePickup(e,dt){
+    const parts=e.obj.userData.parts;
+    const align=()=>{
+      if(e.cart||!e.basket.visible)return;
+      const side=parts.side;
+      side.position.copy(side.parent.worldToLocal(parts.handR.getWorldPosition(new THREE.Vector3())));
+      side.position.y=Math.max(.04,side.position.y-.325);
+    };
+    const a=e.pick;if(!a){align();return}
+    const t=a.time+=dt/.91;
+    if(t>=1||e.stun||e.obj.position.distanceToSquared(a.start)>9){this.finishPickup(e);return}
+    const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
+    const reach=smooth(t/.32)*(1-smooth((t-.39)/.55));
+    const P=e.obj.userData.parts,origin=e.obj.worldToLocal(a.start.clone());
+    const lift=Math.max(-.68,Math.min(.38,origin.y-1.08));
+    P.armL.rotation.x+=(-1.42-lift-P.armL.rotation.x)*reach;
+    P.armL.rotation.z+=Math.max(-.68,Math.min(.73,origin.x+.26))*reach;
+    P.elbowL.rotation.x+=(-.31-P.elbowL.rotation.x)*reach;
+    const bend=reach*THREE.MathUtils.clamp((.94-origin.y)*1.3,0,1.02);
+    P.hips.position.y-=.65*(1-Math.cos(bend));
+    for(const [leg,knee] of [[P.legL,P.kneeL],[P.legR,P.kneeR]]){
+      leg.rotation.x-=bend;
+      knee.rotation.x+=2*bend;
+    }
+    P.torso.rotation.x+=reach*(.27-.36*lift);
+    align();
+    P.head.rotation.x+=reach*(.18-lift*.35);
+    const hand=e.obj.worldToLocal(P.handL.getWorldPosition(new THREE.Vector3()));
+    const basket=e.obj.worldToLocal((a.target||e.items).getWorldPosition(new THREE.Vector3()));
+    hand.y-=.047;hand.z+=.035;
+    const down=smooth((t-.59)/.39);
+    a.mesh.position.copy(origin).lerp(hand,smooth((t-.27)/.22)).lerp(basket,down);
+    a.mesh.position.y+=.085*Math.sin(Math.PI*down);
+    a.mesh.scale.setScalar(1-down*(e.cart?0:.3));
+    a.mesh.rotation.z=-.17*Math.sin(Math.PI*down);
+  }
+
+  makeCustomer(seed, shopping=true) {
     const look = lookFromSeed(seed);
+    if(shopping) look.hand=null;
     const obj = makeCharacter(look);
     const bubble = { visible: false, position: { y: 0 } }, stars = null; // mood shows in body language
     const basket = makeBasket([0xef4444, 0x2563eb, 0x16a34a][seed % 3]);
@@ -117,6 +170,14 @@ export class Actors {
   }
 
   // the store brand colour (Style tab) changes the aprons of cashiers and stockers
+  resetBranch() {
+    // Local IDs may refer to different shoppers and staff in another store.
+    for (const group of [this.customers, this.staff, this.walkers, this.pigeons]) {
+      for (const e of group.values()) { this.root.remove(e.obj); disposeOwned(e.obj); }
+      group.clear();
+    }
+    for (const e of this.players.values()) e.buf = [];
+  }
   setBrand(id) {
     if (id === this.brandId) return;
     this.brandId = id;
@@ -230,6 +291,9 @@ export class Actors {
           if (e.cart) m.position.set(-0.15 + (i % 3) * 0.15, Math.floor(i / 6) * 0.12, -0.2 + Math.floor(i / 3) % 2 * 0.25);
           else m.position.set(-0.09 + (i % 3) * 0.09, 0.06 + Math.floor(i / 3) * 0.06, (i % 2) * 0.06 - 0.03);
           e.items.add(m);
+          if(e.pick && pid===e.pick.pid && i>=e.pick.index && (!e.pick.target||!e.pick.target.parent)){
+            e.pick.target=m;m.visible=false;
+          }
         });
       }
     }
@@ -268,7 +332,7 @@ export class Actors {
       let e = this.walkers.get(id);
       if (!e || e.seed !== seed) { // a new person (the same slot gets a new passer-by at the end of the street)
         if (e) { this.root.remove(e.obj); disposeOwned(e.obj); }
-        e = this.makeCustomer(seed); e.basket.visible = false; e.seed = seed; e.kind = 'walker'; e.x = x; e.z = z; e.rot = rot; this.walkers.set(id, e);
+        e = this.makeCustomer(seed,false); e.basket.visible = false; e.seed = seed; e.kind = 'walker'; e.x = x; e.z = z; e.rot = rot; this.walkers.set(id, e);
       }
       e.fk = 'w:' + id; e.tx = x; e.tz = z; e.trot = rot; e.moving = !!moving; e.stun = !!stun; e.floor = 0;
       this.sample(e, x, z, rot, 0, now);
@@ -365,12 +429,14 @@ export class Actors {
     e.x = x; e.z = z; e.px = x; e.pz = z;
     if (dt > 0) {
       const inst = d > 2 ? 0 : d / dt;
-      e.vel = (e.vel || 0) + (inst - (e.vel || 0)) * (1 - Math.exp(-dt * 10));
+      // Let feet settle quickly at a counter. Reset the gait on branch transfers.
+        const previous=e.vel||0;
+        e.vel=d>2 ? 0 : previous+(inst-previous)*(1-Math.exp(-dt*(inst<previous?18:11)));
     }
     // legs move while the drawn body moves (the server's moving flag arrives a moment before the body stops)
-    if (track) { e.obj.userData.vel = e.vel; e.walking = e.vel > 0.2; } else { delete e.obj.userData.vel; e.walking = undefined; }
+    if (track) { e.obj.userData.vel = e.vel; e.walking = e.vel > (e.walking ? .12 : .23); } else { delete e.obj.userData.vel; e.walking = undefined; }
     if (rot == null) return; // the local player turns itself
-    if (e.vel > 0.35 && d > 1e-4 && d < 2) e.rot = turnToward(e.rot, Math.atan2(x - px, z - pz), 10 * dt);
+    if (e.vel > 0.35 && d > 1e-4 && d < 2) e.rot = turnToward(e.rot, Math.atan2(x - px, z - pz), (5.4+Math.min(4.6,e.vel*2.1))*dt);
     else e.rot = lerpAngle(e.rot, rot, k);
   }
 
@@ -412,6 +478,7 @@ export class Actors {
       this.follow(e, now, rdt, k);
       this.place(e);
       animateCharacter(e.obj, adt, e.walking ?? e.moving, e.cart ? 'cart' : 'basket', 0.85);
+      this.updatePickup(e,adt);
       if (e.upset) { const P = e.obj.userData.parts; P.head.rotation.y = Math.sin(performance.now() / 110) * 0.35; }
     }
     for (const e of this.staff.values()) {

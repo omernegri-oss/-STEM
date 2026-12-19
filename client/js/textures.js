@@ -169,8 +169,8 @@ const RECIPES = {
   // lawn
   grass: { meters: 3, normal: 1.5, fn(u, v, o) {
     const blade = vnoise(u, v, 380, 71), clump = fbm(u, v, 8, 4, 72), dry = fbm(u, v, 3, 3, 73);
-    const g = 0.36 + blade * 0.14 + (clump - 0.5) * 0.12;
-    o[0] = g * mix(0.48, 0.75, dry); o[1] = g; o[2] = g * 0.35; o[3] = blade; o[4] = 0.95;
+    const g = 0.341 + blade * .18 + (clump - .5) * .235 + (dry-.5)*.185;
+    o[0] = g * mix(.55,.995,dry); o[1] = g; o[2] = g * (.42+.13*clump); o[3] = blade; o[4] = 0.95;
   } },
   // woven fabric (tinted by the material colour) for clothes
   fabric: { meters: 0.25, normal: 1.2, fn(u, v, o) {

@@ -1,0 +1,608 @@
+{
+  "version": 1,
+  "format": "glTF 2.0 binary",
+  "rigged": false,
+  "animated": false,
+  "characters": [
+    {
+      "id": "001",
+      "role": "Checkout",
+      "file": "001_Checkout_Mika.glb",
+      "bytes": 1230432
+    },
+    {
+      "id": "002",
+      "role": "Produce",
+      "file": "002_Produce_Noam.glb",
+      "bytes": 1129784
+    },
+    {
+      "id": "003",
+      "role": "Bakery",
+      "file": "003_Bakery_Bruno.glb",
+      "bytes": 1235860
+    },
+    {
+      "id": "004",
+      "role": "Security",
+      "file": "004_Security.glb",
+      "bytes": 1285660
+    },
+    {
+      "id": "005",
+      "role": "Cleaning",
+      "file": "005_Cleaning.glb",
+      "bytes": 1393452
+    },
+    {
+      "id": "006",
+      "role": "Manager",
+      "file": "006_Manager.glb",
+      "bytes": 1307044
+    },
+    {
+      "id": "007",
+      "role": "Shopper",
+      "file": "007_Shopper.glb",
+      "bytes": 1442592
+    },
+    {
+      "id": "008",
+      "role": "Shopper",
+      "file": "008_Shopper.glb",
+      "bytes": 1397960
+    },
+    {
+      "id": "009",
+      "role": "Shopper",
+      "file": "009_Shopper.glb",
+      "bytes": 1281612
+    },
+    {
+      "id": "010",
+      "role": "Shopper",
+      "file": "010_Shopper.glb",
+      "bytes": 1391336
+    },
+    {
+      "id": "011",
+      "role": "Shopper",
+      "file": "011_Shopper.glb",
+      "bytes": 1278436
+    },
+    {
+      "id": "012",
+      "role": "Shopper",
+      "file": "012_Shopper.glb",
+      "bytes": 1397864
+    },
+    {
+      "id": "013",
+      "role": "Shopper",
+      "file": "013_Shopper.glb",
+      "bytes": 1339404
+    },
+    {
+      "id": "014",
+      "role": "Shopper",
+      "file": "014_Shopper.glb",
+      "bytes": 1223732
+    },
+    {
+      "id": "015",
+      "role": "Shopper",
+      "file": "015_Shopper.glb",
+      "bytes": 1269900
+    },
+    {
+      "id": "016",
+      "role": "Shopper",
+      "file": "016_Shopper.glb",
+      "bytes": 1367428
+    },
+    {
+      "id": "017",
+      "role": "Shopper",
+      "file": "017_Shopper.glb",
+      "bytes": 1361940
+    },
+    {
+      "id": "018",
+      "role": "Shopper",
+      "file": "018_Shopper.glb",
+      "bytes": 1459692
+    },
+    {
+      "id": "019",
+      "role": "Shopper",
+      "file": "019_Shopper.glb",
+      "bytes": 1484280
+    },
+    {
+      "id": "020",
+      "role": "Shopper",
+      "file": "020_Shopper.glb",
+      "bytes": 1340212
+    },
+    {
+      "id": "021",
+      "role": "Shopper",
+      "file": "021_Shopper.glb",
+      "bytes": 1226860
+    },
+    {
+      "id": "022",
+      "role": "Shopper",
+      "file": "022_Shopper.glb",
+      "bytes": 1457024
+    },
+    {
+      "id": "023",
+      "role": "Shopper",
+      "file": "023_Shopper.glb",
+      "bytes": 1320620
+    },
+    {
+      "id": "024",
+      "role": "Shopper",
+      "file": "024_Shopper.glb",
+      "bytes": 1432732
+    },
+    {
+      "id": "025",
+      "role": "Shopper",
+      "file": "025_Shopper.glb",
+      "bytes": 1364032
+    },
+    {
+      "id": "026",
+      "role": "Shopper",
+      "file": "026_Shopper.glb",
+      "bytes": 1293348
+    },
+    {
+      "id": "027",
+      "role": "Shopper",
+      "file": "027_Shopper.glb",
+      "bytes": 1388304
+    },
+    {
+      "id": "028",
+      "role": "Shopper",
+      "file": "028_Shopper.glb",
+      "bytes": 1527680
+    },
+    {
+      "id": "029",
+      "role": "Shopper",
+      "file": "029_Shopper.glb",
+      "bytes": 1268992
+    },
+    {
+      "id": "030",
+      "role": "Shopper",
+      "file": "030_Shopper.glb",
+      "bytes": 1361432
+    },
+    {
+      "id": "031",
+      "role": "Shopper",
+      "file": "031_Shopper.glb",
+      "bytes": 1339780
+    },
+    {
+      "id": "032",
+      "role": "Shopper",
+      "file": "032_Shopper.glb",
+      "bytes": 1232292
+    },
+    {
+      "id": "033",
+      "role": "Shopper",
+      "file": "033_Shopper.glb",
+      "bytes": 1157244
+    },
+    {
+      "id": "034",
+      "role": "Shopper",
+      "file": "034_Shopper.glb",
+      "bytes": 1501604
+    },
+    {
+      "id": "035",
+      "role": "Shopper",
+      "file": "035_Shopper.glb",
+      "bytes": 1473848
+    },
+    {
+      "id": "036",
+      "role": "Shopper",
+      "file": "036_Shopper.glb",
+      "bytes": 1459684
+    },
+    {
+      "id": "037",
+      "role": "Shopper",
+      "file": "037_Shopper.glb",
+      "bytes": 1355424
+    },
+    {
+      "id": "038",
+      "role": "Shopper",
+      "file": "038_Shopper.glb",
+      "bytes": 1458908
+    },
+    {
+      "id": "039",
+      "role": "Shopper",
+      "file": "039_Shopper.glb",
+      "bytes": 1200292
+    },
+    {
+      "id": "040",
+      "role": "Shopper",
+      "file": "040_Shopper.glb",
+      "bytes": 1337524
+    },
+    {
+      "id": "041",
+      "role": "Shopper",
+      "file": "041_Shopper.glb",
+      "bytes": 1352592
+    },
+    {
+      "id": "042",
+      "role": "Shopper",
+      "file": "042_Shopper.glb",
+      "bytes": 1223720
+    },
+    {
+      "id": "043",
+      "role": "Shopper",
+      "file": "043_Shopper.glb",
+      "bytes": 1201332
+    },
+    {
+      "id": "044",
+      "role": "Shopper",
+      "file": "044_Shopper.glb",
+      "bytes": 1301876
+    },
+    {
+      "id": "045",
+      "role": "Shopper",
+      "file": "045_Shopper.glb",
+      "bytes": 1328100
+    },
+    {
+      "id": "046",
+      "role": "Shopper",
+      "file": "046_Shopper.glb",
+      "bytes": 1222068
+    },
+    {
+      "id": "047",
+      "role": "Shopper",
+      "file": "047_Shopper.glb",
+      "bytes": 1329308
+    },
+    {
+      "id": "048",
+      "role": "Shopper",
+      "file": "048_Shopper.glb",
+      "bytes": 1494664
+    },
+    {
+      "id": "049",
+      "role": "Shopper",
+      "file": "049_Shopper.glb",
+      "bytes": 1364020
+    },
+    {
+      "id": "050",
+      "role": "Shopper",
+      "file": "050_Shopper.glb",
+      "bytes": 1436384
+    },
+    {
+      "id": "051",
+      "role": "Shopper",
+      "file": "051_Shopper.glb",
+      "bytes": 1282908
+    },
+    {
+      "id": "052",
+      "role": "Shopper",
+      "file": "052_Shopper.glb",
+      "bytes": 1451180
+    },
+    {
+      "id": "053",
+      "role": "Shopper",
+      "file": "053_Shopper.glb",
+      "bytes": 1337836
+    },
+    {
+      "id": "054",
+      "role": "Shopper",
+      "file": "054_Shopper.glb",
+      "bytes": 1293356
+    },
+    {
+      "id": "055",
+      "role": "Shopper",
+      "file": "055_Shopper.glb",
+      "bytes": 1202148
+    },
+    {
+      "id": "056",
+      "role": "Shopper",
+      "file": "056_Shopper.glb",
+      "bytes": 1377012
+    },
+    {
+      "id": "057",
+      "role": "Shopper",
+      "file": "057_Shopper.glb",
+      "bytes": 1239796
+    },
+    {
+      "id": "058",
+      "role": "Shopper",
+      "file": "058_Shopper.glb",
+      "bytes": 1406556
+    },
+    {
+      "id": "059",
+      "role": "Shopper",
+      "file": "059_Shopper.glb",
+      "bytes": 1282916
+    },
+    {
+      "id": "060",
+      "role": "Shopper",
+      "file": "060_Shopper.glb",
+      "bytes": 1223744
+    },
+    {
+      "id": "061",
+      "role": "Shopper",
+      "file": "061_Shopper.glb",
+      "bytes": 1279772
+    },
+    {
+      "id": "062",
+      "role": "Shopper",
+      "file": "062_Shopper.glb",
+      "bytes": 1337564
+    },
+    {
+      "id": "063",
+      "role": "Shopper",
+      "file": "063_Shopper.glb",
+      "bytes": 1320564
+    },
+    {
+      "id": "064",
+      "role": "Shopper",
+      "file": "064_Shopper.glb",
+      "bytes": 1346144
+    },
+    {
+      "id": "065",
+      "role": "Shopper",
+      "file": "065_Shopper.glb",
+      "bytes": 1336672
+    },
+    {
+      "id": "066",
+      "role": "Shopper",
+      "file": "066_Shopper.glb",
+      "bytes": 1328960
+    },
+    {
+      "id": "067",
+      "role": "Security",
+      "file": "067_Security.glb",
+      "bytes": 1216828
+    },
+    {
+      "id": "068",
+      "role": "Security",
+      "file": "068_Security.glb",
+      "bytes": 1270740
+    },
+    {
+      "id": "069",
+      "role": "Security",
+      "file": "069_Security.glb",
+      "bytes": 1218464
+    },
+    {
+      "id": "070",
+      "role": "Security",
+      "file": "070_Security.glb",
+      "bytes": 1330988
+    },
+    {
+      "id": "071",
+      "role": "Security",
+      "file": "071_Security.glb",
+      "bytes": 1225444
+    },
+    {
+      "id": "072",
+      "role": "Cleaning",
+      "file": "072_Cleaning.glb",
+      "bytes": 1379620
+    },
+    {
+      "id": "073",
+      "role": "Cleaning",
+      "file": "073_Cleaning.glb",
+      "bytes": 1424728
+    },
+    {
+      "id": "074",
+      "role": "Cleaning",
+      "file": "074_Cleaning.glb",
+      "bytes": 1356944
+    },
+    {
+      "id": "075",
+      "role": "Cleaning",
+      "file": "075_Cleaning.glb",
+      "bytes": 1347316
+    },
+    {
+      "id": "076",
+      "role": "Cleaning",
+      "file": "076_Cleaning.glb",
+      "bytes": 1393436
+    },
+    {
+      "id": "077",
+      "role": "Manager",
+      "file": "077_Manager.glb",
+      "bytes": 1301832
+    },
+    {
+      "id": "078",
+      "role": "Manager",
+      "file": "078_Manager.glb",
+      "bytes": 1434008
+    },
+    {
+      "id": "079",
+      "role": "Manager",
+      "file": "079_Manager.glb",
+      "bytes": 1315652
+    },
+    {
+      "id": "080",
+      "role": "Manager",
+      "file": "080_Manager.glb",
+      "bytes": 1402784
+    },
+    {
+      "id": "081",
+      "role": "Manager",
+      "file": "081_Manager.glb",
+      "bytes": 1388368
+    },
+    {
+      "id": "082",
+      "role": "Checkout",
+      "file": "082_Checkout.glb",
+      "bytes": 1161592
+    },
+    {
+      "id": "083",
+      "role": "Checkout",
+      "file": "083_Checkout.glb",
+      "bytes": 1200660
+    },
+    {
+      "id": "084",
+      "role": "Checkout",
+      "file": "084_Checkout.glb",
+      "bytes": 1170152
+    },
+    {
+      "id": "085",
+      "role": "Checkout",
+      "file": "085_Checkout.glb",
+      "bytes": 1199212
+    },
+    {
+      "id": "086",
+      "role": "Checkout",
+      "file": "086_Checkout.glb",
+      "bytes": 1161588
+    },
+    {
+      "id": "087",
+      "role": "Checkout",
+      "file": "087_Checkout.glb",
+      "bytes": 1197560
+    },
+    {
+      "id": "088",
+      "role": "Checkout",
+      "file": "088_Checkout.glb",
+      "bytes": 1239012
+    },
+    {
+      "id": "089",
+      "role": "Produce",
+      "file": "089_Produce.glb",
+      "bytes": 1199744
+    },
+    {
+      "id": "090",
+      "role": "Produce",
+      "file": "090_Produce.glb",
+      "bytes": 1190632
+    },
+    {
+      "id": "091",
+      "role": "Produce",
+      "file": "091_Produce.glb",
+      "bytes": 1146456
+    },
+    {
+      "id": "092",
+      "role": "Produce",
+      "file": "092_Produce.glb",
+      "bytes": 1228236
+    },
+    {
+      "id": "093",
+      "role": "Produce",
+      "file": "093_Produce.glb",
+      "bytes": 1136740
+    },
+    {
+      "id": "094",
+      "role": "Produce",
+      "file": "094_Produce.glb",
+      "bytes": 1182056
+    },
+    {
+      "id": "095",
+      "role": "Bakery",
+      "file": "095_Bakery.glb",
+      "bytes": 1296064
+    },
+    {
+      "id": "096",
+      "role": "Bakery",
+      "file": "096_Bakery.glb",
+      "bytes": 1311796
+    },
+    {
+      "id": "097",
+      "role": "Bakery",
+      "file": "097_Bakery.glb",
+      "bytes": 1289140
+    },
+    {
+      "id": "098",
+      "role": "Bakery",
+      "file": "098_Bakery.glb",
+      "bytes": 1334444
+    },
+    {
+      "id": "099",
+      "role": "Bakery",
+      "file": "099_Bakery.glb",
+      "bytes": 1220300
+    },
+    {
+      "id": "100",
+      "role": "Bakery",
+      "file": "100_Bakery.glb",
+      "bytes": 1274172
+    }
+  ]
+}

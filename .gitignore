@@ -4,3 +4,6 @@ node_modules/
 saves/*.json
 release/
 vendor/
+
+private/
+*.blend1

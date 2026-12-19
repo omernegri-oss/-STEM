@@ -1,3 +1,4 @@
+import { footprint } from './footprint.js';
 // Renders the shared world state: the store building (1 or 2 floors), furniture, labelled products, boxes, dirt.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -21,7 +22,7 @@ const EXPIRED = new THREE.Color(0x6b5b3e);
 const UP = new THREE.Vector3(0, 1, 0);
 // products on shelves: full models within NEAR_UNITS metres of the camera, light models further away, none
 // outside the view (tested each frame the camera moves, on a sphere a little larger than one unit)
-const NEAR_UNITS = 4.5, NEAR2 = NEAR_UNITS * NEAR_UNITS;
+const NEAR_UNITS = 3.25, NEAR2 = NEAR_UNITS * NEAR_UNITS;
 const frustum = new THREE.Frustum(), unitSphere = new THREE.Sphere(new THREE.Vector3(), 0.3), camPos = new THREE.Vector3(), camQ = new THREE.Quaternion(), projView = new THREE.Matrix4();
 const DOOR_TYPES = new Set(['fridge', 'freezer_upright', 'freezer', 'butcher', 'deli']);
 export class World {
@@ -342,6 +343,35 @@ export class World {
       this.priceTags(e, f, w);
     }
     for (const [id, e] of this.furn) if (!seen.has(id)) { e.group.removeFromParent(); disposeOwned(e.group); this.furn.delete(id); this.tagsDirty = true; }
+    const layout = w.furniture.map(f => [f.type,f.floor,f.x,f.z,f.rot].join(':')).join('|');
+    if (layout !== this.shadowLayout) {
+      this.shadowLayout = layout;
+      const stamp = footprint(null,1,1);
+      this.shadows ??= [];
+      this.floorRoots.forEach((root, floor) => {
+        const items = w.furniture.filter(f => (f.floor || 0) === floor);
+        let batch = this.shadows[floor];
+        if (!items.length) { if (batch) batch.count = 0; return; }
+        if (!batch || batch.instanceMatrix.count < items.length) {
+          if (batch) { batch.removeFromParent(); batch.dispose(); }
+          batch = new THREE.InstancedMesh(stamp.geometry,stamp.material,Math.max(32,items.length*2));
+          batch.raycast = stamp.raycast;
+          this.shadows[floor] = batch;
+          root.add(batch);
+        }
+        batch.count = items.length;
+        items.forEach((f,i) => {
+          const def = FURNITURE[f.type], group = this.furn.get(f.id).group;
+          stamp.position.set(group.position.x,0.012,group.position.z);
+          stamp.rotation.y = group.rotation.y;
+          stamp.scale.set(def.w+0.65,1,(def.d || 1)+0.55);
+          stamp.updateMatrix();
+          batch.setMatrixAt(i,stamp.matrix);
+        });
+        batch.instanceMatrix.needsUpdate = true;
+        batch.computeBoundingSphere();
+      });
+    }
     this.aisleSigns(w);
   }
 
@@ -439,6 +469,7 @@ export class World {
   // Sections are filled front row first (like a faced shelf), then further back, then stacked.
   rebuildUnits(w) {
     const groups = new Map();
+    this.pickPoints=new Map();
     for (const f of w.furniture) {
       if (!f.slots) continue;
       const layout = slotLayout(f.type);
@@ -464,6 +495,10 @@ export class World {
           const lz = L.zf - dz * (row + 0.5) - 0.005;
           const ly = L.y + layer * (d.h + 0.003) + (L.pile && layer ? -0.02 : 0);
           const spin = L.pile || p.shape === 'sphere' || p.shape === 'can' ? j * 6 : (j - 0.5) * 0.08;
+          if(i===n-1){
+            const floor=f.floor||0;
+            this.pickPoints.set(f.id+':'+si,new THREE.Vector3(cx+lx*cos+lz*sin,ly+this.floorRoots[floor].position.y+this.root.position.y,cz-lx*sin+lz*cos));
+          }
           list.push({ x: cx + lx * cos + lz * sin, y: ly, z: cz - lx * sin + lz * cos, ang: ang + spin, j, expired: sl.expired });
         }
       });
@@ -516,8 +551,11 @@ export class World {
         unitSphere.center.set(x, y + 0.1, z);
         if (!frustum.intersectsSphere(unitSphere)) continue;
         const dx = x - camPos.x, dy = y - camPos.y, dz = z - camPos.z;
-        if (dx * dx + dy * dy + dz * dz < NEAR2) { H.set(u.mats.subarray(i * 16, i * 16 + 16), h * 16); HC.set(u.cols.subarray(i * 3, i * 3 + 3), h * 3); h++; }
-        else { L.set(u.mats.subarray(i * 16, i * 16 + 16), l * 16); LC.set(u.cols.subarray(i * 3, i * 3 + 3), l * 3); l++; }
+        const near = dx * dx + dy * dy + dz * dz < NEAR2;
+        const dst = near ? H : L, colors = near ? HC : LC, slot = near ? h++ : l++;
+        // Avoid allocating typed array views per product on every camera movement.
+        for (let k=0;k<16;k++) dst[slot*16+k] = u.mats[i*16+k];
+        for (let k=0;k<3;k++) colors[slot*3+k] = u.cols[i*3+k];
       }
       for (const [im, c] of [[u.hi, h], [u.lo, l]]) {
         im.count = c; if (!c) continue;

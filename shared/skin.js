@@ -20,14 +20,14 @@ export const HATS = ['none', 'cap', 'capBack', 'beanie', 'headband', 'headphones
 export const SLEEVES = ['short', 'long', 'none'];
 export const BOTTOMS = ['pants', 'shorts', 'skirt'];
 export const PATTERNS = ['none', 'stripes', 'checks', 'dots', 'zigzag', 'camo'];
-export const PRINT_ICONS = ['star', 'heart', 'smile', 'bolt', 'flower', 'sun', 'moon', 'note', 'crown', 'cat', 'pizza', 'rainbow', 'cart', 'apple'];
+export const PRINT_ICONS = ['star', 'heart', 'smile', 'bolt', 'flower', 'sun', 'moon', 'note', 'crown', 'cat', 'pizza', 'rainbow', 'cart', 'apple', 'prism'];
 export const PRINT_TEXT_MAX = 14;
 export const DOODLE = 40; // a doodle is DOODLE x DOODLE cells, 2 bits each: 0 = nothing, 1-3 = the three pens
 const DOODLE_BYTES = DOODLE * DOODLE / 4;
 
 // the look a new player starts with; top -1 = the player's own colour
 export const DEFAULT_SKIN = Object.freeze({
-  v: 1, tone: 2, hair: 'short', hairC: 2, build: 'regular', beard: 'none', glasses: 'none', glassC: 1, mouth: 'smile',
+  v: 1, jewelry:'none', tone: 2, hair: 'short', hairC: 2, build: 'regular', beard: 'none', glasses: 'none', glassC: 1, mouth: 'smile',
   hat: 'none', hatC: 13, top: -1, pattern: 'none', patC: 0, sleeves: 'short', bottom: 'pants', bottomC: 13, shoes: 3, apron: true,
   print: Object.freeze({ text: '', icon: '', ink: 0, doodle: '', pens: Object.freeze([1, 2, 7]) }),
 });
@@ -110,7 +110,7 @@ export function cleanSkin(s) {
   if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
   const D = DEFAULT_SKIN;
   return {
-    v: 1,
+    v: 1, jewelry:pick(s.jewelry,['none','pendant','pearls'],'none'),
     tone: idx(s.tone, SKIN_TONES.length, D.tone), hair: pick(s.hair, HAIR_STYLES, D.hair), hairC: idx(s.hairC, HAIR_COLOURS.length, D.hairC),
     build: pick(s.build, BUILDS, D.build), beard: pick(s.beard, BEARDS, D.beard), glasses: pick(s.glasses, GLASSES, D.glasses),
     glassC: idx(s.glassC, INKS.length, D.glassC), mouth: pick(s.mouth, MOUTHS, D.mouth), hat: pick(s.hat, HATS, D.hat), hatC: idx(s.hatC, CLOTH.length, D.hatC),
@@ -136,6 +136,8 @@ export function randomSkin(r = Math.random) {
 
 // ready-made outfits for the editor: they change the clothes only (body, face and hair stay)
 export const OUTFITS = {
+  Prism: { top: 13, pattern: 'none', sleeves: 'short', bottom: 'pants', bottomC: 0, shoes: 3, hat: 'none', apron: false, print: { icon: 'prism', text: 'NIGHT SHIFT', ink: 0 } },
+  Sprint: { top: 3, pattern: 'none', sleeves: 'short', bottom: 'shorts', bottomC: 3, shoes: 0, hat: 'none', apron: false, print: { icon: 'bolt', text: 'RUN 24', ink: 0 } },
   Casual: { top: -1, pattern: 'none', sleeves: 'short', bottom: 'pants', bottomC: 12, shoes: 0, hat: 'none', apron: true, print: { icon: '', text: '', doodle: '' } },
   Sporty: { top: 4, pattern: 'stripes', patC: 0, sleeves: 'none', bottom: 'shorts', bottomC: 3, shoes: 8, hat: 'headband', hatC: 0, apron: false, print: { icon: 'bolt', text: '', ink: 0, doodle: '' } },
   Rocker: { top: 3, pattern: 'none', sleeves: 'short', bottom: 'pants', bottomC: 2, shoes: 3, hat: 'none', glasses: 'shades', glassC: 1, apron: false, print: { icon: 'star', text: 'ROCK ON', ink: 4, doodle: '' } },

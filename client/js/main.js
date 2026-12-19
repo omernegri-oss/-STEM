@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { PLAYER_COLORS, PLAYER_ROLES, PRODUCT_MAP, PRODUCTS, FURNITURE, LIGHTS, FLOOR_H, fmtMoney, shelfPrice, CHEAT_HASH } from '/shared/data.js';
 import { sha256 } from '/shared/sha256.js';
-import { heightAt, center } from '/shared/grid.js';
+import { freshOffer, heightAt, center } from '/shared/grid.js';
 import { slotCap } from '/shared/data.js';
 import { Net } from './net.js';
 import { OnlineHost, OnlineNet, localServerSocket, onlineAvailable } from './online.js';
@@ -112,11 +112,14 @@ let onlineJoin = null;
 try { onlineJoin = JSON.parse(sessionStorage.getItem('st_online_join') || 'null'); sessionStorage.removeItem('st_online_join'); } catch {}
 const net = onlineJoin ? new OnlineNet(onlineJoin.code) : window.ST_STATIC ? new (await import('./localserver.js')).LocalNet() : new Net();
 // the host side: while you are in your own store, friends can join it online with its code
+// Tag actions as well as positions so late packets cannot change the next store.
+const sendAction = net.act.bind(net);
+net.act = (a, data = {}) => sendAction(a, { ...data, branch: G.world?.branch });
 const host = new OnlineHost(window.ST_STATIC ? () => net.openRemote() : localServerSocket);
 const ownServer = window.ST_STATIC || window.desktopApp; // the store runs on this computer (no shared server)
 if (ownServer) document.querySelector('label.check')?.classList.add('hidden');
 if (!onlineAvailable()) $('m-online-note').textContent = 'Online play is not available in this browser.';
-let envKey = '';
+let envKey = '12|9';
 S.buildEnvironment(12, 9); outdoor.list = S.obstacles;
 world.set({ name: 'Supermarket', w: 12, d: 9, doorX: 5, floor: 'checker', wall: 'cream', furniture: demoFurniture(), boxes: [], dirt: [], prices: {} });
 
@@ -366,6 +369,21 @@ async function ensureNet() {
   loading(false);
 }
 async function refreshLists() { if (net.online) return; try { await ensureNet(); net.send({ t: 'list' }); } catch {} }
+$('m-mode').onchange = e => {
+  $('mode-tip').textContent = {
+    normal: 'The original supermarket experience.',
+    easy: 'No weekly bills. Your balance stays at or above zero.',
+    hard: 'Beat FreshCo across the street on price, service, cleanliness and stock. Compare results under Upgrades.',
+    chain: 'Play in different branches with friends. Select a store in Computer → Upgrades and choose Travel solo.'
+  }[e.target.value];
+};
+if(net.local){
+  const start=$('m-create'),studio=start.cloneNode(false);
+  studio.id='m-studio';studio.textContent='⚡ Tech Studio';studio.title='Sell three different gadgets for a $350 bonus';
+  studio.style.background='linear-gradient(115deg,#183053,#00636d)';studio.style.color='#f5ffff';
+  start.after(studio);
+  studio.onclick=async()=>{initAudio();await ensureNet();net.send({t:'create',studio:true,name:prefs.name||'Player',color:prefs.color,isPublic:false})};
+}
 $('m-create').onclick = async () => { initAudio(); await ensureNet(); net.send({ t: 'create', name: prefs.name || 'Player', color: prefs.color, isPublic: $('m-public').checked }); };
 $('m-join').onclick = async () => {
   initAudio(); const code = $('m-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -387,7 +405,7 @@ refreshLists();
 // lobby
 $('l-copy').onclick = () => { navigator.clipboard?.writeText(G.code); ui.toast('Store code copied. Send it to your friends.', 'info', ''); };
 $('l-leave').onclick = () => { net.send({ t: 'leave' }); G.code = ''; host.stop(); if (net.online) { location.reload(); return; } showScreen('menu'); refreshLists(); };
-$('l-start').onclick = () => net.send({ t: 'start' });
+$('l-start').onclick = () => net.send({ t: 'start', mode: $('m-mode').value });
 $('l-roles').innerHTML = Object.entries(PLAYER_ROLES).map(([k, r]) => `<button data-role="${k}" title="${esc(r.desc)}">${svg(ROLE_ICON[k] || 'users', 16)} ${esc(r.name)}</button>`).join('');
 $('l-roles').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; prefs.role = b.dataset.role; savePrefs(); net.send({ t: 'lobby', role: prefs.role }); };
 
@@ -434,20 +452,38 @@ net.on('saveCopy', async (m) => {
   } catch (e) { console.error('could not keep a copy of the store', e); }
 });
 net.on('w', (m) => {
-  const w = m.world; G.world = w;
-  const key = `${w.w}x${w.d}`;
-  if (key !== envKey) { envKey = key; S.buildEnvironment(w.w, w.d); outdoor.list = S.obstacles; if (build.active) build.showGrid(true); }
+  const w = m.world;
+  if (G.world && w.branch && G.world.branch !== w.branch) {
+    firstSnap = true;
+    actors.resetBranch();
+    ui.closePanel(); ui.cart = {}; ui.district = null;
+    me.x = w.doorX + 1; me.z = w.d - 2; me.floor = 0;
+  }
+  G.world = w;
+  const key = [w.w, w.d].join('|');
+  if (key !== envKey) { envKey = key; S.buildEnvironment(w.w, w.d, w.mode === 'hard'); outdoor.list = S.obstacles; if (build.active) build.showGrid(true); }
   world.set(w);
   ui.markDirty(); if (build.active) build.render();
   if (!G.started) { G.started = true; enterGame(); }
 });
 net.on('m', (m) => {
-  const prev = G.meta; G.meta = m.meta; ui.markDirty(); maybeFirstHelp();
+  const prev = G.meta; G.meta = m.meta; ui.markDirty();
+  let target=$('studio-goal');
+  if(G.meta.studio){
+    if(!target){
+      target=document.createElement('div');target.id='studio-goal';
+      target.style.cssText='position:absolute;left:1.2%;top:17%;padding:8px 13px;border-radius:12px;background:#10263aea;color:#f4ffff;border-left:4px solid #68efd5;font:700 clamp(10px,1.1vw,16px) Arial;pointer-events:none;box-shadow:0 4px 12px #0003';
+      $('hud').appendChild(target);
+    }
+    const task=G.meta.studio;
+    target.textContent=task.rewarded?'🏆  Tech Studio   +$350':'⚡  Sell different gadgets   '+task.sold.length+'/3   ·   $350';
+  }else target?.remove(); maybeFirstHelp();
   if (build.active && (!prev || prev.cash !== m.meta.cash || prev.level !== m.meta.level)) build.render();
   ui.updateHud();
 });
 let firstSnap = true;
 net.on('s', (s) => {
+  if (s.branch && s.branch !== G.world?.branch) return;
   G.snap = s;
   const mine = s.P.find(p => p[0] === G.me);
   if (mine) {
@@ -471,6 +507,7 @@ net.on('close', () => {
 
 net.on('fx', (m) => {
   switch (m.k) {
+    case 'take': actors.pickup(m.cid,m.pid,world.pickPoints?.get(m.fid+':'+m.slot));break;
     case 'err': ui.error(m.text); break;
     case 'snd': play(m.name, m.x, m.z); break;
     case 'float': break; // money shows in the top bar (no floating numbers in the world)
@@ -618,7 +655,7 @@ function frame(now) {
   const rawDt = (now - last) / 1000;
   const dt = Math.min(0.05, rawDt); last = now;
   const inGame = G.started && G.world && !$('hud').classList.contains('hidden');
-  if (!document.hidden && rawDt < 1 && (inGame || settings.fps)) watchPerf(rawDt);
+  if (!document.hidden && rawDt < 5 && (inGame || settings.fps)) watchPerf(Math.min(rawDt,1));
   if (inGame) {
     if (!build.active) {
       const blockMove = G.meta?.phase === 'naming' || inspector.isOpen;
@@ -636,13 +673,20 @@ function frame(now) {
     if (me.moving) { stepT += dt; if (stepT > 0.32) { stepT = 0; play('step'); } }
     // send our position
     sendT += dt;
-    if (sendT > 1 / 15) { sendT = 0; net.send({ t: 'p', x: +me.x.toFixed(2), z: +me.z.toFixed(2), rot: +me.rot.toFixed(2), anim: me.moving ? 1 : 0, floor: me.floor, jy: +(me.jy || 0).toFixed(2) }); }
+    if (sendT > 1 / 15) { sendT = 0; net.send({ t: 'p', branch: G.world?.branch, x: +me.x.toFixed(2), z: +me.z.toFixed(2), rot: +me.rot.toFixed(2), anim: me.moving ? 1 : 0, floor: me.floor, jy: +(me.jy || 0).toFixed(2) }); }
     const viewFloor = build.active ? build.floor : ((me.y || 0) > 1.8 ? 1 : 0);
     world.setViewFloor(viewFloor); actors.setDims(G.world.w, G.world.floors || 1, viewFloor);
     if (ui.panel && ui.isComputerTab(ui.panel)) { const c = G.world.furniture.find(f => f.type === 'computer' && (f.floor || 0) === me.floor && world.fixtureDistance(f, me.x, me.z) < 2.6); if (!c) ui.closePanel(); }
     // interaction
     const fpsView = rig.fps && !build.active;
     currentInter = build.active ? null : findInteraction(G, world, me, G.carry || [], G.station, fpsView);
+    if(!build.active && G.world && !G.station && !ui.panel && me.z>G.world.d+28){
+      const deal=freshOffer(G.world.w,G.world.d,me.x,me.z,me.floor);
+      if(deal){
+        const p=PRODUCT_MAP[deal.pid];
+        currentInter={label:'FreshCo   •   Buy '+p.name+' × '+p.box+'   ·   '+fmtMoney(deal.total),action:{a:'freshBuy',pid:p.id}};
+      }else if(!currentInter)currentInter={label:'FreshCo   •   Walk down the centre aisle to buy flour, sugar or oil'};
+    }
     // aiming at a shelf price label (empty hands): E or click opens the price calculator
     aimedTag = null;
     if (!build.active && !G.station && !(G.carry || []).length && G.meta?.phase !== 'naming' && !ui.panel && (fpsView ? input.mouse.locked : true)) {
@@ -734,7 +778,9 @@ function frame(now) {
   const chars = actors.positions(); if (inGame) chars.push(me);
   world.update(dt, chars, S.camera, inGame ? me : null);
   fx.update(dt);
-  if (!inspector.render(dt)) S.render(); // while inspecting, only the product is drawn
+  // Modal previews own a WebGL canvas. Keep networking and simulation live,
+  // but avoid drawing a second 3D world behind the character editor.
+  if (!lookOpen() && !inspector.render(dt)) S.render();
   input.endFrame();
   requestAnimationFrame(frame);
 }

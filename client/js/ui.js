@@ -61,7 +61,8 @@ export class UI {
   updateHud() {
     const G = this.G, M = G.meta; if (!M) return;
     const time = G.snap ? G.snap.time : 420, phase = G.snap ? G.snap.phase : M.phase, cash = G.snap ? G.snap.cash : M.cash;
-    setText('h-name', M.name || M.nameDraft || 'New Store');
+    const title = M.name || M.nameDraft || 'New Store';
+    setText('h-name', M.chain ? '#' + M.chain.current + ' · ' + title : M.rival ? title + ' · ' + M.rival.wins + '/4' : title);
     setText('h-code', G.code);
     setText('h-day', `Day ${M.day}`);
     setText('h-time', fmtTime(time));
@@ -347,7 +348,7 @@ export class UI {
         <div><small>Reputation</small><div class="big-num stars" style="font-size:22px">${stars(r.rep)}</div></div></div>
       <div class="report-grid"><div><div class="section-title">Income</div>${row('Sales', fmtMoney(r.revenue), 'pos')}${row('Tips', fmtMoney(r.tips), 'pos')}${row('Bonuses', fmtMoney(r.bonus), 'pos')}
         <div class="section-title">Spent today</div>${row('Stock orders', fmtMoney(r.cogs), 'neg')}${row('Salaries (paid automatically)', fmtMoney(r.salaries), 'neg')}${row('Bills paid', fmtMoney(r.rent + r.power + r.maint), 'neg')}${row('Furniture, licenses & other', fmtMoney(r.other), 'neg')}
-        ${r.bill ? row(`<b>New bill to pay (rent, power, upkeep${r.billDays > 1 ? `, ${r.billDays} days` : ''})</b>`, fmtMoney(r.bill), 'neg') : row(`<b>No bill today</b><br><small>so far this week (the bill comes in ${r.nextBillIn || 1} day${(r.nextBillIn || 1) > 1 ? 's' : ''})</small>`, fmtMoney(r.unbilled || 0))}${row('<b>Cash now</b>', fmtMoney(r.cash), r.cash >= 0 ? 'pos' : 'neg')}
+        ${this.G.meta.mode === 'easy' ? row('Weekly bills waived', '$0') : r.bill ? row(`<b>New bill to pay (rent, power, upkeep${r.billDays > 1 ? `, ${r.billDays} days` : ''})</b>`, fmtMoney(r.bill), 'neg') : row(`<b>No bill today</b><br><small>so far this week (the bill comes in ${r.nextBillIn || 1} day${(r.nextBillIn || 1) > 1 ? 's' : ''})</small>`, fmtMoney(r.unbilled || 0))}${row('<b>Cash now</b>', fmtMoney(r.cash), r.cash >= 0 ? 'pos' : 'neg')}
         ${this.debtsHtml(r, row)}</div>
         <div>${r.rating ? `<div class="section-title">Day rating <span class="rate-stars">${'★'.repeat(r.rating.stars)}${'☆'.repeat(5 - r.rating.stars)}</span> <small>${r.rating.score}/100${r.streak > 1 ? ` · ${r.streak} good days in a row` : ''}</small></div>${r.rating.parts.map(p => row(p[0], `${p[1]}/${p[2]}`, p[1] >= p[2] * 0.7 ? 'pos' : p[1] < p[2] * 0.35 ? 'neg' : '')).join('')}` : ''}
         ${r.challenge ? `<div class="section-title">Goals</div>${row(esc(challengeText(r.challenge)), r.challenge.done ? '+' + fmtMoney(r.challenge.reward) : 'missed', r.challenge.done ? 'pos' : 'neg')}${(r.goals || []).map(g => row(esc(goalText(g)), g.done ? '+' + fmtMoney(g.reward) : 'missed', g.done ? 'pos' : 'neg')).join('')}` : ''}
@@ -355,6 +356,14 @@ export class UI {
         <div class="section-title">Best sellers</div><div class="note" style="font-size:13px">${top}</div><div class="section-title">Customers asked for</div><div class="note" style="font-size:13px">${dem}</div></div></div>
       <div style="text-align:center;margin-top:16px"><button class="btn big primary" id="r-next">Start Day ${r.day + 1}</button><p class="note">${r.bill ? 'Pay the bill on the computer within 3 days.' : 'Rent, power and upkeep are billed once a week.'}</p></div>`;
     $('r-next').onclick = () => this.net.act('continue');
+    const copy=document.createElement('button');
+    copy.className='btn';copy.textContent='Copy a challenge';
+    copy.onclick=async()=>{
+      const message=`Supermarket · Day ${r.day} | ${r.served} customers | ${r.avgSat}% satisfaction | ${fmtMoney(r.profit)} profit. Can you beat my shift?`;
+      try{await navigator.clipboard.writeText(message);copy.textContent='Challenge copied';}
+      catch{const field=document.createElement('textarea');field.readOnly=true;field.value=message;copy.replaceWith(field);field.select()}
+    };
+    $('r-next').before(copy);
   }
 
   // the two side goals of the day, with live progress
@@ -542,13 +551,77 @@ export class UI {
     return ['Staff', h + '</div>'];
   }
 
+  chainPanel(M) {
+    const { list, current, cost } = M.chain;
+    const can = this.G.host && M.phase === 'prep';
+    const places = ['Old Town','North Park','Harbour','Central','West End','Marina'];
+    const managers = ['Maya','Leo','Noa','Amir','Ella','Ari'];
+    const flow = [0,12,8,16,10,14];
+    const selected = this.district ?? list.find(b => b.id === current).district;
+    const shop = list.find(b => b.district === selected);
+    const visit = ['prep','open'].includes(M.phase) && shop?.phase === M.phase;
+    const canManage = M.phase === 'prep' && (this.G.host || current === shop?.id);
+    const crew = list.flatMap(b => (b.team || []).map(p => `<button data-act="district" data-id="${b.district}" class="crewMember ${p.id === this.G.me ? 'self' : ''}">
+      <span>${esc(p.name)}${p.id === this.G.me ? ' · You' : ''}</span><strong>#${b.id} · ${places[b.district]}</strong></button>`)).join('');
+    const activity = (shop?.log || []).map(e => {
+      const action = e.pid ? 'Ordered ' + e.boxes + ' × ' + esc(PRODUCT_MAP[e.pid]?.name || e.pid)
+        : 'Hired ' + esc(e.name) + ' · ' + esc(ROLES[e.role]?.name || e.role) + ' · ' + fmtMoney(e.wage) + '/day';
+      return `<div class="managerEvent"><span>Day ${e.day} · ${fmtTime(e.minute)}</span><b>${action}</b><span>−${fmtMoney(e.cost)}</span></div>`;
+    }).join('');
+    const pins = places.map((name,i) => {
+      const b = list.find(b => b.district === i);
+      return `<button data-act="district" data-id="${i}" class="cityPin ${b ? 'owned' : ''} ${selected === i ? 'selected' : ''}" aria-pressed="${selected === i}">
+        <b>${b ? '#' + b.id : '+'} · ${name}</b><small>${b ? b.phase.toUpperCase() + (b.team?.length ? ' · ' + b.team.length + ' here' : '') : '+' + flow[i] + '% traffic'}</small></button>`;
+    }).join('');
+    const detail = shop ? `
+      <div class="cityFact">Day ${shop.day} · Level ${shop.level} · ${shop.floors}F</div>
+      <strong>${shop.manager ? managers[selected] + ' · Manager' : 'No manager'}</strong>
+      <p>Orders low stock, hires staff, covers checkout, cleans and restocks. $40/day.</p>
+      <button class="btn small" data-act="manager" data-id="${shop.id}" data-hire="${!shop.manager}" ${!canManage || (!shop.manager && M.cash < 100) ? 'disabled' : ''}>${shop.manager ? 'Dismiss manager' : 'Hire ' + managers[selected] + ' · $100'}</button>
+      ${shop.id === current ? '' : `<button class="btn small primary" data-act="branch" data-id="${shop.id}" ${visit ? '' : 'disabled'}>Travel solo</button>`}
+      ` : `<div class="cityFact">+${flow[selected]}% customer traffic</div>
+      <p>New store with a checkout and a computer. Add shelves and stock before opening.</p>
+      ${cost ? `<button class="btn primary" data-act="branch" data-id="new" data-district="${selected}" ${!can || M.cash < cost ? 'disabled' : ''}>Open #${list.length + 1} · ${fmtMoney(cost)}</button>` : 'All five branches open'}`;
+    return `<section class="city">
+      <div class="cityTitle"><b>City map</b><span>${list.length} / 5 branches · Shared cash ${fmtMoney(M.cash)}</span></div>
+      <div class="crewBar"><div><b>Team locations</b><small>Travel independently</small></div>${crew}</div>
+      <div class="cityLayout"><div class="cityMap">
+        <svg viewBox="0 0 510 230" preserveAspectRatio="none" aria-hidden="true">
+          <defs><pattern id="blocks" width="52" height="39" patternUnits="userSpaceOnUse"><rect width="52" height="39" fill="#b6cabe"/><rect x="2" y="2" width="48" height="35" rx="4" fill="#dfe5d9"/><path d="M6 7h20v11H6zM30 7h15v24H30zM6 22h20v9H6z" fill="#c0cfc6"/></pattern></defs>
+          <rect width="510" height="230" fill="url(#blocks)"/>
+          <path fill="#85bd89" d="M184 0h144v73l-71 19-73-33zM0 147l73-10 58 93H0z"/>
+          <path d="M425 -20Q340 58 395 103T342 255" fill="none" stroke="#6bb8d1" stroke-width="44"/>
+          <path d="M0 112H510M164 0v230M332 0v230M0 14L510 212" stroke="#e7bd7e" stroke-width="12"/>
+          <path d="M0 112H510M164 0v230M332 0v230M0 14L510 212" stroke="#fff7e5" stroke-width="7"/>
+        </svg>${pins}</div>
+        <div class="cityInfo"><h3>${places[selected]}</h3>${detail}</div></div>
+      ${shop ? `<div class="cityTitle"><b>Manager log · ${places[selected]}</b><span>${shop.staffCount} staff · ${shop.deliveries} deliveries pending</span></div>
+      ${activity || '<p>No manager activity yet.</p>'}
+      <p>Managers check stock every 10 game minutes. From day 6 they can hire one eligible worker per day. They reserve $200 plus payroll and bills across the chain.</p>` : ''}
+      <div class="cityTitle"><b>Branch activity</b><span>${can ? 'Select a district to manage it' : M.phase === 'open' ? 'Live sales · Select an open branch to visit' : 'Select a branch to travel'}</span></div>
+      <div class="cityRow labels"><span>Branch</span><span>Manager</span><span>Stock</span><span>Served</span><span>Sales</span><span>Bills</span></div>
+      ${list.map(b => `<button class="cityRow" data-act="district" data-id="${b.district}"><b>${b.id === current ? '● ' : ''}${places[b.district]}</b><span>${b.manager ? managers[b.district] : '—'}</span><span>${b.units}</span><span>${b.served}</span><span>${fmtMoney(b.revenue)}</span><span>${fmtMoney(b.due)}</span></button>`).join('')}
+      <p>Travel moves only you. Put down items, return your cart and leave the checkout first. The clock and cash are shared.</p>
+    </section>`;
+  }
+
   pUpgrades() {
     const M = this.G.meta;
     const cur = EXPANSIONS[M.expansion], next = EXPANSIONS[M.expansion + 1];
-    let h = `<div class="section-title">Store size</div><div class="sel-card">Now: ${cur.w}×${cur.d}${M.floors > 1 ? ' on 2 floors' : ''} · rent ${fmtMoney(cur.rent)}/day`;
+    let h = `<div class="section-title">Store size</div><div class="sel-card">Now: ${cur.w}×${cur.d}${M.floors > 1 ? ' on 2 floors' : ''} · rent ${fmtMoney(M.mode === 'easy' ? 0 : cur.rent)}/day`;
+    if (M.chain) h = this.chainPanel(M) + h;
+    if (M.rival) {
+      const { scores, rival, traffic } = M.rival;
+      h = `<div class="section-title">You vs FreshCo · ${traffic}% customer traffic</div>
+        <div class="sel-card">Each win adds 17 percentage points to traffic.
+        <table><thead><tr><th>Metric</th><th>You</th><th>FreshCo</th></tr></thead><tbody>
+        ${['Price vs suggested ↓','Service ↑','Cleanliness ↑','Stock ↑'].map((name,i) =>
+          `<tr><td>${name}</td><td>${!i && !scores[i] ? '—' : scores[i] + '%'}</td><td>${rival[i]}%</td></tr>`).join('')}
+        </tbody></table>Stock more varieties and units, clean spills and keep shoppers satisfied.</div>` + h;
+    }
     if (next) {
       const lock = M.level < next.level;
-      h += `<br><b>Next: ${next.floors ? 'A second floor with stairs' : `${next.w}×${next.d}`}</b> · rent becomes ${fmtMoney(next.rent)}/day<div class="btns"><button class="btn primary" data-act="expand" ${lock || M.cash < next.cost ? 'disabled' : ''}>${lock ? `Level ${next.level}` : `Expand for ${fmtMoney(next.cost)}`}</button></div><div class="note">Only while the store is closed.</div>`;
+      h += `<br><b>Next: ${next.floors ? 'A second floor with stairs' : `${next.w}×${next.d}`}</b> · rent becomes ${fmtMoney(M.mode === 'easy' ? 0 : next.rent)}/day<div class="btns"><button class="btn primary" data-act="expand" ${lock || M.cash < next.cost ? 'disabled' : ''}>${lock ? `Level ${next.level}` : `Expand for ${fmtMoney(next.cost)}`}</button></div><div class="note">Only while the store is closed.</div>`;
     } else h += '<br>Maximum size reached!';
     h += '</div><div class="section-title">Team upgrades</div><div class="cards">';
     for (const u of TEAM_UPGRADES) {
@@ -573,6 +646,7 @@ export class UI {
   }
 
   pBills() {
+    if (this.G.meta.mode === 'easy') return '<p class="note">Easy mode · Weekly bills are waived. Salaries cannot take your cash below zero.</p>';
     const M = this.G.meta;
     const bills = [...(M.bills || [])].sort((a, b) => (a.paid - b.paid) || b.day - a.day);
     let h = `<p class="note">Rent, electricity and maintenance are billed once a week. Pay within 3 days: late bills get a small fee, and 5 days late means eviction. Salaries are paid automatically.</p>`;
@@ -683,6 +757,9 @@ export class UI {
       case 'buyf': net.act('buyFurniture', { type: b.dataset.type, n: 1 }); break;
       case 'paybill': net.act('payBill', { id: +b.dataset.id }); break;
       case 'sale': net.act('sale', { accept: b.dataset.v === '1' }); break;
+      case 'district': this.district = Number(b.dataset.id); this.renderPanel(); break;
+      case 'manager': net.act('manager', { id: Number(b.dataset.id), hire: b.dataset.hire === 'true' }); break;
+      case 'branch': net.act('branch', { district: Number(b.dataset.district), target: b.dataset.id === 'new' ? 'new' : Number(b.dataset.id) }); break;
       case 'expand': net.act('expand'); break;
       case 'price': {
         const pid = b.dataset.pid; const p = PRODUCT_MAP[pid]; const [lo, hi] = priceLimits(p);

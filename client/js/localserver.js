@@ -53,6 +53,7 @@ export class LocalNet {
         let code = this.newCode(), save = null;
         if (msg.load) { save = persistence.load(msg.load); if (!save) return this.emit('err', { text: 'Save not found.' }); code = msg.load; }
         this.room = new Room(code, { save, isPublic: false, persistence });
+        if(!save && msg.studio)this.room.game.openStudio();
         this.player = this.room.addPlayer(this.socket(), msg.name, msg.color);
         return;
       }

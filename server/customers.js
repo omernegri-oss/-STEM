@@ -48,7 +48,7 @@ function buildList(game, c) {
     let w = stocked.has(p.id) ? 6 : carried.has(p.id) ? 4 : catPresent.has(p.cat) ? 0.45 : 0.15;
     if (heat && COLD_DRINKS.has(p.id)) w *= 4;
     if (s.promos && s.promos.includes(p.id)) w *= 2.5; // promotions pull shoppers to the product
-    if (p.cat === 'electronics') w *= 0.1; // a big purchase: only now and then
+    if (p.cat === 'electronics') w *= s.studio&&stocked.has(p.id)?(s.studio.sold.includes(p.id)?.65:2.2):.1; // a big purchase: only now and then
     return w;
   });
   let n = rndi(2, 5);
@@ -394,7 +394,7 @@ export function updateCustomers(game, dt, dMin) {
           const other = f.slots.find(o => o !== sl && o.qty > 0 && !o.expired);
           if (other) { other.qty--; c.basket.push({ pid: other.pid, price: game.effPrice(other.pid), src: f.id }); say(c, '😍', 1.5); }
         }
-        game.fx({ k: 'take', cid: c.id, fid: f.id, pid: p.id });
+        game.fx({ k: 'take', cid: c.id, fid: f.id, pid: p.id, slot: f.slots.indexOf(sl) });
         game.dirtyWorld();
         break;
       }

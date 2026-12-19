@@ -147,6 +147,12 @@ PRODUCTS.push(
 );
 export const BAKE_SECONDS = 20;  // real seconds at 1x speed to bake one box
 export const DOUGH_DAYS = 5;     // how long an unbaked box keeps
+// Append to preserve product order in older saves.
+PRODUCTS.push(
+  { id: 'pepperRed', name: 'Red Bell Peppers', cat: 'produce', cost: .48, price: 1.29, box: 12, shape: 'sphere', color: 0xc92014, life: 6, level: 2, icon: '🫑' },
+  { id: 'pepperGold', name: 'Golden Bell Peppers', cat: 'produce', cost: .56, price: 1.49, box: 12, shape: 'sphere', color: 0xf7ae13, life: 6, level: 3, icon: '🫑' },
+  { id: 'pepperGreen', name: 'Green Bell Peppers', cat: 'produce', cost: .38, price: 1.05, box: 12, shape: 'sphere', color: 0x52912d, life: 6, level: 2, icon: '🫑' },
+);
 export const PRODUCT_MAP = Object.fromEntries(PRODUCTS.map(p => [p.id, p]));
 
 // minOrder = minimum boxes per order. time = delivery time in real seconds at 1x speed.

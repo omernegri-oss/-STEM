@@ -351,7 +351,10 @@ export function solidAt(grid, tx, tz) {
     return !(tx >= grid.W && tx < grid.W + LOT_W && tz >= -LOT_BACK); // only the car park beside the store
   }
   if (tz === grid.D && tx >= 0 && tx < grid.W) return grid.isBlocked(tx, tz);
-  if (tz >= grid.D + OUT_FAR) return true;
+  if (tz >= grid.D + OUT_FAR) {
+    const z=tz-grid.D-OUT_FAR, x=Math.abs(tx+.5-Math.floor(grid.W/2));
+    return z>=7 || x>=4 || (z===0 && x>1) || (x>3 && z>0) || (x===1.5 && z>=2 && z<5);
+  }
   if (tx < -OUT_SIDE || tx >= grid.W + OUT_SIDE) return true;
   return false;
 }
@@ -375,4 +378,11 @@ export function resolveCollision(grid, x, z, r = 0.3) {
     }
   }
   return [x, z];
+}
+
+// Three shelf bays along the central aisle. Prices are per sealed case.
+export function freshOffer(w,d,x,z,floor=0){
+ const u=z-d-28;
+ if(floor!==0 || !(Math.abs(x-Math.floor(w/2))<1 && u>=2 && u<5))return null;
+ return [{pid:'flour',total:15},{pid:'sugar',total:14},{pid:'oil',total:52}][Math.floor(u)-2];
 }

@@ -15,6 +15,7 @@ const NAMES = {
   mouth: { smile: '🙂 Smile', grin: '😁 Grin', flat: '😐 Calm', o: '😮 Wow' },
   beard: { none: 'None', stubble: 'Stubble', mustache: 'Mustache', full: 'Full beard' },
   glasses: { none: 'None', small: 'Small', round: 'Round', big: 'Big', shades: 'Sunglasses' },
+  jewelry:{none:'None',pendant:'Pendant',pearls:'Pearls'},
   hat: { none: 'None', cap: 'Cap', capBack: 'Cap backwards', beanie: 'Beanie', headband: 'Headband', headphones: 'Headphones', sunhat: 'Sun hat', flatcap: 'Flat cap' },
   sleeves: { short: 'Short', long: 'Long', none: 'No sleeves' },
   bottom: { pants: 'Trousers', shorts: 'Shorts', skirt: 'Skirt' },
@@ -100,7 +101,7 @@ function panel() {
   } else if (tab === 'hair') {
     h = row('Hair style', choices('hair', HAIR_STYLES)) + row('Hair colour', swatches('hairC', HAIR_COLOURS)) + row('Beard', choices('beard', BEARDS, 'seg')) +
       row('Glasses', choices('glasses', GLASSES)) + (cur.glasses !== 'none' ? row('Frame colour', swatches('glassC', INKS)) : '') +
-      row('Hat', choices('hat', HATS)) + (cur.hat !== 'none' ? row('Hat colour', swatches('hatC', CLOTH)) : '');
+      row('Jewelry', choices('jewelry',['none','pendant','pearls'],'seg')) + row('Hat', choices('hat', HATS)) + (cur.hat !== 'none' ? row('Hat colour', swatches('hatC', CLOTH)) : '');
   } else if (tab === 'clothes') {
     h = row('Ready-made outfits', `<div class="lk-chips lk-outfits">${Object.keys(OUTFITS).map(n => `<button data-outfit="${n}">${n}</button>`).join('')}</div>`) +
       row('Top', swatches('top', CLOTH, { team: true })) + row('Pattern', choices('pattern', PATTERNS)) +

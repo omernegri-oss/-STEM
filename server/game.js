@@ -7,7 +7,7 @@ import {
   licenseCost, priceLimits, stairInfo, slotCap, HIRE_FEE_DAYS, BRANDS, LIGHTS, CHEAT_HASH, LEVEL_XP, HIRE_FROM_DAY, BILL_EVERY_DAYS, rackCap,
 } from '../shared/data.js';
 import { sha256 } from '../shared/sha256.js';
-import { Grid, footprint, serviceTiles, FACING, center, route, deptSpots, dims } from '../shared/grid.js';
+import { freshOffer, Grid, footprint, serviceTiles, FACING, center, route, deptSpots, dims } from '../shared/grid.js';
 import { updateCustomers, spawnCustomer, returnBasket, customerLeave, catchThief } from './customers.js';
 import { updateStaff } from './staff.js';
 
@@ -50,6 +50,38 @@ export class Game {
     this.rebuildGrid();
   }
 
+  openStudio(){
+    const s=this.s;
+    if(s.studio)return;
+    s.studio={sold:[],rewarded:false};s.level=8;s.xp=LEVEL_XP[7];
+    const install=(type,x,z,ids)=>{
+      const f=this.newFixture(type,x,z,0),stock=ids.split(' ');
+      f.slots.forEach((slot,i)=>{
+        const pid=stock[i%stock.length];
+        if(!s.licenses.includes(pid))s.licenses.push(pid);
+        Object.assign(slot,{pid,qty:slotCap(type,pid),exp:s.day+PRODUCT_MAP[pid].life});
+      });
+      s.furniture.push(f);
+    };
+    install('tech_case',1,0,'headphones camera phone tablet smartwatch laptop');
+    install('tv_wall',4,0,'tv');
+    install('tech_table',7,0,'phone tablet console laptop headphones smartwatch');
+    install('tech_table',4,3,'phone tablet console laptop phone tablet');
+    install('produce',1,3,'pepperGold tomatoes apples pepperRed');
+    install('shelf',9,3,'coffee cereal chips cookies pasta rice beans honey');
+    this.rebuildGrid();this.dirtyWorld();this.dirtyMeta();
+    this.msg('Tech Studio • Sell three different gadgets to earn a $350 bonus. Open the store to start!','⚡');
+  }
+  studioSale(pid){
+    const m=this.s.studio;
+    if(!m||m.rewarded||PRODUCT_MAP[pid]?.cat!=='electronics'||m.sold.includes(pid))return;
+    m.sold.push(pid);
+    if(m.sold.length===3){
+      m.rewarded=true;this.earn(350,'bonus');this.sound('kaching');
+      this.msg('Tech Studio complete! Three different gadgets sold. +$350','🏆');
+    }else this.msg('Tech Studio • '+m.sold.length+'/3 • '+PRODUCT_MAP[pid].name+' sold. Sell a different gadget next!','⚡');
+    this.dirtyMeta();
+  }
   configureMode(mode) {
     const s = this.s;
     s.mode = ['easy','hard','chain'].includes(mode) ? mode : 'normal';
@@ -558,6 +590,16 @@ export class Game {
         this.spend(cost, 'other'); s.licenses.push(p.id);
         this.sound('upgrade'); this.dirtyMeta();
         return true;
+      }
+      case 'freshBuy': {
+        const offer=freshOffer(s.w,s.d,player.x,player.z,pf);
+        if(!offer || offer.pid!==m.pid || !['prep','open'].includes(s.phase))return fail('Stand beside the selected FreshCo shelf.');
+        if(player.carry.length>=this.carryCap(player)||player.carry.some(c=>c.ftype||c.dept))return fail('Your hands are full.');
+        if(s.cash<offer.total)return fail('Not enough cash.');
+        const p=PRODUCT_MAP[offer.pid];
+        this.spend(offer.total,'cogs');
+        player.carry.push({pid:p.id,qty:p.box,exp:s.day+p.life});
+        this.sound('pickup',player.x,player.z);this.dirtyWorld();this.dirtyMeta();return true;
       }
       case 'order': return this.placeOrder(player, m, fail);
       case 'expand': {
@@ -1246,6 +1288,7 @@ export class Game {
     for (const it of c.basket) {
       s.ledger.sold[it.pid] = (s.ledger.sold[it.pid] || 0) + 1;
       s.stats.sold[it.pid] = (s.stats.sold[it.pid] || 0) + 1;
+      this.studioSale(it.pid);
     }
     c.paid = true;
     const rt = this.rt.get(f.id); if (rt) rt.queue = rt.queue.filter(id => id !== c.id);
@@ -1835,7 +1878,7 @@ export class Game {
       staff: s.staff.map(st => ({ id: st.id, name: st.name, role: st.role, skill: st.skill, speed: st.speed, salary: st.salary,
         happiness: st.happiness, shift: st.shift, absent: st.absent, present: st.present, served: st.served, seed: st.seed, state: st.state, hiredDay: st.hiredDay })),
       candidates: s.candidates, orders: s.orders.map(o => ({ id: o.id, supplier: o.supplier, items: o.items, furniture: o.furniture, total: o.total, eta: o.eta, remaining: o.remaining, by: o.by })),
-      upgrades: s.upgrades, licenses: s.licenses, bills: s.bills, inbox: s.inbox,
+      studio:s.studio, upgrades: s.upgrades, licenses: s.licenses, bills: s.bills, inbox: s.inbox,
       ledger: s.ledger, history: s.history, report: s.report, stats: s.stats, achievements: s.achievements,
       demand: s.demand, events: s.events, pendingSale: s.pendingSale, saleActive: s.saleActive, eventLog: s.eventLog,
       negativeDays: s.negativeDays, speed: s.speed, paused: s.paused, carryCap: this.carryCap(), fixed: this.fixedCosts(), bankruptReason: s.bankruptReason,

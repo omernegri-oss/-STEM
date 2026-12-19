@@ -15,6 +15,24 @@ function icon(g, name, x, y, s, ink) {
   const poly = (pts) => { g.beginPath(); pts.forEach(([px, py], i) => i ? g.lineTo(px, py) : g.moveTo(px, py)); g.closePath(); g.fill(); };
   switch (name) {
     case 'star': poly(Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 20 : 48; return [Math.cos(a) * r, Math.sin(a) * r + 4]; })); break;
+    case 'prism': {
+      const rows=[[-41,[-19,0,19]],[-23,[-37,-14,14,37]],[1,[-35,-19,0,19,35]],[20,[-23,-9,9,23]],[39,[-17,0,17]]];
+      const colors=['#63dcfa','#478af6','#9a6aef','#ff7660','#ffc744'];
+      for(let i=0;i<4;i++){
+        const [y,a]=rows[i],[z,b]=rows[i+1];
+        let j=0,k=0;
+        while(j<a.length-1||k<b.length-1){
+          const t=[[a[j],y],[b[k],z]];
+          if(k===b.length-1 || (j<a.length-1 && a[j+1]<b[k+1]))t.push([a[++j],y]);
+          else t.push([b[++k],z]);
+          g.fillStyle=colors[i+(k+j)%2];poly(t);
+          g.lineWidth=.85;g.strokeStyle='#102145';g.stroke();
+        }
+      }
+      cut(()=>{for(const d of [-1,1])poly([[d*7,-5],[d*28,-10],[d*22,5],[d*11,8]]);
+        poly([[0,6],[-6,17],[6,17]]);for(let x=-10;x<12;x+=7)g.fillRect(x,30,2,11)});
+      break;
+    }
     case 'heart':
       g.beginPath(); g.moveTo(0, 42); g.bezierCurveTo(-60, 0, -40, -46, 0, -20); g.bezierCurveTo(40, -46, 60, 0, 0, 42); g.fill(); break;
     case 'smile':

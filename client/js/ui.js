@@ -356,6 +356,14 @@ export class UI {
         <div class="section-title">Best sellers</div><div class="note" style="font-size:13px">${top}</div><div class="section-title">Customers asked for</div><div class="note" style="font-size:13px">${dem}</div></div></div>
       <div style="text-align:center;margin-top:16px"><button class="btn big primary" id="r-next">Start Day ${r.day + 1}</button><p class="note">${r.bill ? 'Pay the bill on the computer within 3 days.' : 'Rent, power and upkeep are billed once a week.'}</p></div>`;
     $('r-next').onclick = () => this.net.act('continue');
+    const copy=document.createElement('button');
+    copy.className='btn';copy.textContent='Copy a challenge';
+    copy.onclick=async()=>{
+      const message=`Supermarket · Day ${r.day} | ${r.served} customers | ${r.avgSat}% satisfaction | ${fmtMoney(r.profit)} profit. Can you beat my shift?`;
+      try{await navigator.clipboard.writeText(message);copy.textContent='Challenge copied';}
+      catch{const field=document.createElement('textarea');field.readOnly=true;field.value=message;copy.replaceWith(field);field.select()}
+    };
+    $('r-next').before(copy);
   }
 
   // the two side goals of the day, with live progress

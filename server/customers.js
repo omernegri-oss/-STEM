@@ -151,12 +151,14 @@ function leave(game, c, reason) {
   for (const rt of game.rt.values()) rt.queue = rt.queue.filter(id => id !== c.id);
   if (reason === 'angry') {
     returnBasket(game, c);
+    if (s.mode === 'hard') c.toRival = true;
     c.mood = Math.min(c.mood, 12);
     say(c, '😡', 4);
     s.ledger.angry++; s.stats.angry++;
     game.sound('angry', c.x, c.z);
   } else if (reason === 'nothing') {
     say(c, c.missed ? '😞' : '🙁', 3);
+    if (s.mode === 'hard' && Math.random() < 0.6) c.toRival = true; // they try FreshCo across the park instead
     c.mood = Math.min(c.mood, 38);
     s.ledger.lost++;
   } else if (reason === 'hit') {
@@ -474,7 +476,7 @@ export function updateCustomers(game, dt, dMin) {
         const list = c.wp;
         if (!list || !list.length) { c.dead = true; break; }
         stepAlong(game, c, list, c.speed, dt);
-        if (!list.length) c.dead = true;
+        if (!list.length) { c.dead = true; if (c.toRival) game.toRival(c); }
         // a shoplifter who makes it out of the door is gone with the goods
         if (c.stealing && !c.caught && !c.escaped && c.z > s.d + 0.6) escaped(game, c);
         break;

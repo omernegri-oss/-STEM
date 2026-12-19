@@ -380,9 +380,15 @@ export function resolveCollision(grid, x, z, r = 0.3) {
   return [x, z];
 }
 
-// Three shelf bays along the central aisle. Prices are per sealed case.
-export function freshOffer(w,d,x,z,floor=0){
- const u=z-d-28;
- if(floor!==0 || !(Math.abs(x-Math.floor(w/2))<1 && u>=2 && u<5))return null;
- return [{pid:'flour',total:15},{pid:'sugar',total:14},{pid:'oil',total:52}][Math.floor(u)-2];
+// FreshCo, the rival shop across the park: shelf bays along its central aisle, staples on the right (flour, sugar,
+// oil) and on the left (pasta, rice, beans). Prices are per sealed case; one case a day is 20% off.
+export const FRESH_CASES = [['flour', 15], ['sugar', 14], ['oil', 52], ['pasta', 13], ['rice', 20], ['beans', 9]];
+// level: FreshCo's price level in % of list (rival mode moves it; 98 is where it starts)
+export function freshOffer(w, d, x, z, floor = 0, day = 0, level = 98) {
+  const u = z - d - 28, dx = x - Math.floor(w / 2);
+  if (floor !== 0 || !(Math.abs(dx) < 1 && u >= 2 && u < 5)) return null;
+  const i = Math.floor(u) - 2 + (dx < -0.15 ? 3 : 0), [pid, base] = FRESH_CASES[i];
+  const deal = i === (day + 2) % FRESH_CASES.length;
+  const price = Math.round(base * (level ?? 98) / 98);
+  return { pid, total: deal ? Math.round(price * 0.8) : price, deal };
 }

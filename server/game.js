@@ -329,6 +329,17 @@ export class Game {
     return true;
   }
 
+  // rival mode, at closing time: FreshCo moves half way toward undercutting our prices (never below 85% of list,
+  // never above 105%), and says so when it is a real cut or rise
+  rivalReact() {
+    const s = this.s, ours = this.competition().scores[0];
+    if (!ours) return;
+    const was = s.rivalPrice ?? 98, next = Math.max(85, Math.min(105, Math.round((was + (ours - 1)) / 2)));
+    s.rivalPrice = next;
+    if (next <= was - 2) this.msg(`FreshCo cut its prices to ${next}% of list to keep up with ours.`, '🏷️', `rival:${s.day}`);
+    else if (next >= was + 2) this.msg(`FreshCo raised its prices to ${next}% of list.`, '🏷️', `rival:${s.day}`);
+  }
+
   competition() {
     const s = this.s, L = s.ledger;
     const stocked = s.furniture.flatMap(f => f.broken ? [] : (f.slots || []))
@@ -339,7 +350,8 @@ export class Game {
     const clean = Math.max(0, 100 - s.dirt.length * 15);
     const units = stocked.reduce((n,x) => n + x.qty, 0);
     const stock = Math.min(100, Math.round(50 * Math.min(1, ids.length / (2 + s.level)) + 50 * Math.min(1, units / (12 + 6 * s.level))));
-    const rival = [98 - (s.day % 3), 78, 90, 80];
+    // FreshCo's prices follow ours each night (rivalReact); a day with its case deal is a little cheaper still
+    const rival = [Math.round((s.rivalPrice ?? 98) - (s.day % 3)), 78, 90, 80];
     const scores = [price, service, clean, stock];
     const wins = scores.filter((v,i) => i ? v > rival[i] : v && v < rival[i]).length;
     return { scores, rival, wins, traffic: 40 + wins * 17 };
@@ -592,7 +604,7 @@ export class Game {
         return true;
       }
       case 'freshBuy': {
-        const offer=freshOffer(s.w,s.d,player.x,player.z,pf);
+        const offer=freshOffer(s.w,s.d,player.x,player.z,pf,s.day,s.rivalPrice);
         if(!offer || offer.pid!==m.pid || !['prep','open'].includes(s.phase))return fail('Stand beside the selected FreshCo shelf.');
         if(player.carry.length>=this.carryCap(player)||player.carry.some(c=>c.ftype||c.dept))return fail('Your hands are full.');
         if(s.cash<offer.total)return fail('Not enough cash.');
@@ -1557,6 +1569,7 @@ export class Game {
   endDay() {
     this.runBranches(0, true);
     const s = this.s;
+    if (s.mode === 'hard') this.rivalReact();
     this.checkChallenge(true);
     s.phase = 'report';
     for (const c of this.customers) if (!c.paid) returnBasket(this, c);
@@ -1737,6 +1750,14 @@ export class Game {
     while (this.walkers.length < 8) this.walkers.push(fresh());
     for (const w of this.walkers) {
       if (w.stunT > 0) { w.stunT -= dt; w.moving = false; continue; }
+      if (w.shop) { this.walkFresh(w, dt); continue; }
+      // now and then someone on the park side crosses the park to shop at FreshCo
+      const FX = s.w / 2;
+      const ahead = (FX - w.x) * w.dir;
+      if (w.lane > s.d + 10 && !w.shopped && ahead >= 0 && ahead < w.speed * dt + 0.01) {
+        w.shopped = true;
+        if (Math.random() < 0.3) { w.shop = this.freshRoute(w.x, w.z, w.lane); continue; }
+      }
       w.lane ??= w.z;
       // step aside for someone just ahead on the pavement (slower walker or one coming the other way), then back
       let side = 0;
@@ -1753,8 +1774,51 @@ export class Game {
       const tz = w.lane + side * 0.5;
       w.z += Math.max(-0.9 * dt, Math.min(0.9 * dt, tz - w.z));
       w.x += w.dir * w.speed * dt; w.rot = w.dir > 0 ? Math.PI / 2 : -Math.PI / 2; w.moving = true;
-      if (w.x < -38 || w.x > end + 2) fresh(w);
+      if (w.x < -38 || w.x > end + 2) { fresh(w); w.shopped = false; w.bag = false; w.shop = null; }
     }
+    this.walkers = this.walkers.filter(w => !w.gone); // shoppers who crossed over from our store (they came for one trip)
+  }
+
+  // the way from the park-side pavement to FreshCo's centre aisle (round the fountain), a look along the shelves,
+  // and back out with a FreshCo bag
+  freshRoute(x, z, lane) {
+    const s = this.s, FX = s.w / 2, M = Math.floor(s.w / 2), d = s.d;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const PZ = d + 20; // the fountain: up the park path, round the basin on the plaza (clear of the flower beds)
+    const go = [[FX, d + 14.9], [FX, PZ - 4.3], [FX + side * 3.4, PZ - 1.7], [FX + side * 3.4, PZ + 1.7], [FX, PZ + 4.3], [M + side * 0.3, d + 25.6], [M + side * 0.3, d + 28.6], [M + side * 0.3, d + 30 + Math.random() * 2.6]];
+    return { pts: [[x, z], ...go], i: 1, wait: 6 + Math.random() * 8, back: false, lane };
+  }
+  walkFresh(w, dt) {
+    const r = w.shop, p = r.pts[r.i];
+    if (!p) { // done: back on the pavement, carrying on the way they were going
+      if (r.leave) { w.gone = true; return; }
+      w.shop = null; w.z = r.lane; w.rot = w.dir > 0 ? Math.PI / 2 : -Math.PI / 2; return;
+    }
+    const dx = p[0] - w.x, dz = p[1] - w.z, dist = Math.hypot(dx, dz), step = w.speed * 0.9 * dt;
+    if (dist <= step) {
+      w.x = p[0]; w.z = p[1];
+      if (r.i === r.pts.length - 1 && !r.back) { // at the shelves: browse, then turn round with a bag
+        w.moving = false; w.rot = Math.PI;
+        if ((r.wait -= dt) > 0) return;
+        r.back = true; w.bag = true; r.i = 0;
+        // back the way they came; someone who came over from our store walks off along the park instead
+        r.pts = r.pts.slice(r.leave ? r.cross : 0, -1).reverse();
+        if (r.leave) r.pts.push([r.pts.at(-1)[0], r.lane], [r.pts.at(-1)[0] + w.dir * 45, r.lane]);
+        return;
+      }
+      r.i++; return;
+    }
+    w.x += dx / dist * step; w.z += dz / dist * step; w.rot = Math.atan2(dx, dz); w.moving = true;
+  }
+  // rival mode: a shopper who walked out on us goes over to FreshCo instead (they are seen crossing the park)
+  toRival(c) {
+    const s = this.s;
+    if (s.mode !== 'hard' || this.walkers.length > 14) return;
+    const w = { id: this.id(), x: c.x, z: c.z, lane: s.d + 13.6, dir: Math.random() < 0.5 ? 1 : -1, speed: 1.1 + Math.random() * 0.3, seed: c.seed, stunT: 0, rot: 0, moving: true, shopped: true };
+    w.shop = this.freshRoute(c.x, c.z, w.lane);
+    w.shop.pts.splice(1, 0, [s.w / 2, s.d + 4.4], [s.w / 2, s.d + 13.6]); // across the road at the park path
+    w.shop.leave = true; w.shop.cross = 3; // (the first three points are the way across the road)
+    this.walkers.push(w);
   }
 
   // a long line at the registers: once a day, tell the team that more registers can be bought
@@ -1872,7 +1936,7 @@ export class Game {
   metaView() {
     const s = this.s;
     return {
-      mode: s.mode || 'normal', chain: this.branchView(), rival: s.mode === 'hard' ? this.competition() : null,
+      mode: s.mode || 'normal', chain: this.branchView(), rival: s.mode === 'hard' ? this.competition() : null, rivalPrice: s.rivalPrice ?? 98,
       name: s.name, nameDraft: s.nameDraft, nameVotes: s.nameVotes, phase: s.phase, day: s.day, cash: s.cash,
       xp: s.xp, level: s.level, rep: s.rep, appeal: this.appeal(), expansion: s.expansion, floors: s.floors,
       staff: s.staff.map(st => ({ id: st.id, name: st.name, role: st.role, skill: st.skill, speed: st.speed, salary: st.salary,

@@ -38,14 +38,21 @@ Requires Node.js 18+. No build step: the client is plain ES modules plus Three.j
 
 **How it works**
 
-- You start in an empty building with **$400**, a **store computer** and one checkout counter. That's enough
-  for a shelf and a few boxes of flour, oil or sugar, the only products you're licensed to sell at first.
+- You start in an empty building with **$500** (Normal and Hard; **$1,000** in Easy, **$800** in Chain), a
+  **store computer** and one checkout counter. In Normal that pays for a Grocery Shelf ($250 + $25 delivery)
+  and a few boxes of flour, oil or sugar, the only products you're licensed to sell at first.
+- **First-day guide.** A new player in a new store gets a small optional card with the next step (find the
+  computer, order a shelf, order stock, unpack and arrange, check a price, open, make the first sale), a marker
+  over the place to go, and the matching tab and button outlined on the computer. Steps a friend does count for
+  everyone. **Hide** turns it off for good; the **?** help screen starts it again. Players who already finished
+  it, or who join a store that already has a shelf or has opened, don't see it.
 - **Everything is bought on the computer.** Walk to it and press `E`. From there you can:
   - order stock from suppliers;
   - buy a **license** for each new product ($50–$200 each);
   - buy furniture and plants;
   - set prices (each product has a minimum and maximum price). Prices can also be changed at the shelf: look at a
-    price label and press `E` to open the price calculator (cost, selling price, profit per item, margin);
+    price label and press `E` to open the price calculator (cost from the suppliers you can use now, selling
+    price, profit per item, margin, and the share of shoppers who buy at that price);
   - inspect a product up close: look at its price label (or carry it) and press `I`, or use **Inspect the package**
     in the price calculator. Drag to turn it, **Front** / **Back** to read the nutrition table and ingredients;
   - hire staff (from store level 3; each hire costs a one-time fee of one day's wage), buy upgrades and expansions;

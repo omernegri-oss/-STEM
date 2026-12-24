@@ -27,6 +27,7 @@ import { warmShaders, prewarm, warmState } from './warmup.js';
 import { setSimpleDetail } from './detail.js';
 import { initMarket } from './market.js';
 import { createInspector } from './inspect.js';
+import { Guide } from './guide.js';
 
 const $ = (id) => document.getElementById(id);
 const G = { me: null, code: '', world: null, meta: null, snap: null, players: [], started: false, host: false };
@@ -39,6 +40,8 @@ const savePrefs = () => { try { localStorage.setItem('st_prefs', JSON.stringify(
 if (!prefs.name) prefs.name = ['Alex', 'Sam', 'Robin', 'Jules', 'Kai', 'Noa', 'Charlie'][Math.floor(Math.random() * 7)];
 
 // ----------------------------------------------------------------------------------- 3D setup
+// the in-browser game server (static build): start loading it now, alongside the fonts below
+const localServer = window.ST_STATIC ? import('./localserver.js') : null;
 // signs and packaging are drawn on canvases: wait (briefly) for the bundled fonts first
 await Promise.race([
   Promise.all([...['700 20px "Barlow Condensed"', '600 20px Barlow', '700 20px Barlow', '900 20px "Playfair Display"', '20px "Archivo Black"', '20px Pacifico'].map(f => document.fonts.load(f)),
@@ -57,6 +60,8 @@ else if (!gfxChoice && (matchMedia('(pointer: coarse)').matches || (navigator.de
 let gfxAuto = true; try { gfxAuto = localStorage.getItem('st_gfx_auto') !== '0'; } catch {}
 setSimpleDetail(gfx === 'low'); // before any product or person is built
 const S = createScene(canvas, { quality: gfx });
+// the menu needs the game server code before anything else: the big downloads below (photo textures, characters) wait for it
+const LocalServer = localServer ? await localServer.catch((e) => { console.error(e); return null; }) : null;
 if (gfx !== 'low') loadPhotoTextures('tex/', gfx === 'high'); // photo textures for floors, walls and the street (not on low graphics; sharper ones on high)
 prewarmTextures();
 const world = new World(S.scene);
@@ -116,7 +121,7 @@ canvas.addEventListener('click', () => { if (G.started && rig.fps && !build.acti
 // reloads into OnlineNet, which talks to the friend's computer over WebRTC (client/js/online.js).
 let onlineJoin = null;
 try { onlineJoin = JSON.parse(sessionStorage.getItem('st_online_join') || 'null'); sessionStorage.removeItem('st_online_join'); } catch {}
-const net = onlineJoin ? new OnlineNet(onlineJoin.code) : window.ST_STATIC ? new (await import('./localserver.js')).LocalNet() : new Net();
+const net = onlineJoin ? new OnlineNet(onlineJoin.code) : window.ST_STATIC ? new LocalServer.LocalNet() : new Net();
 // the host side: while you are in your own store, friends can join it online with its code
 // Tag actions as well as positions so late packets cannot change the next store.
 const sendAction = net.act.bind(net);
@@ -130,6 +135,16 @@ S.buildEnvironment(12, 9); outdoor.list = S.obstacles;
 world.set({ name: 'Supermarket', w: 12, d: 9, doorX: 5, floor: 'checker', wall: 'cream', furniture: demoFurniture(), boxes: [], dirt: [], prices: {} });
 
 const ui = new UI({ G, net, onPanel: (p) => togglePanel(p) });
+// the optional first-day guide (guide.js): a short note when a step is done, never in the way of the game
+const guide = new Guide({ hud: $('hud'), scene: S.scene, onStep: (e) => {
+  if (e.hidden) { ui.system('Guide hidden. Start it again from the ? help at the top right.'); return; }
+  if (e.finished) { ui.system('First sale done! The first-day guide is finished. Progress (K) has your goals for each day.'); play('levelup'); return; }
+  if (!window.ST_TOUCH) ui.system(`Step done (${e.done}/${e.total}). Next: ${e.next}.`); play('coin'); // on phones the card itself flashes
+} });
+ui.onRendered = (body, panel) => guide.highlight(body, panel); guide.panelName = () => ui.panel;
+{ const pc = ui.priceCalc.bind(ui), oc = ui.openComputer.bind(ui);
+  ui.priceCalc = (pid) => { guide.saw('price'); return pc(pid); };
+  ui.openComputer = () => { guide.saw('computer'); const r = oc(); guide.update(G.meta, G.world, me); return r; }; }
 // inspect a product up close (I, or the button in the price calculator): turn it to read the front and the back
 const inspector = createInspector(S.renderer, S.scene.environment);
 const inspectProduct = (pid, from) => { const p = PRODUCT_MAP[pid]; if (p) { inspector.open(p, { from }); play('click'); } };
@@ -278,6 +293,7 @@ const toggleHelp = (on) => $('help').classList.toggle('hidden', on === undefined
 $('h-help').onclick = () => toggleHelp();
 $('h-exit').onclick = async () => { if (await ui.ask('Leave this store? Your team keeps playing and progress is saved.', 'Leave')) { net.send({ t: 'leave' }); G.code = ''; host.stop(); setTimeout(() => location.reload(), 150); } };
 $('help-close').onclick = () => toggleHelp(false);
+$('help-guide').onclick = () => { toggleHelp(false); guide.start(G.code); guide.update(G.meta, G.world, me); canvas.focus(); };
 // ----------------------------------------------------------------------------------- desktop app / downloads
 const desk = window.desktopApp || null;
 // desktop downloads: the newest GitHub release (fixed file names, see .github/workflows/desktop.yml)
@@ -341,7 +357,7 @@ if (onlineJoin) setTimeout(async () => {
 for (const [id, ic] of [['h-sfx', 'speaker'], ['h-music', 'music'], ['h-settings', 'settings'], ['h-help', 'help'], ['h-exit', 'exit']]) setIcon($(id), ic, 16);
 setIcon(document.querySelector('[data-speed="0"]'), 'pause', 14);
 for (const [p, ic] of [['build', 'layout'], ['inventory', 'box'], ['finance', 'chart'], ['stats', 'award']]) setIcon(document.querySelector(`#dock [data-panel="${p}"] i`), ic, 22);
-window.__dbg = { net, me, rig, ui, world, S, fx, actors, inspector, inspectProduct, warmState, traffic, input };
+window.__dbg = { net, me, rig, ui, world, S, fx, actors, inspector, inspectProduct, warmState, traffic, input, guide };
 const build = new BuildMode({ scene: S.scene, camera: S.camera, world, net, G, ui, rig });
 window.__dbg.build = build;
 if (/[?&]bench\b/.test(location.search)) import('./bench.js'); // benchmark mode: measures a busy store on this computer
@@ -357,7 +373,7 @@ function syncDock() { document.querySelector('#dock button[data-panel="build"]')
 
 // ----------------------------------------------------------------------------------- menu
 function renderColors(el, sel, onPick) {
-  el.innerHTML = PLAYER_COLORS.map(c => `<button style="background:${c}" class="${c === sel ? 'sel' : ''}" data-c="${c}"></button>`).join('');
+  el.innerHTML = PLAYER_COLORS.map((c, i) => `<button style="background:${c}" class="${c === sel ? 'sel' : ''}" data-c="${c}" aria-label="Colour ${i + 1}${c === sel ? ' (chosen)' : ''}" aria-pressed="${c === sel}"></button>`).join('');
   el.onclick = (e) => { const b = e.target.closest('button'); if (b) onPick(b.dataset.c); };
 }
 $('m-name').value = prefs.name;
@@ -469,7 +485,7 @@ net.on('w', (m) => {
   const key = [w.w, w.d].join('|');
   if (key !== envKey) { envKey = key; S.buildEnvironment(w.w, w.d, w.mode === 'hard'); outdoor.list = S.obstacles; if (build.active) build.showGrid(true); }
   world.set(w);
-  ui.markDirty(); if (build.active) build.render();
+  ui.markDirty(); if (build.active) build.render(); guide.update(G.meta, G.world, me);
   if (!G.started) { G.started = true; enterGame(); }
 });
 net.on('m', (m) => {
@@ -485,7 +501,7 @@ net.on('m', (m) => {
     target.textContent=task.rewarded?'🏆  Tech Studio   +$350':'⚡  Sell different gadgets   '+task.sold.length+'/3   ·   $350';
   }else target?.remove(); maybeFirstHelp();
   if (build.active && (!prev || prev.cash !== m.meta.cash || prev.level !== m.meta.level)) build.render();
-  ui.updateHud();
+  ui.updateHud(); guide.update(G.meta, G.world, me);
 });
 let firstSnap = true;
 net.on('s', (s) => {
@@ -567,7 +583,12 @@ let helpPending = false;
 function maybeFirstHelp() {
   if (!helpPending || !G.meta || G.meta.phase === 'naming') return;
   helpPending = false;
-  try { if (!localStorage.getItem('st_seen_help')) { toggleHelp(true); localStorage.setItem('st_seen_help', '1'); } } catch {}
+  // a new store: the step-by-step guide instead of the full help page; facing the computer, its first step
+  guide.enter(G.meta, G.world, G.code); guide.update(G.meta, G.world, me);
+  const t = guide.on && guide.state?.target;
+  if (t) { rig.yaw = Math.atan2(-(t.x - me.x), -(t.z - me.z)); rig.look = -0.12; me.rot = rig.yaw + Math.PI; }
+  let seen = '1'; try { seen = localStorage.getItem('st_seen_help'); localStorage.setItem('st_seen_help', '1'); } catch {}
+  if (!seen && !guide.on) ui.system('New here? The ? at the top right has the controls and a first-day guide.');
 }
 
 // ----------------------------------------------------------------------------------- key commands
@@ -604,6 +625,7 @@ addEventListener('keydown', (e) => {
   if (!G.started || $('hud').classList.contains('hidden')) return;
   if (input.typing()) return;
   const k = keyName(e);
+  if (k === 'enter' && /^(BUTTON|A|SELECT|SUMMARY)$/.test(document.activeElement?.tagName || '') && document.activeElement.matches(':focus-visible')) return; // Enter presses a button reached with Tab
   if (k === 'enter') { $('chat-input').focus(); e.preventDefault(); return; }
   if (k === '?' || k === 'f1') { toggleHelp(); e.preventDefault(); return; }
   if (k === 'escape') {
@@ -783,7 +805,7 @@ function frame(now) {
   }
   const chars = actors.positions(); if (inGame) chars.push(me);
   world.update(dt, chars, S.camera, inGame ? me : null);
-  fx.update(dt);
+  fx.update(dt); guide.frame(now / 1000);
   // Modal previews own a WebGL canvas. Keep networking and simulation live,
   // but avoid drawing a second 3D world behind the character editor.
   if (!lookOpen() && !inspector.render(dt)) S.render();
@@ -791,6 +813,8 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+document.body.classList.remove('booting'); // the menu buttons work from here on (index.html)
+window.__ready = Math.round(performance.now());
 
 // which shelf price label is under the crosshair (first person) or the mouse (third person)
 let aimedTag = null;

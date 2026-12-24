@@ -1,5 +1,5 @@
 // Customer AI: arrive -> browse departments -> pick items -> butcher/deli counters -> queue -> pay -> leave.
-import { PRODUCTS, PRODUCT_MAP, FURNITURE, CLOSE_HOUR, FIRST_NAMES, slotCap, fixtureCats } from '../shared/data.js';
+import { PRODUCTS, PRODUCT_MAP, FURNITURE, CLOSE_HOUR, FIRST_NAMES, slotCap, fixtureCats, PRICE_SENS, buyChance } from '../shared/data.js';
 import { stepAlong } from './steer.js';
 import { rnd, rndi, pick, clamp } from './game.js';
 
@@ -18,7 +18,7 @@ export function spawnCustomer(game, opts = {}) {
     path: null, goal: null, pathVer: 0, speed: rnd(1.6, 2.2),
     list: [], basket: [], counterReq: null, counterDone: false,
     patience: rnd(140, 220) * (s.upgrades.music ? 1.2 : 1), // shoppers wait a while before giving up mood: 70, timer: 0, thought: '', thoughtT: 0,
-    sens: rnd(0.6, 1.4), vip: opts.vip || null, vipHappy: false, scanned: 0, paid: false, waited: 0,
+    sens: rnd(PRICE_SENS[0], PRICE_SENS[1]), vip: opts.vip || null, vipHappy: false, scanned: 0, paid: false, waited: 0,
     payBy: Math.random() < 0.5 ? 'cash' : 'card', due: null, tendered: 0, // how they pay at a staffed register
     exitSide: Math.random() < 0.5 ? -13 : s.w + 13, wanted: 0, missed: 0,
   };
@@ -378,9 +378,12 @@ export function updateCustomers(game, dt, dMin) {
         if (!sl) { c.list.push(c.want); c.retry = (c.retry || 0) + 1; if (c.retry > 3) c.list.pop(); break; }
         const price = game.effPrice(p.id);
         const ratio = price / p.price;
-        const accept = c.vip === p.id ? 1 : ratio <= 1.0 ? 1 : Math.max(0, 1 - (ratio - 1) * 2.2 * c.sens);
+        const accept = c.vip === p.id ? 1 : buyChance(ratio, c.sens);
         if (Math.random() > accept) {
           c.mood -= 4 + (ratio - 1) * 10; say(c, '💸', 2.2);
+          // tell the team why (one message per product and day, counted), like "I couldn't find..."
+          const k = `pricey:${s.day}:${p.id}`, n = (s.inbox.find(m => m.key === k)?.count || 0) + 1;
+          game.msg(`${c.name}: "${p.name} is too expensive at ${'$' + price.toFixed(2)}, I'll skip it"${n > 1 ? ` (${n} shoppers skipped it today)` : ''}`, '💸', k);
           break;
         }
         const n = Math.min(sl.qty, c.qty[p.id] || 1);

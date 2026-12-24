@@ -30,7 +30,16 @@ export class Input {
       const k = keyName(e);
       if (!this.keys.has(k)) this.pressed.add(k);
       this.keys.add(k);
-      if (['tab', ' ', 'arrowup', 'arrowdown'].includes(k)) e.preventDefault();
+      // Space / arrows would scroll the page; on a focused button Space presses it, so leave that alone
+      // (only when it was reached with the keyboard: after a mouse click on a button Space still jumps)
+      const fa = document.activeElement, onControl = /^(BUTTON|A|SELECT|SUMMARY)$/.test(fa?.tagName || '') && fa.matches(':focus-visible');
+      if ([' ', 'arrowup', 'arrowdown'].includes(k) && !onControl) e.preventDefault();
+      // Tab moves through the menu, the computer and other windows; only while walking around it stays in the game
+      if (k === 'tab') {
+        const $ = (id) => document.getElementById(id), a = document.activeElement;
+        const playing = $('hud') && !$('hud').classList.contains('hidden') && $('panel')?.classList.contains('hidden') && !document.querySelector('.overlay:not(.hidden), .pc-wrap, .pay-wrap');
+        if (playing && (!a || a === document.body || a === canvas)) e.preventDefault();
+      }
     });
     addEventListener('keyup', (e) => { this.keys.delete(keyName(e)); this.keys.delete((e.key || '').toLowerCase()); });
     addEventListener('blur', () => this.keys.clear());

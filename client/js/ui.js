@@ -2,6 +2,7 @@
 import {
   PRODUCTS, PRODUCT_MAP, SUPPLIERS, SUPPLIER_MAP, FURNITURE, CATEGORIES, ROLES, SHIFTS, TEAM_UPGRADES, ACHIEVEMENTS,
   LEVEL_XP, MAX_LEVEL, EVENT_TYPES, PLAYER_ROLES, EXPANSIONS, FURNITURE_SUPPLIER, fmtMoney, fmtTime, licenseCost, priceLimits, slotCap, HIRE_FEE_DAYS, PROMO_OFF, PROMO_MAX, BRANDS, LIGHTS, FLOORS, HIRE_FROM_DAY, rackCap,
+  buyPrice, priceVerdict, buyShare,
 } from '/shared/data.js';
 import { play, audio, setSfx, setMusic } from './audio.js';
 
@@ -155,8 +156,7 @@ export class UI {
   priceCalc(pid) {
     const p = PRODUCT_MAP[pid]; if (!p || document.querySelector('.pc-wrap')) return;
     const [lo, hi] = priceLimits(p);
-    const sups = SUPPLIERS.filter(s => s.cats.includes(p.cat));
-    const cost = Math.round(p.cost * Math.min(...sups.map(s => s.markup || 1), 1) * 100) / 100;
+    const cost = buyPrice(p, this.G.meta?.level || 1); // from a supplier this store can order from now
     const cur = () => this.G.world.prices[pid] ?? p.price;
     let typed = cur().toFixed(2), fresh = true; // the first key typed replaces the shown price, like a calculator
     const wrap = document.createElement('div'); wrap.className = 'ask-wrap pc-wrap';
@@ -193,12 +193,8 @@ export class UI {
       const pe = wrap.querySelector('.pc-profit'); pe.textContent = fmtMoney(profit); pe.className = 'pc-profit ' + (profit > 0 ? 'pos' : 'neg');
       wrap.querySelector('.pc-margin').textContent = sell > 0 ? Math.round(profit / sell * 100) + '%' : '—';
       const out = v < lo || v > hi;
-      const [cls, text] = out ? ['bad', `Not allowed: choose between ${fmtMoney(lo)} and ${fmtMoney(hi)}`]
-        : profit <= 0 ? ['bad', 'You lose money on every sale']
-        : ratio < 0.85 ? ['good', 'Cheap: shoppers love it, small profit']
-        : ratio <= 1.05 ? ['good', 'Fair price: everyone buys it']
-        : ratio <= 1.25 ? ['warn', 'A bit expensive: some shoppers skip it']
-        : ['bad', 'Expensive: many shoppers will not buy it'];
+      const verdict = priceVerdict(ratio, profit); // the same rule the shoppers use (shared/data.js)
+      const [cls, text] = out ? ['bad', `Not allowed: choose between ${fmtMoney(lo)} and ${fmtMoney(hi)}`] : [verdict.cls, verdict.text];
       const vd = wrap.querySelector('.pc-verdict'); vd.textContent = text; vd.className = 'pc-verdict ' + cls;
       wrap.querySelector('[data-set]').disabled = out;
     };
@@ -391,11 +387,14 @@ export class UI {
     $('panel').classList.toggle('computer', this.isComputerTab(name));
     document.querySelectorAll('#dock button').forEach(b => b.classList.toggle('sel', b.dataset.panel === name));
     this.lastHtml = ''; this.renderPanel(true); play('click');
+    // keyboard users land in the window: on its selected tab (or the close button), so Tab moves through it
+    ($('p-body').querySelector('.comp-tabs .sel') || $('p-close'))?.focus({ preventScroll: true });
   }
   openComputer() { this.openPanel(this.tab.computer || 'orders'); }
   closePanel() {
     if (this.panel === 'messages') this.markSeen();
     this.panel = null; $('panel').classList.add('hidden');
+    if (document.activeElement?.closest?.('#panel')) document.getElementById('game')?.focus({ preventScroll: true }); // keys back to the game
     document.querySelectorAll('#dock button').forEach(b => b.classList.remove('sel'));
   }
   markDirty() { this.panelDirty = true; }
@@ -434,6 +433,7 @@ export class UI {
     else body.innerHTML = html;
     body.scrollTop = scrollTop ? 0 : sc;
     if (this.panel === 'finance') this.drawChart();
+    this.onRendered?.(body, this.panel);
   }
 
   stockCounts() {
@@ -459,7 +459,9 @@ export class UI {
     if (lvl < sup.level) h += `<p class="chip warn">Unlocks at store level ${sup.level}</p>`;
     h += `<table class="t"><tr><th>Product</th><th>Box</th><th>Box cost</th><th>Your price</th><th>In store</th><th>Shelf life</th><th>Boxes</th></tr>`;
     let boxes = 0, sub = 0;
-    for (const p of PRODUCTS.filter(p => sup.cats.includes(p.cat))) {
+    // what the store may sell comes first, the locked products after it
+    const lic = (p) => M.licenses.includes(p.id) ? 0 : 1;
+    for (const p of PRODUCTS.filter(p => sup.cats.includes(p.cat)).sort((a, b) => lic(a) - lic(b))) {
       const licensed = M.licenses.includes(p.id), short = shortage && shortage.pid === p.id;
       const boxCost = p.box * p.cost * sup.markup;
       const q = cart[p.id] || 0; boxes += q; sub += q * boxCost;
@@ -520,10 +522,11 @@ export class UI {
     h += `<table class="t"><tr><th>Product</th><th>Cost</th><th>Suggested</th><th>Allowed</th><th>Your price</th><th>Profit</th><th>Customers think</th></tr>`;
     for (const p of list) {
       const price = W.prices[p.id] ?? p.price, [lo, hi] = priceLimits(p), ratio = price / p.price;
-      const react = ratio <= 0.85 ? ['Bargain', 'good'] : ratio <= 1.02 ? ['Fair', 'good'] : ratio <= 1.15 ? ['Pricey', 'warn'] : ratio <= 1.35 ? ['Expensive', 'bad'] : ['Rip-off', 'bad'];
-      h += `<tr><td class="pcell">${productImg(p.id)}<b>${esc(p.name)}</b></td><td>${fmtMoney(p.cost)}</td><td>${fmtMoney(p.price)}</td><td class="note">${fmtMoney(lo)} – ${fmtMoney(hi)}</td>
+      const cost = buyPrice(p, M.level);
+      const vv = priceVerdict(ratio, price - buyPrice(p, M.level)), react = [vv.label + (vv.label === 'Pricey' || vv.label === 'Expensive' || vv.label === 'Rip-off' ? ` · ${Math.round(buyShare(ratio) * 100)}% buy` : ''), vv.cls];
+      h += `<tr><td class="pcell">${productImg(p.id)}<b>${esc(p.name)}</b></td><td>${fmtMoney(cost)}</td><td>${fmtMoney(p.price)}</td><td class="note">${fmtMoney(lo)} – ${fmtMoney(hi)}</td>
         <td><span class="stepper"><button data-act="price" data-pid="${p.id}" data-d="-0.1">−</button><input data-price="${p.id}" value="${price.toFixed(2)}" /><button data-act="price" data-pid="${p.id}" data-d="0.1">+</button></span></td>
-        <td><b class="${price - p.cost > 0 ? 'pos' : 'neg'}">${fmtMoney(price - p.cost)}</b></td><td><span class="chip ${react[1]}">${react[0]}</span></td></tr>`;
+        <td><b class="${price - cost > 0 ? 'pos' : 'neg'}">${fmtMoney(price - cost)}</b></td><td><span class="chip ${react[1]}">${react[0]}</span></td></tr>`;
     }
     return ['Prices', h + '</table><p class="note">Prices must stay between just above cost and twice the suggested price.</p>'];
   }

@@ -234,6 +234,33 @@ export const EXPANSIONS = [
 export function stairInfo(W) { return { x: W - 2, z0: 1, z1: 5 }; } // ramp tiles z0..z1-1, bottom entry at z1 (ground), landing at z0-1 (upstairs)
 export const FURNITURE_SUPPLIER = { id: 'fixtures', name: 'FixturePro Store Supply', icon: '🪑', fee: 25, time: 20 };
 export function licenseCost(p) { return STARTER_PRODUCTS.includes(p.id) ? 0 : Math.max(50, Math.min(200, Math.round(p.price * 25 / 10) * 10)); }
+// how shoppers react to a price (server/customers.js decides with this, the price screens explain it with it):
+// at or below the usual price everyone takes it; above it, each shopper's chance drops by PRICE_SKIP x their price
+// sensitivity (between PRICE_SENS[0] and [1]) for every 100% over
+export const PRICE_SENS = [0.6, 1.4], PRICE_SKIP = 2.2;
+export const buyChance = (ratio, sens = 1) => ratio <= 1 ? 1 : Math.max(0, 1 - (ratio - 1) * PRICE_SKIP * sens);
+// the share of all shoppers who take it at this price (averaged over their sensitivity)
+export function buyShare(ratio) {
+  if (ratio <= 1) return 1;
+  let t = 0; const n = 40, [a, b] = PRICE_SENS;
+  for (let i = 0; i < n; i++) t += buyChance(ratio, a + (b - a) * (i + 0.5) / n);
+  return t / n;
+}
+// short label + longer text + colour class for a price (ratio = price / usual price)
+export function priceVerdict(ratio, profit = 1) {
+  const pct = Math.round(buyShare(ratio) * 100);
+  if (profit <= 0) return { label: 'Loss', cls: 'bad', text: 'You lose money on every sale' };
+  if (ratio < 0.85) return { label: 'Bargain', cls: 'good', text: 'Cheap: every shopper buys it and is happier, small profit' };
+  if (ratio <= 1.0) return { label: 'Fair', cls: 'good', text: 'Fair price: every shopper who wants it buys it' };
+  if (pct >= 80) return { label: 'Pricey', cls: 'warn', text: `A bit expensive: about ${pct}% of shoppers buy it, the rest skip it` };
+  if (pct >= 45) return { label: 'Expensive', cls: 'bad', text: `Expensive: only about ${pct}% of shoppers buy it, unhappy shoppers` };
+  return { label: 'Rip-off', cls: 'bad', text: `Rip-off: about ${pct}% of shoppers buy it, most leave it and get upset` };
+}
+// what one item costs the store: the cheapest supplier for it that the store's level has unlocked (before bulk discounts)
+export function buyPrice(p, level = 1) {
+  const sups = SUPPLIERS.filter(s => s.cats.includes(p.cat) && (s.level || 1) <= level);
+  return Math.round(p.cost * (sups.length ? Math.min(...sups.map(s => s.markup || 1)) : 1) * 100) / 100;
+}
 export function priceLimits(p) { return [Math.ceil(p.cost * 1.05 * 20) / 20, Math.round(p.price * 2 * 100) / 100]; }
 
 // sales-floor finishes (photo textures, client/tex): the store opens on warm grey granite; the others are $300 each,

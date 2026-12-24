@@ -178,7 +178,7 @@ kbd { font-family: var(--font); font-size: 10px; background: var(--raise2); colo
 #playerlist { position: absolute; left: 12px; bottom: 82px; display: flex; gap: 5px; pointer-events: none; }
 #playerlist .pp { background: var(--glass); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; font-weight: 600; font-size: 12px; display: flex; align-items: center; gap: 6px; }
 #playerlist .pp i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-#emote-hint { position: absolute; right: 12px; bottom: 16px; font-size: 11px; color: rgba(232,234,230,.55); font-weight: 500; pointer-events: none; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+#emote-hint { position: absolute; right: 12px; bottom: 16px; max-width: calc(50% - 175px); text-align: right; line-height: 1.35; font-size: 11px; color: rgba(232,234,230,.72); font-weight: 500; pointer-events: none; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
 
 /* ------------------------------------------------------------------ panels */
 #panel { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); width: min(880px, calc(100vw - 24px)); max-height: calc(100vh - 170px);
@@ -656,3 +656,41 @@ button.cityRow:hover { background:#234739; }
 .crewMember strong,.crewMember span {display:block;overflow-wrap:anywhere;}
 .crewMember strong {color:#92e1b7;margin-top:3px;}
 .crewMember:hover {border-color:#ffb644;}
+
+/* first-day guide (guide.js): a small card under the top bar on the left, out of the way of the crosshair */
+#guide { position: absolute; top: 66px; left: 12px; width: 300px; background: var(--glass); border: 1px solid var(--line); border-left: 3px solid var(--good); border-radius: var(--r); padding: 9px 12px 10px; box-shadow: var(--shadow); font-size: 13px; line-height: 1.4; }
+#guide .g-head { display: flex; align-items: center; gap: 6px; }
+#guide .g-count { flex: 1; font-family: var(--display); font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--brand-ink); font-size: 13px; }
+#guide .g-btn { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 6px; padding: 2px 7px; font: inherit; font-size: 12px; cursor: pointer; }
+#guide .g-btn:hover, #guide .g-btn:focus-visible { color: var(--ink); border-color: var(--muted); }
+#guide .g-bar { height: 4px; background: var(--raise2); border-radius: 2px; margin: 7px 0 8px; overflow: hidden; }
+#guide .g-bar i { display: block; height: 100%; background: var(--good); transition: width .4s; }
+#guide .g-title { display: block; font-size: 15px; margin-bottom: 2px; }
+#guide .g-text { margin: 0; color: var(--ink); }
+#guide .g-hint { margin: 6px 0 0; color: var(--warn); font-weight: 600; }
+#guide small { color: var(--muted); font-weight: 500; }
+#guide .g-list { margin: 8px 0 0; padding-left: 20px; color: var(--muted); }
+#guide .g-list li.done { color: var(--good); }
+#guide .g-list li.now { color: var(--ink); font-weight: 600; }
+@media (max-width: 900px), (max-height: 500px) { #guide { width: 240px; top: 56px; left: 8px; padding: 7px 9px; font-size: 12px; } #guide .g-title { font-size: 13px; } }
+.g-pulse { outline: 2px solid var(--good) !important; outline-offset: 2px; animation: g-pulse 1.4s ease-in-out infinite; }
+@keyframes g-pulse { 50% { outline-color: rgba(70,185,122,.25); } }
+@media (prefers-reduced-motion: reduce) { .g-pulse { animation: none; } #guide .g-bar i { transition: none; } }
+#guide.under { display: none; }
+#guide.g-flash { animation: g-flash 1.1s ease-out; }
+@keyframes g-flash { 0% { box-shadow: 0 0 0 3px var(--good), var(--shadow); } 100% { box-shadow: var(--shadow); } }
+@media (prefers-reduced-motion: reduce) { #guide.g-flash { animation: none; } }
+/* phones: a compact card (the specific hint replaces the general text) and the chat moves to the right under the dock */
+body.touch #guide { width: 250px; font-size: 11.5px; line-height: 1.35; }
+body.touch #guide .g-short { display: none; }
+body.touch.guide-on #chat { left: auto; right: 82px; top: 104px; width: 210px; } /* clear of the camera button */
+/* menu while the game code loads (index.html sets body.booting, main.js clears it) */
+.boot { display: none; align-items: center; gap: 10px; margin: -2px 0 8px; color: var(--muted); font-size: 13px; }
+body.booting .boot { display: flex; }
+body.booting #m-create, body.booting #m-join { opacity: .5; pointer-events: none; }
+.boot-bar { position: relative; width: 90px; height: 4px; border-radius: 2px; background: var(--raise2); overflow: hidden; flex: none; }
+.boot-bar i { position: absolute; inset: 0 auto 0 0; width: 40%; background: var(--brand-hi); border-radius: 2px; animation: boot 1.1s ease-in-out infinite alternate; }
+@keyframes boot { from { left: 0; } to { left: 60%; } }
+@media (prefers-reduced-motion: reduce) { .boot-bar i { animation: none; width: 100%; opacity: .5; } }
+/* narrow windows: the key hints stay clear of the dock, and the top bar fits without scrolling */
+@media (max-width: 860px) { #emote-hint { display: none; } .tb-level { display: none !important; } #topbar > div { padding: 2px 5px; } }

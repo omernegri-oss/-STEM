@@ -25,7 +25,7 @@ const restock = () => { for (const f of g.s.furniture) { const def = FURNITURE[f
 restock();
 g.s.day = Math.max(g.s.day, 6); // staff can be hired from day 6
 for (const role of ['cashier', 'cashier', 'cashier', 'stocker', 'cleaner', 'butcher', 'deli']) { g.s.candidates.push({ id: g.id(), name: 'Soak ' + role, role, skill: 4, speed: 1.1, salary: 80, seed: 1 }); g.act(p, { a: 'hire', id: g.s.candidates.at(-1).id }); }
-let served = 0, maxC = 0, days = 0, lastDay = g.s.day, errors = 0;
+let served = 0, todayServed = 0, maxC = 0, days = 0, lastDay = g.s.day, errors = 0;
 const t0 = Date.now();
 while (days < DAYS) {
   if (g.s.phase === 'report') g.act(p, { a: 'continue' });
@@ -38,11 +38,14 @@ while (days < DAYS) {
   for (const st of g.s.staff) assert.ok(Number.isFinite(st.x ?? 0) && Number.isFinite(st.z ?? 0), 'staff position');
   assert.ok(g.customers.length <= 15, 'customer cap');
   assert.ok(g.s.boxes.length < 400, 'boxes do not pile up forever: ' + g.s.boxes.length);
-  if (g.s.day !== lastDay) { days++; lastDay = g.s.day; served = g.s.stats?.served ?? served; }
+  // the day's ledger starts again each morning: add up yesterday's count when the day changes
+  if (g.s.day !== lastDay) { days++; lastDay = g.s.day; served += todayServed; }
+  todayServed = g.s.ledger?.served ?? 0;
   if (Date.now() - t0 > 200000) { console.log('time limit'); break; }
 }
 assert.equal(errors, 0, 'no exceptions');
+assert.ok(served + todayServed > 0, 'shoppers are served');
 assert.ok(days >= Math.min(DAYS, 5), 'game days keep passing: ' + days);
 const ser = JSON.parse(JSON.stringify(g.serialize())); const g2 = new Game('SOAK2', ser, { fx: () => {}, isNameTaken: () => false, save: () => {} }); g2.tick(0.05);
-console.log(`soak: ${days} days, max ${maxC} customers in store, served ${g.s.stats?.served ?? "-"}, cash ${Math.round(g.s.cash)}, ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+console.log(`soak: ${days} days, max ${maxC} customers in store, served ${served + todayServed}, cash ${Math.round(g.s.cash)}, ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 console.log('✅ soak test passed');

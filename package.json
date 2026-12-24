@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "test": "node tests/modes.test.js && node tests/sim.test.js && node tests/multiplayer.test.js && DAYS=8 node tests/soak.test.js && node tests/stats-api.test.mjs && node tests/stats-storage.test.mjs",
+    "test": "node tests/modes.test.js && node tests/freshco.test.mjs && node tests/freshco-deals.test.mjs && node tests/sim.test.js && node tests/multiplayer.test.js && DAYS=8 node tests/soak.test.js && node tests/stats-api.test.mjs && node tests/stats-storage.test.mjs",
     "test:browser": "node tests/browser-e2e.mjs",
     "showcase": "node tests/browser-showcase.mjs",
     "build:static": "node tools/build-static.mjs",

@@ -35,9 +35,11 @@ await page.click('#l-start');
 await waitFor(() => window.__G.meta && window.__G.meta.phase === 'naming');
 await page.fill('#n-input', 'Soak Market'); await sleep(300); await page.click('#n-vote');
 await waitFor(() => window.__G.meta.phase === 'prep');
-// a first-time player sees the help window only now, after naming the store; close it like a player would
-await waitFor(() => !document.getElementById('help').classList.contains('hidden'), 5000);
-await page.click('#help-close'); await sleep(300);
+// a first-time player gets the small first-day guide after naming the store (not the full help page);
+// hide it like a player would
+await waitFor(() => !document.getElementById('guide').classList.contains('hidden'), 5000);
+if (await E(() => !document.getElementById('help').classList.contains('hidden'))) throw new Error('the full help page opened by itself');
+await page.click('#guide [data-g="hide"]'); await sleep(300);
 const info = await E(() => ({ fps: window.__dbg.rig.fps, composer: !!window.__dbg.S.composer }));
 console.log('defaults: first person', info.fps, '| post-processing', info.composer);
 // keep a list of the geometries on the graphics card: three.js listens for 'dispose' on a geometry when it uploads it

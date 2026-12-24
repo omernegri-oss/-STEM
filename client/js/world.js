@@ -2,12 +2,15 @@ import { footprint } from './footprint.js';
 // Renders the shared world state: the store building (1 or 2 floors), furniture, labelled products, boxes, dirt.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { FURNITURE, PRODUCT_MAP, FLOORS, WALLS, FLOOR_H, stairInfo, SHAPE_DIMS, slotCap, cartBay, shelfPrice, BRANDS } from '/shared/data.js';
+import { FURNITURE, PRODUCT_MAP, floorStyle, WALLS, FLOOR_H, stairInfo, SHAPE_DIMS, slotCap, cartBay, shelfPrice, BRANDS } from '/shared/data.js';
 import { Grid, center, dims } from '/shared/grid.js';
 import { B, C, mat, makeFurniture, slotLayout, UNIT_GEOS, makeSprite, setSpriteText, textTexture, makeLabel, makePriceTag, TAG_W, makeCart, mergeStatic, productMaterial, makeBox, makeFBox, beltTexture, disposeOwned } from './models.js';
 import { unitGeo, unitGeoLow } from './products3d.js';
 import { pbr, surfaceMaps, lowTextures } from './textures.js';
 import { muralTexture, MURALS, hangingSignTexture, departmentName, storeSignTexture, decalTexture, promoTexture, buildTrackLights, basketStack, buildCeilingServices } from './decor.js';
+
+// the sales floor (both storeys) in the finish the store bought (Store style; warm grey granite to start)
+const floorLook = (fl) => ({ color: fl.color, roughness: fl.rough, metalness: 0, envMapIntensity: fl.env });
 
 // small repeatable random numbers (the same customer's items always land the same way)
 function seeded(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -77,13 +80,31 @@ export class World {
 
   // ---------------------------------------------------------------------------- building
   buildShell(w) {
+    const old = [...this.shell.children, ...this.upperShell.children];
     this.shell.clear(); this.upperShell.clear(); this.doors = []; this.fadeWalls = [];
+    this.buildShellParts(w);
+    this.freeUnused(old);
+  }
+  // free the geometry and textures the old shell used (a new floor, sign or extension) unless something still uses them
+  freeUnused(objs) {
+    const res = (o, out) => o.traverse(m => {
+      if (m.geometry) out.add(m.geometry);
+      // (materials stay: three.js shares their shader programs, and freeing one still in its lists throws)
+      for (const mt of [m.material].flat()) if (mt) for (const k of ['map', 'normalMap', 'roughnessMap', 'emissiveMap', 'alphaMap']) if (mt[k]) out.add(mt[k]);
+    });
+    const was = new Set(); for (const o of objs) res(o, was);
+    if (!was.size) return;
+    const live = new Set(); res(this.root.parent || this.root, live); // the street and people share some materials
+    // a stand-in texture that took its photo after being drawn (textures.js swaps the source) can't be freed by
+    // three.js (it looks the upload up under the new picture): skip that one rather than stop the rebuild
+    for (const r of was) if (!live.has(r)) try { r.dispose(); } catch {}
+  }
+  buildShellParts(w) {
     const W = w.w, D = w.d, floors = w.floors || 1;
-    const fl = FLOORS.find(f => f.id === w.floor) || FLOORS[0];
+    const fl = floorStyle(w.floor);
     const wl = WALLS.find(x => x.id === w.wall) || WALLS[0];
-    void fl;
-    const floorTex = () => surfaceMaps('porcelain', W, D);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ ...floorTex(), roughness: 0.6, metalness: 0, envMapIntensity: 1.8 }));
+    const floorTex = (fw = W, fd = D) => ({ ...surfaceMaps(fl.tex, fw, fd), ...floorLook(fl) });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial(floorTex()));
     floor.rotation.x = -Math.PI / 2; floor.position.set(W / 2, 0.002, D / 2); floor.receiveShadow = true; this.shell.add(floor);
     const sill = new THREE.Mesh(new THREE.PlaneGeometry(W, 1), pbr('concrete', W, 1)); sill.rotation.x = -Math.PI / 2; sill.position.set(W / 2, 0.003, D + 0.5); this.shell.add(sill);
     const H = 3.4; void wl;
@@ -236,7 +257,7 @@ export class World {
     const slabM = pbr('concrete', W, D, { color: 0xd8d8d6 });
     const slab = (x0, x1, z0, z1) => { if (x1 <= x0 || z1 <= z0) return; const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.2, z1 - z0), slabM); m.position.set((x0 + x1) / 2, FLOOR_H - 0.1, (z0 + z1) / 2); m.receiveShadow = true; m.castShadow = true; U.add(m); };
     slab(0, s.x, 0, D + 1); slab(s.x, W, 0, s.z0); slab(s.x, W, s.z1, D + 1);
-    const top = (x0, x1, z0, z1) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), new THREE.MeshStandardMaterial({ ...surfaceMaps('vct', x1 - x0, z1 - z0), roughness: 1 })); m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, FLOOR_H + 0.003, (z0 + z1) / 2); m.receiveShadow = true; U.add(m); };
+    const top = (x0, x1, z0, z1) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), new THREE.MeshStandardMaterial(floorTex(x1 - x0, z1 - z0))); m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, FLOOR_H + 0.003, (z0 + z1) / 2); m.receiveShadow = true; U.add(m); };
     top(0, s.x, 0, D); top(s.x, W, 0, s.z0); top(s.x, W, s.z1, D);
     // railings around the stairwell
     const railM = new THREE.MeshStandardMaterial({ color: 0xcfd8d6, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.2, depthWrite: false });

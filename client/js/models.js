@@ -17,6 +17,7 @@ export function mat(color, opts = {}) {
     m = new THREE.MeshStandardMaterial({ color, roughness: opts.rough ?? 0.65, metalness: opts.metal ?? 0.0,
       transparent: !!opts.opacity && opts.opacity < 1, opacity: opts.opacity ?? 1, emissive: opts.emissive ?? 0x000000,
       emissiveIntensity: opts.ei ?? 1, depthWrite: opts.opacity ? opts.opacity > 0.6 : true, side: opts.side ?? THREE.FrontSide, flatShading: !!opts.flat });
+    if (opts.env != null) m.envMapIntensity = opts.env; // how much of the sky/room it reflects (glass: less, so the goods behind show)
     matCache.set(key, m);
   }
   return m;
@@ -185,7 +186,9 @@ export function makeFurniture(type, f = {}) {
       const regs = slotRegions(type), ys = [...new Set(regs.map(r => r.y))];
       const steel = mat(0x405361, { metal: 0.55, rough: 0.35 }), upr = mat(0x4b5563, { metal: 0.6, rough: 0.4 });
       B(g, W - 0.02, 0.15, 0.03, 0x2d333b, 0, 0.075, 0.3, { material: mat(0x2d333b, { metal: 0.4, rough: 0.5 }) });
-      const peg = new THREE.Mesh(new THREE.BoxGeometry(W - 0.06, h - 0.15, 0.025), pegboardMat(W, h)); peg.position.set(0, h / 2 + 0.07, -0.29); peg.castShadow = true; peg.receiveShadow = true; g.add(peg);
+      // pegboard on the goods side; the back (the next aisle sees it) is a painted panel like the end panels
+      const backM = pbrShared('plaster', 'gondolaback', 1, { color: 0x1a5e55, roughness: 0.55, metalness: 0.1, normalScale: 0.35 });
+      const peg = new THREE.Mesh(new THREE.BoxGeometry(W - 0.06, h - 0.15, 0.025), [backM, backM, backM, backM, pegboardMat(W, h), backM]); peg.position.set(0, h / 2 + 0.07, -0.29); peg.castShadow = true; peg.receiveShadow = true; g.add(peg);
       const xs = [-W / 2 + 0.03, W / 2 - 0.03, ...[...new Set(regs.map(r => r.x1))].filter(x => x < W / 2 - 0.1).map(x => x + 0.03)];
       for (const x of xs) { B(g, 0.05, h, 0.05, 0, x, h / 2, -0.29, { material: upr }); B(g, 0.03, 0.35, 0.56, 0, x, 0.3, 0.01, { material: upr }); }
       const strip = mat(0xfff4d8, { emissive: 0xffe2ac, ei: 0.8 });
@@ -240,11 +243,11 @@ export function makeFurniture(type, f = {}) {
         for (let i = 0; i < doors; i++) {
           const dw = W / doors;
           const door = new THREE.Group(); door.position.set(-W / 2 + dw * i + 0.02, 0, 0.45);
-          B(door, dw - 0.04, h - 0.3, 0.02, 0xdbeafe, dw / 2 - 0.02, h / 2 + 0.04, 0, { material: mat(0xdbeafe, { opacity: 0.16, rough: 0.02, metal: 0.1 }), shadow: false });
+          B(door, dw - 0.04, h - 0.3, 0.02, 0xdbeafe, dw / 2 - 0.02, h / 2 + 0.04, 0, { material: mat(0xeef6ff, { opacity: 0.1, rough: 0.04, metal: 0, env: 0.35 }), shadow: false });
           for (const [w_, hh, x, y] of [[0.04, h - 0.26, 0.0, h / 2 + 0.04], [0.04, h - 0.26, dw - 0.04, h / 2 + 0.04], [dw - 0.04, 0.04, dw / 2 - 0.02, 0.21], [dw - 0.04, 0.04, dw / 2 - 0.02, h - 0.11]]) B(door, w_, hh, 0.03, 0, x, y, 0, { material: frame });
           B(door, 0.025, 0.9, 0.04, 0, dw - 0.12, h / 2, 0.035, { material: frame });
           // vertical LED strip behind each door frame
-          B(g, 0.02, h - 0.4, 0.02, 0xffffff, -W / 2 + dw * i + 0.05, h / 2 + 0.06, 0.36, { material: mat(0xffffff, { emissive: 0xffffff, ei: 1.4 }), shadow: false });
+          B(g, 0.014, h - 0.4, 0.014, 0xffffff, -W / 2 + dw * i + 0.05, h / 2 + 0.06, 0.36, { material: mat(0xfff8ee, { emissive: 0xfff4e0, ei: 0.8 }), shadow: false });
           g.add(door); g.userData.doors.push(door);
         }
       } else {
@@ -311,8 +314,13 @@ export function makeFurniture(type, f = {}) {
       break;
     }
     case 'produce': {
-      const wood = mat(0xb7834f, { rough: 0.8 }), wood2 = mat(0x8b5a2b, { rough: 0.85 });
-      B(g, W, 0.36, 0.86, 0, 0, 0.18, 0, { material: wood2 });
+      // market stand: crates of real-looking (photo) oak on a slatted base with a dark kick plate
+      const wood = pbrShared('wood', 'crate', 1, { color: 0xd8b07c, roughness: 0.75 }), wood2 = pbrShared('wood', 'stand', 1, { color: 0x9a6a3c, roughness: 0.8 });
+      B(g, W, 0.36, 0.84, 0, 0, 0.18, -0.01, { material: mat(0x3a2a1e, { rough: 0.9 }) }); // the core (shows only between slats)
+      B(g, W - 0.02, 0.07, 0.02, 0, 0, 0.035, 0.425, { material: mat(0x1d1f22, { rough: 0.6 }) }); // kick plate
+      const slats = Math.round(W / 0.12);
+      for (let i = 0; i < slats; i++) B(g, W / slats - 0.012, 0.28, 0.02, 0, -W / 2 + (i + 0.5) * W / slats, 0.21, 0.425, { material: i % 3 === 1 ? wood : wood2 });
+      B(g, W, 0.03, 0.04, 0, 0, 0.36, 0.425, { material: wood }); // top rail
       for (const r of slotRegions(type)) {
         const cx = (r.x0 + r.x1) / 2, cw = r.x1 - r.x0, cz = r.zf - r.depth / 2;
         B(g, cw, 0.03, r.depth, 0, cx, r.y - 0.015, cz, { material: wood });

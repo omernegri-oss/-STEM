@@ -236,15 +236,16 @@ export const FURNITURE_SUPPLIER = { id: 'fixtures', name: 'FixturePro Store Supp
 export function licenseCost(p) { return STARTER_PRODUCTS.includes(p.id) ? 0 : Math.max(50, Math.min(200, Math.round(p.price * 25 / 10) * 10)); }
 export function priceLimits(p) { return [Math.ceil(p.cost * 1.05 * 20) / 20, Math.round(p.price * 2 * 100) / 100]; }
 
+// sales-floor finishes (photo textures, client/tex): the store opens on warm grey granite; the others are $300 each,
+// bought once in Store style and free to switch back to
 export const FLOORS = [
-  { id: 'white',   name: 'Clean White Tile', a: '#f1f5f9', b: '#e2e8f0', cost: 0,    level: 1 },
-  { id: 'checker', name: 'Retro Checker',    a: '#f8fafc', b: '#94a3b8', cost: 300,  level: 1 },
-  { id: 'mint',    name: 'Mint Tile',        a: '#d1fae5', b: '#a7f3d0', cost: 400,  level: 2 },
-  { id: 'wood',    name: 'Warm Oak',         a: '#d6a76c', b: '#c08f55', cost: 800,  level: 3, plank: true },
-  { id: 'terra',   name: 'Terracotta',       a: '#fdba74', b: '#fb923c', cost: 700,  level: 4 },
-  { id: 'marble',  name: 'Polished Marble',  a: '#fafaf9', b: '#e7e5e4', cost: 2000, level: 6, marble: true },
-  { id: 'night',   name: 'Midnight Slate',   a: '#334155', b: '#1e293b', cost: 1500, level: 7 },
+  { id: 'granite', name: 'Warm Grey Granite', a: '#aaa49b', b: '#8f8a82', cost: 0,   level: 1, tex: 'vct',       color: 0xa9a49b, rough: 0.42, env: 1.2 },
+  { id: 'slate',   name: 'Dark Stone Tile',   a: '#4b4f55', b: '#2f3236', cost: 300, level: 1, tex: 'porcelain', color: 0xffffff, rough: 0.6,  env: 1.8 },
+  { id: 'light',   name: 'Light Granite',     a: '#ebe8e2', b: '#cfcbc4', cost: 300, level: 1, tex: 'vct',       color: 0xe9e6df, rough: 0.42, env: 1.2 },
+  { id: 'sand',    name: 'Sand Granite',      a: '#d6c29c', b: '#b9a37b', cost: 300, level: 1, tex: 'vct',       color: 0xcdb791, rough: 0.45, env: 1.1 },
+  { id: 'oak',     name: 'Warm Oak',          a: '#c89a64', b: '#a8784a', cost: 300, level: 1, tex: 'wood',      color: 0xa8998a, rough: 0.62, env: 0.55 },
 ];
+export const floorStyle = (id) => FLOORS.find(f => f.id === id) || FLOORS[0];
 
 export const WALLS = [
   { id: 'cream',  name: 'Cream',       color: '#fef3c7', cost: 0,   level: 1 },

@@ -1,7 +1,7 @@
 // HUD, the store computer, info panels and overlays.
 import {
   PRODUCTS, PRODUCT_MAP, SUPPLIERS, SUPPLIER_MAP, FURNITURE, CATEGORIES, ROLES, SHIFTS, TEAM_UPGRADES, ACHIEVEMENTS,
-  LEVEL_XP, MAX_LEVEL, EVENT_TYPES, PLAYER_ROLES, EXPANSIONS, FURNITURE_SUPPLIER, fmtMoney, fmtTime, licenseCost, priceLimits, slotCap, HIRE_FEE_DAYS, PROMO_OFF, PROMO_MAX, BRANDS, LIGHTS, HIRE_FROM_DAY, rackCap,
+  LEVEL_XP, MAX_LEVEL, EVENT_TYPES, PLAYER_ROLES, EXPANSIONS, FURNITURE_SUPPLIER, fmtMoney, fmtTime, licenseCost, priceLimits, slotCap, HIRE_FEE_DAYS, PROMO_OFF, PROMO_MAX, BRANDS, LIGHTS, FLOORS, HIRE_FROM_DAY, rackCap,
 } from '/shared/data.js';
 import { play, audio, setSfx, setMusic } from './audio.js';
 
@@ -632,15 +632,16 @@ export class UI {
     return ['Upgrades & expansion', h + '</div>'];
   }
 
-  // store look: brand colour (sign and aprons) and lighting mood. Pay once, switch back for free.
+  // store look: brand colour (sign and aprons), floor and lighting mood. Pay once, switch back for free.
   pStyle() {
-    const M = this.G.meta, W = this.G.world, owned = M.styles || { brand: ['berry'], light: ['standard'] };
+    const M = this.G.meta, W = this.G.world, owned = { floor: [FLOORS[0].id], ...(M.styles || { brand: ['berry'], light: ['standard'] }) };
     const card = (kind, o, current, swatch) => {
       const has = (owned[kind] || []).includes(o.id), lock = M.level < o.level, use = current === o.id;
       return `<div class="card ${use ? 'owned' : ''} ${lock ? 'locked' : ''}"><span class="swatch" style="background:${swatch}"></span><h4>${esc(o.name)}</h4>${o.appeal ? `<p>+${o.appeal} store appeal</p>` : ''}
         <div class="row"><span class="price">${use ? 'In use' : has ? 'Owned' : o.cost ? fmtMoney(o.cost) : 'Free'}</span>${use ? '' : `<button class="btn small primary" data-act="style" data-kind="${kind}" data-id="${o.id}" ${lock || (!has && M.cash < o.cost) ? 'disabled' : ''}>${lock ? `Lv${o.level}` : has ? 'Use' : 'Buy'}</button>`}</div></div>`;
     };
     let h = `<div class="section-title">Brand colour <small>storefront sign and staff aprons</small></div><div class="cards">${BRANDS.map(o => card('brand', o, W.brand || 'berry', o.sign)).join('')}</div>`;
+    h += `<div class="section-title">Floor <small>both storeys</small></div><div class="cards">${FLOORS.map(o => card('floor', o, FLOORS.some(f => f.id === W.floor) ? W.floor : FLOORS[0].id, `linear-gradient(135deg,${o.a} 0 50%,${o.b} 50% 100%)`)).join('')}</div>`;
     h += `<div class="section-title">Lighting mood</div><div class="cards">${LIGHTS.map(o => card('light', o, W.lighting || 'standard', o.color === 'rainbow' ? 'linear-gradient(90deg,#f43f5e,#f59e0b,#22c55e,#3b82f6,#a855f7)' : o.color)).join('')}</div>`;
     return ['Store style', h];
   }

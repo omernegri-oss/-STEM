@@ -4,7 +4,7 @@ import {
   TEAM_UPGRADES, TEAM_UPGRADE_MAP, ROLES, SHIFTS, MAX_LEVEL, levelForXp, ACHIEVEMENTS,
   FIRST_NAMES, LAST_NAMES, EVENT_TYPES, STARTING_CASH, REAL_SECONDS_PER_MINUTE, OPEN_HOUR, CLOSE_HOUR,
   LAST_ENTRY_HOUR, fmtMoney, CATEGORIES, fitsFixture, fixturesFor, fixtureCats, cartBay, CART_BOXES, PROMO_OFF, PROMO_MAX, BAKE_SECONDS, DOUGH_DAYS, MAX_CUSTOMERS, STARTER_PRODUCTS, FURNITURE_SUPPLIER,
-  licenseCost, priceLimits, stairInfo, slotCap, HIRE_FEE_DAYS, BRANDS, LIGHTS, CHEAT_HASH, LEVEL_XP, HIRE_FROM_DAY, BILL_EVERY_DAYS, rackCap,
+  licenseCost, priceLimits, stairInfo, slotCap, HIRE_FEE_DAYS, BRANDS, LIGHTS, FLOORS, CHEAT_HASH, LEVEL_XP, HIRE_FROM_DAY, BILL_EVERY_DAYS, rackCap,
 } from '../shared/data.js';
 import { sha256 } from '../shared/sha256.js';
 import { freshOffer, Grid, footprint, serviceTiles, FACING, center, route, deptSpots, dims } from '../shared/grid.js';
@@ -362,7 +362,7 @@ export class Game {
     this.s = {
       version: 3, name: '', nameDraft: '', nameVotes: [], phase: 'naming',
       w: e.w, d: e.d, doorX: Math.floor(e.w / 2) - 1, expansion: 0, floors: 1,
-      floor: 'white', wall: 'cream', brand: 'berry', lighting: 'standard', styles: { brand: ['berry'], light: ['standard'] },
+      floor: 'granite', wall: 'cream', brand: 'berry', lighting: 'standard', styles: { brand: ['berry'], light: ['standard'], floor: ['granite'] },
       furniture: [], boxes: [], dirt: [],
       prices: Object.fromEntries(PRODUCTS.map(p => [p.id, p.price])),
       licenses: [...STARTER_PRODUCTS],
@@ -398,6 +398,9 @@ export class Game {
     if (!this.s.challenge) this.s.challenge = this.makeChallenge();
     if (!this.s.goals) this.s.goals = this.makeGoals();
     this.s.brand ||= 'berry'; this.s.lighting ||= 'standard'; this.s.styles ||= { brand: ['berry'], light: ['standard'] };
+    // older saves: the floor was a fixed design (any old id) -> the opening granite, which every store owns
+    if (!FLOORS.some(f => f.id === this.s.floor)) this.s.floor = FLOORS[0].id;
+    this.s.styles.floor ||= [FLOORS[0].id];
   }
 
   serialize() {
@@ -690,11 +693,11 @@ export class Game {
         this.sound('upgrade'); this.dirtyWorld(); this.dirtyMeta();
         return true;
       }
-      // store look: the brand colour (sign + aprons) and the lighting mood. Bought once, then free to switch back.
+      // store look: the brand colour (sign + aprons), the lighting mood and the floor. Bought once, then free to switch back.
       case 'style': {
-        const list = m.kind === 'brand' ? BRANDS : m.kind === 'light' ? LIGHTS : null; if (!list) return false;
+        const list = m.kind === 'brand' ? BRANDS : m.kind === 'light' ? LIGHTS : m.kind === 'floor' ? FLOORS : null; if (!list) return false;
         const o = list.find(x => x.id === m.id); if (!o) return false;
-        const key = m.kind === 'brand' ? 'brand' : 'lighting';
+        const key = m.kind === 'brand' ? 'brand' : m.kind === 'floor' ? 'floor' : 'lighting';
         if (s[key] === o.id) return true;
         if (!this.unlocked(o.level)) return fail(`Unlocks at level ${o.level}.`);
         const owned = (s.styles[m.kind] ||= []);

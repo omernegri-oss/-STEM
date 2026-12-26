@@ -465,13 +465,15 @@ export function makeFurniture(type, f = {}) {
     case 'checkout': {
       // checkout lane: conveyor belt (rollers at both ends) -> scanner (laser glass flat and upright) -> bagging
       // well. The till faces the cashier (-z); the customer display and the card terminal face the shopper (+z).
-      const body = mat(0x113837, { rough: 0.32 }), panel = mat(0x2f3439, { rough: 0.5, metal: 0.2 }), steel = mat(0xcbd5e1, { metal: 0.85, rough: 0.22 });
+      // a light cabinet with a white stone top and a wooden front, like a modern store counter
+      const body = mat(0xe4ded3, { rough: 0.5 }), panel = mat(0x2f3439, { rough: 0.5, metal: 0.2 }), steel = mat(0xcbd5e1, { metal: 0.85, rough: 0.22 });
+      const stone = mat(0xf1efea, { rough: 0.22, env: 0.6 });
       const black = mat(0x16181b, { rough: 0.4 });
       B(g, W - 0.04, 0.08, 0.6, 0, 0, 0.04, 0, { material: panel });
       B(g, W, 0.76, 0.66, 0, 0, 0.46, 0, { material: body });
       B(g, W - 0.06, 0.5, 0.012, 0, 0, 0.47, 0.336, { material: panel });
       B(g, W - 0.06, 0.02, 0.014, 0, 0, 0.75, 0.337, { material: mat(0x14b8a6, { emissive: 0x0f766e, ei: 0.5 }), shadow: false });
-      B(g, W, 0.04, 0.72, 0, 0, 0.86, 0, { material: steel });
+      B(g, W, 0.04, 0.72, 0, 0, 0.86, 0, { material: stone });
       const oak = [0xd59455,0xaa6738,0xc47b44].map(c => mat(c,{rough:0.52}));
       for (let i=0; i<36; i++) {
         B(g,(W-0.1)/40,0.51,0.022,0,(i-17.5)*(W-0.1)/36,0.47,0.35,{material:oak[i%3],shadow:false});

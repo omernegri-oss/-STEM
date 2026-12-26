@@ -107,11 +107,13 @@ export class World {
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial(floorTex()));
     floor.rotation.x = -Math.PI / 2; floor.position.set(W / 2, 0.002, D / 2); floor.receiveShadow = true; this.shell.add(floor);
     const sill = new THREE.Mesh(new THREE.PlaneGeometry(W, 1), pbr('concrete', W, 1)); sill.rotation.x = -Math.PI / 2; sill.position.set(W / 2, 0.003, D + 0.5); this.shell.add(sill);
-    const H = 3.4; void wl;
+    const H = 3.4;
+    // the wall colour the players chose (Store > Walls); a touch darker than the swatch so cream does not glare under the lights
+    const paint = new THREE.Color(wl.color).multiplyScalar(0.82).getHex();
     const mkWall = (parent, w_, d_, x, z, side, y0 = 0, h = H) => {
       const g = new THREE.Group();
       const len = Math.max(w_, d_);
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w_, h, d_), pbr('paintbrick', len, h, { color: 0x4a4e54, transparent: true })); m.position.set(x, y0 + h / 2, z); m.castShadow = true; m.receiveShadow = true; g.add(m);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w_, h, d_), pbr('paintbrick', len, h, { color: paint, transparent: true })); m.position.set(x, y0 + h / 2, z); m.castShadow = true; m.receiveShadow = true; g.add(m);
       // black skirting, and a black cornice with a warm LED cove line under it (modern store fit-out)
       const base = new THREE.Mesh(new THREE.BoxGeometry(w_ + 0.02, 0.12, d_ + 0.02), pbr('plaster', len, 0.12, { color: 0x141517, transparent: true })); base.position.set(x, y0 + 0.06, z); g.add(base);
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(w_ + 0.04, 0.32, d_ + 0.04), pbr('plaster', len, 0.32, { color: 0x121315, transparent: true })); stripe.position.set(x, y0 + h - 0.2, z); g.add(stripe);

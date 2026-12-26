@@ -252,17 +252,20 @@ export class UI {
     document.body.appendChild(wrap); show();
   }
   // taking the payment at a staffed register: count change from the cash drawer, or type the total on the card terminal
-  payment(k) {
+  // With `till` (till3d.js) the drawer and the terminal are the 3D ones on the counter, and this is only a strip
+  // at the bottom with the totals; both share the same change count.
+  payment(k, till = null) {
     if (this.payEl) return;
     this.payFor = k.cid;
-    const wrap = document.createElement('div'); wrap.className = 'ask-wrap pay-wrap';
+    const dock = !!till;
+    const wrap = document.createElement('div'); wrap.className = dock ? 'pay-wrap pay-dock' : 'ask-wrap pay-wrap';
     const due = k.due, cash = k.payBy === 'cash';
     const screen = `<div class="pos-screen"><div><span>TOTAL</span><b>${fmtMoney(due)}</b></div>${cash ? `<div><span>CASH GIVEN</span><b>${fmtMoney(k.tendered)}</b></div><div class="hl"><span>CHANGE DUE</span><b>${fmtMoney(k.tendered - due)}</b></div>` : '<div><span>PAYMENT</span><b>CARD</b></div>'}</div>`;
     const DEN = [[50, 'bill'], [20, 'bill'], [10, 'bill'], [5, 'bill'], [1, 'bill'], [0.25, 'coin'], [0.1, 'coin'], [0.05, 'coin'], [0.01, 'coin']];
     const label = (v) => v >= 1 ? '$' + v : Math.round(v * 100) + '¢';
     wrap.innerHTML = cash
       ? `<div class="pay" role="dialog" aria-modal="true" aria-label="Cash payment">
-          <div class="pay-head"><b>Cash payment</b><button class="pc-x" data-close aria-label="Close">${svg('close', 16)}</button></div>
+          <div class="pay-head"><b>Cash payment</b>${dock ? '<small class="pay-how">Click notes and coins in the open drawer</small><button class="btn mini" data-simple>Simple window</button>' : ''}<button class="pc-x" data-close aria-label="Close">${svg('close', 16)}</button></div>
           ${screen}
           <div class="customer-cash">The customer hands you ${cashNotes(k.tendered)}</div>
           <div class="tray"><div class="tray-items"></div><div class="tray-sum"><small>Your change</small><b class="pay-sum">$0.00</b></div></div>
@@ -271,7 +274,7 @@ export class UI {
           <div class="row"><button class="btn" data-clear>Clear</button><button class="btn primary" data-give>Give change</button></div>
         </div>`
       : `<div class="pay" role="dialog" aria-modal="true" aria-label="Card payment">
-          <div class="pay-head"><b>Card payment</b><button class="pc-x" data-close aria-label="Close">${svg('close', 16)}</button></div>
+          <div class="pay-head"><b>Card payment</b>${dock ? '<small class="pay-how">Type the total on the card terminal, then OK (or use the number keys and Enter)</small><button class="btn mini" data-simple>Simple window</button>' : ''}<button class="pc-x" data-close aria-label="Close">${svg('close', 16)}</button></div>
           ${screen}
           <div class="terminal">
             <div class="term-screen"><small>The customer's card is in. Enter the amount</small><b class="term-amt">$0.00</b></div>
@@ -289,6 +292,7 @@ export class UI {
         wrap.querySelector('.tray-items').innerHTML = change.length ? [...counts].sort((a, b) => b[0] - a[0]).map(([v, n]) => `<button class="den small ${v >= 1 ? 'bill' : 'coin'}" data-take="${v}" title="Take one back">${label(v)}${n > 1 ? ` <i>×${n}</i>` : ''}</button>`).join('') : '<span class="tray-empty">Click notes and coins in the drawer</span>';
         wrap.querySelector('.pay-sum').textContent = fmtMoney(sum());
       } else wrap.querySelector('.term-amt').textContent = fmtMoney((+digits || 0) / 100);
+      till?.sync(change, digits);
     };
     const msg = (t) => { const m = wrap.querySelector('.pay-msg'); m.textContent = t; m.classList.toggle('on', !!t); };
     this.payMsg = msg;
@@ -297,10 +301,19 @@ export class UI {
       else this.net.act('payCard', { amount: (+digits || 0) / 100 });
       msg('');
     };
+    this.payState = {
+      add: (v) => { change.push(v); play('coin'); show(); },
+      take: (v) => { const i = change.lastIndexOf(v); if (i >= 0) change.splice(i, 1); play('click'); show(); },
+      clear: () => { change = []; show(); },
+      digit: (d) => { if (digits.length < 7) digits = (digits + d).replace(/^0+/, ''); play('beep'); show(); },
+      back: () => { digits = digits.slice(0, -1); play('click'); show(); },
+      give, cancel: () => this.closePayment('cancel key'),
+    };
     wrap.onclick = (e) => {
       const b = e.target.closest('button');
-      if (e.target === wrap || (b && (b.hasAttribute('data-close') || b.hasAttribute('data-cancel')))) return this.closePayment(e.target === wrap ? 'clicked outside' : 'close button');
+      if ((e.target === wrap && !dock) || (b && (b.hasAttribute('data-close') || b.hasAttribute('data-cancel')))) return this.closePayment(e.target === wrap ? 'clicked outside' : 'close button');
       if (!b) return;
+      if (b.hasAttribute('data-simple')) { this.closePayment('simple window'); return this.payment(k); }
       if (b.dataset.v) { change.push(+b.dataset.v); play('coin'); }
       else if (b.dataset.take) { const i = change.lastIndexOf(+b.dataset.take); if (i >= 0) change.splice(i, 1); }
       else if (b.hasAttribute('data-clear')) change = [];
@@ -324,8 +337,9 @@ export class UI {
   closePayment(why = 'closed') {
     if (!this.payEl) return;
     this.lastPayClose = { why, cid: this.payFor, at: Date.now() };
-    this.payEl.remove(); this.payEl = null; this.payFor = null; this.payMsg = null;
+    this.payEl.remove(); this.payEl = null; this.payFor = null; this.payMsg = null; this.payState = null;
     document.removeEventListener('keydown', this.payKey, true);
+    this.onPayClose?.(why);
   }
   error(text) {
     if (this.payMsg) this.payMsg(noEmoji(text));

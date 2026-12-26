@@ -513,13 +513,16 @@ export function makeFurniture(type, f = {}) {
       C(g, 0.012, 0.012, 0.09, 0, 0.58, 0.94, 0.24, { material: steel, seg: 8 });
       const pin = new THREE.Group(); pin.position.set(0.58, 1.03, 0.24); pin.rotation.set(-0.55, 0, 0, 'YXZ'); g.add(pin);
       B(pin, 0.09, 0.17, 0.03, 0, 0, 0, -0.015, { material: black });
-      const pf = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 0.15), new THREE.MeshBasicMaterial({ map: terminalFace() })); pf.position.z = 0.001; pin.add(pf);
+      const pf = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 0.15), new THREE.MeshBasicMaterial({ map: terminalFace() })); pf.position.z = 0.001; pin.add(pf); g.userData.pin = pin; g.userData.pinFace = pf; pin.userData.rot0 = pin.rotation.clone();
       B(pin, 0.07, 0.012, 0.025, 0, 0, 0.085, -0.02, { material: mat(0x3b4048) }); // card slot lip
       // receipt printer with a curl of paper, the cash drawer, the lane light
       B(g, 0.15, 0.11, 0.17, 0, 0.92, 0.935, -0.2, { material: black });
       B(g, 0.07, 0.11, 0.003, 0, 0.92, 1.04, -0.13, { material: mat(0xffffff, { rough: 0.8 }), shadow: false }).rotation.x = 0.35;
-      B(g, 0.42, 0.11, 0.05, 0, 0.62, 0.78, -0.335, { material: mat(0x1f2937) });
-      B(g, 0.16, 0.012, 0.012, 0, 0.62, 0.78, -0.362, { material: steel, shadow: false });
+      // the cash drawer slides out towards the cashier when a shopper pays cash (till3d.js fills the tray)
+      const drawer = new THREE.Group(); drawer.position.set(0.62, 0.78, -0.335); g.add(drawer);
+      drawer.userData.baseZ = -0.335; g.userData.drawer = drawer;
+      B(drawer, 0.42, 0.11, 0.05, 0, 0, 0, 0, { material: mat(0x1f2937) });
+      B(drawer, 0.16, 0.012, 0.012, 0, 0, 0, -0.027, { material: steel, shadow: false });
       C(g, 0.025, 0.025, 1.3, 0, -W / 2 + 0.06, 1.5, -0.28, { material: steel });
       const lamp = B(g, 0.22, 0.22, 0.06, 0x22c55e, -W / 2 + 0.06, 2.2, -0.28, { emissive: 0x22c55e, ei: 0.25 });
       g.userData.lamp = lamp;
@@ -688,7 +691,7 @@ export function makeFurniture(type, f = {}) {
     default: B(g, W, 1, D, 0x94a3b8, 0, 0.5, 0);
   }
   const ud = g.userData;
-  mergeStatic(g, new Set([ud.glow, ud.led, ud.belt, ud.screen, ud.lamp, ud.lid, ud.tool, ...(ud.doors || []), ...ud.anim.map(a => a.obj)]));
+  mergeStatic(g, new Set([ud.glow, ud.led, ud.belt, ud.screen, ud.lamp, ud.lid, ud.tool, ud.drawer, ud.pin, ...(ud.doors || []), ...ud.anim.map(a => a.obj)]));
   return g;
 }
 

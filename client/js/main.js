@@ -28,6 +28,7 @@ import { setSimpleDetail } from './detail.js';
 import { initMarket } from './market.js';
 import { createInspector } from './inspect.js';
 import { Guide } from './guide.js';
+import { Till3D } from './till3d.js';
 
 const $ = (id) => document.getElementById(id);
 const G = { me: null, code: '', world: null, meta: null, snap: null, players: [], started: false, host: false };
@@ -115,7 +116,7 @@ function syncViewModel() {
   for (const sd of [-1, 1]) { const a = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.32, 4, 8), new THREE.MeshStandardMaterial({ color: 0xeac09a, roughness: 0.6 })); a.rotation.x = Math.PI / 2.4; a.position.set(-0.18 + sd * 0.24, -0.02, 0.12); viewModel.add(a); }
 }
 function setCamMode(fpsOn) { rig.fps = fpsOn; try { localStorage.setItem('st_cam', fpsOn ? 'fps' : 'tps'); } catch {} if (!fpsOn && document.pointerLockElement) document.exitPointerLock(); viewKey = ''; }
-canvas.addEventListener('click', () => { if (G.started && rig.fps && !build.active && !ui.panel && !document.pointerLockElement && $('hud') && !$('hud').classList.contains('hidden')) canvas.requestPointerLock?.(); });
+canvas.addEventListener('click', () => { if (G.started && rig.fps && !build.active && !ui.panel && !document.pointerLockElement && !document.querySelector('.pay-dock') && $('hud') && !$('hud').classList.contains('hidden')) canvas.requestPointerLock?.(); });
 // Where the store runs: the static web version runs the authoritative server inside the page; the desktop app
 // (and `npm start`) talk to a game server over a WebSocket. A player who joins a friend online by store code
 // reloads into OnlineNet, which talks to the friend's computer over WebRTC (client/js/online.js).
@@ -135,6 +136,7 @@ S.buildEnvironment(12, 9); outdoor.list = S.obstacles;
 world.set({ name: 'Supermarket', w: 12, d: 9, doorX: 5, floor: 'checker', wall: 'cream', furniture: demoFurniture(), boxes: [], dirt: [], prices: {} });
 
 const ui = new UI({ G, net, onPanel: (p) => togglePanel(p) });
+const till = new Till3D({ world, camera: S.camera, canvas, ui });
 // the optional first-day guide (guide.js): a short note when a step is done, never in the way of the game
 const guide = new Guide({ hud: $('hud'), scene: S.scene, onStep: (e) => {
   if (e.hidden) { ui.system('Guide hidden. Start it again from the ? help at the top right.'); return; }
@@ -357,7 +359,7 @@ if (onlineJoin) setTimeout(async () => {
 for (const [id, ic] of [['h-sfx', 'speaker'], ['h-music', 'music'], ['h-settings', 'settings'], ['h-help', 'help'], ['h-exit', 'exit']]) setIcon($(id), ic, 16);
 setIcon(document.querySelector('[data-speed="0"]'), 'pause', 14);
 for (const [p, ic] of [['build', 'layout'], ['inventory', 'box'], ['finance', 'chart'], ['stats', 'award']]) setIcon(document.querySelector(`#dock [data-panel="${p}"] i`), ic, 22);
-window.__dbg = { net, me, rig, ui, world, S, fx, actors, inspector, inspectProduct, warmState, traffic, input, guide };
+window.__dbg = { net, me, rig, ui, world, S, fx, actors, inspector, inspectProduct, warmState, traffic, input, guide, till };
 const build = new BuildMode({ scene: S.scene, camera: S.camera, world, net, G, ui, rig });
 window.__dbg.build = build;
 if (/[?&]bench\b/.test(location.search)) import('./bench.js'); // benchmark mode: measures a busy store on this computer
@@ -686,12 +688,13 @@ function frame(now) {
   if (!document.hidden && rawDt < 5 && (inGame || settings.fps)) watchPerf(Math.min(rawDt,1));
   if (inGame) {
     if (!build.active) {
-      const blockMove = G.meta?.phase === 'naming' || inspector.isOpen;
+      const blockMove = G.meta?.phase === 'naming' || inspector.isOpen || !!till.active;
       // walk by real elapsed time, so a slow computer doesn't make you crawl; collisions in small steps
       if (!blockMove) { let left = Math.min(rawDt, 0.25); while (left > 1e-4) { const step = Math.min(left, 0.04); me.update(step, input, rig.yaw, world, (G.carry || []).length); left -= step; } }
       me.y = heightAt(G.world.w, G.world.floors || 1, me.floor, me.x, me.z) + (me.jy || 0);
       me.fpsReady = true;
       rig.update(dt, input, me);
+      till.camera3(S.camera);
       if (rig.fps) me.rot = rig.yaw + Math.PI;
     } else {
       build.update(dt, input);
@@ -724,8 +727,9 @@ function frame(now) {
         currentInter = { label: `${p.name}  $${price.toFixed(2)}  ·  ${fpsView ? 'E or click' : 'E or click the label'}: price calculator  ·  I: inspect`, action: { a: '_price', pid: p.id } };
       }
     }
-    actors.hideLocal = fpsView; world.setCeilingVisible(fpsView);
+    actors.hideLocal = fpsView || !!till.active; world.setCeilingVisible(fpsView || !!till.active);
     syncViewModel();
+    viewModel.visible = !till.active; // the hands stay out of the register view
     if (batonT > 0) batonT -= dt;
     batonVM.position.set(0.2, -0.1 + (me.moving ? Math.sin(rig.bob * 2) * 0.01 : 0), -0.3);
     batonVM.rotation.set(0.55 - (batonT > 0 ? Math.sin((0.35 - batonT) / 0.35 * Math.PI) * 1.5 : 0), -0.25, 0);
@@ -733,15 +737,15 @@ function frame(now) {
     viewModel.position.y = -0.36 + (me.moving ? Math.sin(rig.bob * 2) * 0.008 : 0);
     $('crosshair').classList.toggle('hidden', !fpsView || !input.mouse.locked);
     $('crosshair').classList.toggle('hot', !!(currentInter && currentInter.action));
-    $('lookhint').classList.toggle('hidden', !fpsView || input.mouse.locked || !!ui.panel || $('chat-input') === document.activeElement);
+    $('lookhint').classList.toggle('hidden', !fpsView || input.mouse.locked || !!ui.panel || !!till.active || $('chat-input') === document.activeElement);
     window.__dbg.lastInter = currentInter;
     const pr = $('prompt');
-    if (currentInter && currentInter.label && !(window.ST_TOUCH && currentInter.action && !build.active)) { // (phone: the action button already says it)
+    if (currentInter && currentInter.label && !till.active && !(window.ST_TOUCH && currentInter.action && !build.active)) { // (phone: the action button already says it)
       const html = `${currentInter.action ? '<kbd>E</kbd>' : ''}<span class="${currentInter.warn ? 'warn' : ''}">${esc(currentInter.label)}</span>`;
       if (pr.innerHTML !== html) pr.innerHTML = html;
       pr.classList.remove('hidden');
     } else pr.classList.add('hidden');
-    ui.stationBar(currentInter);
+    ui.stationBar(till.active ? null : currentInter);
     if (window.ST_TOUCH) syncTouch();
     // the payment window closes by itself when that customer is done (or leaves)
     if (ui.payFor) { const k = (G.snap?.K || []).find(k => k[0] === G.station); if (!k || k[1] !== ui.payFor) { payGoneT ||= now; if (now - payGoneT > 800) ui.closePayment(k ? `customer ${k[1]} at the register now` : `no register (station ${G.station})`); } else payGoneT = 0; } else payGoneT = 0;
@@ -752,7 +756,7 @@ function frame(now) {
     if (carry.length && !build.active) { const t = `${G.cart ? 'In the cart' : 'Carrying'}: ${carry.map((c, i) => nameOf(c) + (G.topRaw && i === carry.length - 1 ? ' dough' : '')).join(', ')}  ·  Q ${G.cart ? 'take one out' : 'drop'}${!G.cart && inspectTarget() && !aimedTag ? '  ·  I inspect' : ''}`; if (ce.textContent !== t) ce.textContent = t; ce.classList.remove('hidden'); } else ce.classList.add('hidden');
     me.cutting = !!(currentInter && currentInter.cutting && input.down('e'));
     const doAct = (a) => {
-      if (a.a === '_pay') { if (document.pointerLockElement) document.exitPointerLock(); ui.payment(a); return; }
+      if (a.a === '_pay') { if (document.pointerLockElement) document.exitPointerLock(); if (!settings.simplePay && till.open(a, G.station)) return; ui.payment(a); return; }
       if (a.a === '_price') { if (document.pointerLockElement) document.exitPointerLock(); ui.priceCalc(a.pid); return; }
       if (a.a === '_computer') { if (document.pointerLockElement) document.exitPointerLock(); ui.openComputer(); return; }
       if (a.a === '_place') { const top = (G.carry || []).at(-1); if (top && top.startsWith('f:')) { build.enter(me, top.slice(2)); syncDock(); } return; }
@@ -764,7 +768,9 @@ function frame(now) {
         if (input.hit('e')) { doAct(currentInter.action); holdT = now; }
         else if (input.down('e') && currentInter.repeat && now - holdT > 190) { holdT = now; doAct(currentInter.action); }
       }
-      const click = input.mouse.clicked;
+      let click = input.mouse.clicked;
+      // paying on the counter: clicks go to the drawer, the change dish and the terminal
+      if (till.active) { if (click && click.button === 0) till.click(input.mouse.nx, input.mouse.ny, 'mouse'); click = null; }
       // first person: left click = interact, right click = drop
       if (click && fpsView && input.mouse.locked && !(G.station && world.beltItems.length)) {
         if (click.button === 0 && G.baton && !(G.carry || []).length && G.meta?.phase !== 'naming') swingBaton();
@@ -805,6 +811,7 @@ function frame(now) {
   }
   const chars = actors.positions(); if (inGame) chars.push(me);
   world.update(dt, chars, S.camera, inGame ? me : null);
+  till.frame(dt, inGame ? G.snap?.K : null, inGame ? input.mouse : null);
   fx.update(dt); guide.frame(now / 1000);
   // Modal previews own a WebGL canvas. Keep networking and simulation live,
   // but avoid drawing a second 3D world behind the character editor.

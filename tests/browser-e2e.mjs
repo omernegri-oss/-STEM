@@ -112,7 +112,7 @@ await p2.keyboard.press('e');
 await waitFor(p2, () => !!window.__G.station);
 await p1.click('#h-open');
 game.s.speed = 2;
-let clicks = 0, paid = 0; const payShots = {}, navs = [], p2errs = [];
+let clicks = 0, paid = 0, clicks3d = 0; const payShots = {}, navs = [], p2errs = [];
 p2.on('framenavigated', (f) => { if (f === p2.mainFrame()) navs.push(f.url()); }); p2.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') p2errs.push(m.text().slice(0, 200)); });
 for (let t = 0; t < 120 && game.s.ledger.served < 2; t++) {
   const item = await G(p2, () => { const it = window.__dbg.world.beltItems.find(m => m.visible); if (!it) return null; const v = it.getWorldPosition(it.position.clone()); return [v.x, v.y, v.z]; });
@@ -120,8 +120,16 @@ for (let t = 0; t < 120 && game.s.ledger.served < 2; t++) {
   if (pay) {
     // take the payment like a cashier: count change from the drawer, or type the total on the card terminal
     await p2.keyboard.press('e'); await p2.waitForSelector('.pay-wrap', { timeout: 10000 });
+    // the payment happens on the 3D counter: the strip is docked and the first note/coin or key is clicked in the world
+    if (!(await G(p2, () => !!window.__dbg.till.active && !!document.querySelector('.pay-dock')))) throw new Error('the payment did not open on the 3D counter');
+    const at3d = (sel) => G(p2, (sel) => { const T = window.__dbg.till, c = window.__dbg.S.camera; const o = T.picks().filter(m => sel.v != null ? m.userData.v === sel.v && m.userData.till !== 'take' : true).pop(); if (!o) return null; const v = new o.position.constructor();
+      if (sel.uv) o.localToWorld(v.set((sel.uv[0] - 0.5) * 0.08, (sel.uv[1] - 0.5) * 0.15, 0)); else { o.getWorldPosition(v); v.y += 0.002; }
+      v.project(c); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, sel);
+    await sleep(500); // the camera leans in
     if (pay.payBy === 'cash') {
       let c = Math.round((pay.tendered - pay.due) * 100);
+      const first = [5000, 2000, 1000, 500, 100, 25, 10, 5, 1].find(d => c >= d);
+      if (first) { const pt = await at3d({ v: first / 100 }); await p2.mouse.click(pt[0], pt[1]); await sleep(150); const got = await G(p2, () => window.__dbg.till.active?.change.length || 0); if (got !== 1) throw new Error('a click on the 3D drawer did not count'); c -= first; clicks3d++; }
       try { for (const d of [5000, 2000, 1000, 500, 100, 25, 10, 5, 1]) while (c >= d) { await p2.evaluate((v) => document.querySelector(`.drawer [data-v="${v}"]`).click(), d / 100); await sleep(60); c -= d; } }
       catch (e) {
         const cu = game.customers.find(x => x.id === pay.cid);
@@ -133,7 +141,10 @@ for (let t = 0; t < 120 && game.s.ledger.served < 2; t++) {
       if (!payShots.cash) { payShots.cash = true; await shot(p2, '57-cash-drawer'); }
       await p2.evaluate(() => document.querySelector('[data-give]').click());
     } else {
-      for (const ch of String(Math.round(pay.due * 100))) await p2.keyboard.press(ch);
+      const digits = String(Math.round(pay.due * 100)), KEYUV = { 1: [0.21, 0.68], 2: [0.5, 0.68], 3: [0.79, 0.68], 4: [0.21, 0.54], 5: [0.5, 0.54], 6: [0.79, 0.54], 7: [0.21, 0.4], 8: [0.5, 0.4], 9: [0.79, 0.4], 0: [0.5, 0.26] };
+      const pt = await at3d({ uv: KEYUV[digits[0]] }); await p2.mouse.click(pt[0], pt[1]); await sleep(150);
+      if ((await G(p2, () => window.__dbg.till.active?.digits)) !== digits[0]) throw new Error('a click on the 3D card terminal did not count'); clicks3d++;
+      for (const ch of digits.slice(1)) await p2.keyboard.press(ch);
       if (!payShots.card) { payShots.card = true; await shot(p2, '57-card-terminal'); }
       await p2.keyboard.press('Enter');
     }
@@ -148,7 +159,7 @@ for (let t = 0; t < 120 && game.s.ledger.served < 2; t++) {
   } else if (item) { const [x, y] = await screenOf(p2, item); await p2.mouse.click(x, y); clicks++; if (clicks === 2) await shot(p2, '56-scanning'); await sleep(250); }
   else await sleep(400);
 }
-console.log('belt clicks', clicks, 'payments', paid, 'served', game.s.ledger.served, 'revenue', game.s.ledger.revenue);
+console.log('belt clicks', clicks, 'payments', paid, '3D register clicks', clicks3d, 'served', game.s.ledger.served, 'revenue', game.s.ledger.revenue);
 assert.ok(game.s.ledger.served >= 1, 'Bob checked out a customer by clicking products');
 assert.ok(paid >= 1, 'Bob took a payment (cash drawer or card terminal)');
 // paying takes a while: keep the rest of the test inside the same day (no end-of-day report in the way)

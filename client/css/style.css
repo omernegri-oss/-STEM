@@ -694,3 +694,25 @@ body.booting #m-create, body.booting #m-join { opacity: .5; pointer-events: none
 @media (prefers-reduced-motion: reduce) { .boot-bar i { animation: none; width: 100%; opacity: .5; } }
 /* narrow windows: the key hints stay clear of the dock, and the top bar fits without scrolling */
 @media (max-width: 860px) { #emote-hint { display: none; } .tb-level { display: none !important; } #topbar > div { padding: 2px 5px; } }
+
+/* paying on the 3D counter: the window becomes a panel on the right; the drawer and terminal are in the world */
+.pay-dock { position: fixed; right: 12px; top: 66px; z-index: 40; width: 292px; pointer-events: none; }
+.pay-dock .pay { pointer-events: auto; width: 100%; padding: 10px 12px; gap: 8px; background: rgba(22,25,29,.92); backdrop-filter: blur(6px); }
+.pay-dock .pay-head { flex-wrap: wrap; gap: 4px 10px; font-size: 15px; }
+.pay-dock .pay-head .pay-how { order: 3; flex-basis: 100%; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+.pay-dock .btn.mini { padding: 4px 9px; font-size: 12px; margin-left: auto; }
+.pay-dock .pos-screen { font-size: 13px; padding: 7px 10px; gap: 2px; }
+.pay-dock .pos-screen b { font-size: 15px; }
+.pay-dock .customer-cash { display: none; }
+.pay-dock .tray { min-height: 36px; padding: 5px 8px; }
+.pay-dock .tray-items .den.small { font-size: 12px; padding: 2px 6px; }
+.pay-dock .drawer { padding: 6px; gap: 5px; }
+.pay-dock .drawer .den.bill { width: 48px; height: 26px; font-size: 12.5px; }
+.pay-dock .drawer .den.coin { width: 30px; height: 30px; font-size: 11.5px; }
+.pay-dock .pay-msg.on { padding: 6px 10px; }
+.pay-dock .row .btn { flex: 1; }
+.pay-dock .terminal { display: none; }
+body.touch .pay-dock { top: 54px; right: 8px; width: 230px; }
+body.touch .pay-dock .drawer, body.touch .pay-dock .pay-how { display: none; }
+body.touch .pay-dock .pay-head { flex-wrap: nowrap; font-size: 14px; }
+body.touch .pay-dock .btn.mini { padding: 3px 7px; font-size: 11px; white-space: nowrap; }

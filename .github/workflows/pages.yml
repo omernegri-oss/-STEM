@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/pages.yml', 'client/**', 'shared/**', 'server/room.js', 'server/game.js', 'server/customers.js', 'server/staff.js', 'tools/build-static.mjs']
+    paths: ['.github/workflows/pages.yml', 'client/**', 'shared/**', 'server/room.js', 'server/game.js', 'server/customers.js', 'server/staff.js', 'server/steer.js', 'tools/build-static.mjs', 'package-lock.json']
 
 permissions:
   contents: read

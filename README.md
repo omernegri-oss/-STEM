@@ -82,7 +82,7 @@ Requires Node.js 18+. No build step: the client is plain ES modules plus Three.j
   the counter. To serve an order, take it from the fridge, cut and wrap it at the station, then hand it over at the counter.
 - Customers don't show their wishes above their heads. If they can't find a product, they tell you in the
   computer's messages.
-- At most **15 shoppers** are in the store at once.
+- At most **15 shoppers** are in the store at once. In Hard it is 8 to 15, depending on how you do against FreshCo.
 - Every evening a bill for rent, electricity and maintenance arrives. Pay it within 2 days or late fees stack
   up, and after 3 days you're evicted. Salaries are paid automatically.
 - The chat only shows your team's messages, level-ups and deliveries.

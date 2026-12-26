@@ -1843,7 +1843,11 @@ export class Game {
   updateSpawning(dMin) {
     const s = this.s;
     if (s.phase !== 'open' || s.minute >= LAST_ENTRY_HOUR * 60) return;
-    if (this.customers.length >= MAX_CUSTOMERS) return; // never a queue outside: only 15 shoppers at once
+    // never a queue outside: only 15 shoppers at once. In Hard the share FreshCo leaves us also lowers that number
+    // (never under 8): a big store fills up at any rate of arrivals, so a slower rate alone was not felt there
+    const share = s.mode === 'hard' ? this.competition().traffic / 100 : 1;
+    const room = clamp(Math.round(MAX_CUSTOMERS * share), 8, MAX_CUSTOMERS);
+    if (this.customers.length >= room) return;
     const h = s.minute / 60;
     const tod = h < 10 ? 0.6 : h < 12 ? 0.9 : h < 14 ? 1.35 : h < 17 ? 0.85 : h < 20 ? 1.4 : 0.6;
     const nPlayers = Math.max(1, this.players.size);
@@ -1856,13 +1860,13 @@ export class Game {
     if (s.saleActive) perHour *= 1.5;
     if (s.upgrades.loyalty) perHour *= 1.15;
     if (s.upgrades.adcampaign) perHour *= 1.25;
-    if (s.mode === 'hard') perHour *= this.competition().traffic / 100;
+    perHour *= share;
     if (s.mode === 'chain') perHour *= [1, 1.12, 1.08, 1.16, 1.10, 1.14][s.district ?? 0];
     this.spawnAcc = (this.spawnAcc || 0) + perHour * dMin / 60;
-    while (this.spawnAcc >= 1 && this.customers.length < MAX_CUSTOMERS) { this.spawnAcc -= 1; spawnCustomer(this); }
+    while (this.spawnAcc >= 1 && this.customers.length < room) { this.spawnAcc -= 1; spawnCustomer(this); }
     if (this.spawnAcc > 1) this.spawnAcc = 1;
     const vip = s.events.find(e => e.type === 'vip' && !e.spawned && s.minute >= e.spawnAt);
-    if (vip && this.customers.length < MAX_CUSTOMERS) { vip.spawned = true; spawnCustomer(this, { vip: vip.pid }); }
+    if (vip && this.customers.length < room) { vip.spawned = true; spawnCustomer(this, { vip: vip.pid }); }
   }
 
   updateFixtures(dMin) {

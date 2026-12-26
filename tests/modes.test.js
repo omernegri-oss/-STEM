@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Room } from '../server/room.js';
-import { EXPANSIONS } from '../shared/data.js';
+import { EXPANSIONS, MAX_CUSTOMERS } from '../shared/data.js';
 
 function start(mode, save) {
   const room = new Room('ABCDE', {save, persistence:{save(){}, isNameTaken(){return false;}}});
@@ -35,6 +35,16 @@ assert.equal(hard.competition().wins,4);
 s.dirt.push({});
 assert.equal(hard.competition().wins,3);
 assert.ok(hard.competition().traffic>low);
+// a popular store fills up in every mode, but against FreshCo fewer shoppers are inside at once: more with each win, never under 8
+const crowd = (game, wins) => {
+  if (wins != null) game.competition = () => ({ wins, traffic: 40 + wins * 17 });
+  Object.assign(game.s, { phase: 'open', minute: 13 * 60, events: [{ type: 'rush' }] });
+  game.customers = [];
+  for (let i = 0; i < 2000; i++) game.updateSpawning(1);
+  return game.customers.length;
+};
+assert.equal(crowd(start('normal')[0]), MAX_CUSTOMERS);
+assert.deepEqual([0, 1, 2, 3, 4].map(wins => crowd(start('hard')[0], wins)), [8, 9, 11, 14, 15]);
 
 let [g,p]=start('chain');
 assert.equal(g.s.cash,800);

@@ -616,7 +616,7 @@ export class UI {
     if (M.rival) {
       const { scores, rival, traffic } = M.rival;
       h = `<div class="section-title">You vs FreshCo · ${traffic}% customer traffic</div>
-        <div class="sel-card">Each win adds 17 percentage points to traffic.
+        <div class="sel-card">Each win adds 17 percentage points to traffic and lets more shoppers in at once.
         <table><thead><tr><th>Metric</th><th>You</th><th>FreshCo</th></tr></thead><tbody>
         ${['Price vs suggested ↓','Service ↑','Cleanliness ↑','Stock ↑'].map((name,i) =>
           `<tr><td>${name}</td><td>${!i && !scores[i] ? '—' : scores[i] + '%'}</td><td>${rival[i]}%</td></tr>`).join('')}

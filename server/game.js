@@ -838,12 +838,14 @@ export class Game {
       case 'stock': {
         const f = this.fixture(m.id); if (!f || !f.slots) return false;
         const box = player.carry[player.carry.length - 1];
+        // holding E sends one more press before the player sees that the box is empty: no error for that one
+        if (!box && Date.now() - (player.emptiedT || 0) < 1500) return false;
         if (!box || !box.pid) return fail('Pick up a product box first.');
         if (DOOR_TYPES.has(f.type) && !f.open) return fail('Open it first.');
         if (box.expired) return fail('This box has expired. Throw it in a trash bin.');
         const r = this.stockInto(f, box, m.n ? Math.min(6, m.n | 0) : 3);
         if (r.error) return fail(r.error);
-        if (box.qty <= 0) { player.carry.pop(); this.sound('boxempty', f.x, f.z); }
+        if (box.qty <= 0) { player.carry.pop(); player.emptiedT = Date.now(); this.sound('boxempty', f.x, f.z); }
         this.fx({ k: 'stocked', id: f.id, n: r.n, pid: box.pid, by: player.id });
         this.dirtyWorld(); return true;
       }

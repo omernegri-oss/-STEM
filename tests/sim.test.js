@@ -56,6 +56,11 @@ for (const b of g.s.boxes.filter(b => b.pid)) {
   at(3, 2.5, Math.PI); let guard = 0; while (p.carry.length && guard++ < 10) act({ a: 'stock', id: shelf.id, n: 6 });
 }
 assert.equal(shelf.slots.filter(s => s.qty).length, 2, 'flour and sugar on the shelf');
+// holding E sends one more press after the box empties: that one is ignored without an error message
+{ const n0 = fx.filter(f => f.k === 'err').length;
+  assert.equal(act({ a: 'stock', id: shelf.id, n: 3 }), false);
+  assert.equal(fx.filter(f => f.k === 'err').length, n0, 'no "Pick up a product box first." right after emptying a box');
+  p.emptiedT = Date.now() - 5000; act({ a: 'stock', id: shelf.id, n: 3 }); assert.match(lastErr(), /Pick up a product box/, 'later it still explains'); }
 
 // --- open, run the register by hand
 const chk = g.s.furniture.find(f => f.type === 'checkout');

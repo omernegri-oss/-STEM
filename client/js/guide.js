@@ -93,7 +93,8 @@ export class Guide {
   }
   // each frame: the marker bobs over the target, hidden when the player is standing at it or on another storey
   frame(t) {
-    if (this.on) { const p = document.getElementById('panel'); this.el.classList.toggle('under', !!p && !p.classList.contains('hidden')); }
+    // the computer panel, the arrange panel and the register view need that corner: step aside while one is open
+    if (this.on) { const open = (id) => { const e = document.getElementById(id); return !!e && !e.classList.contains('hidden'); }; this.el.classList.toggle('under', open('panel') || open('buildbar') || !!document.querySelector('.pay-dock')); }
     const g = this.state, me = this.me;
     const tg = this.on && g && g.current >= 0 ? g.target : null;
     if (!tg || !me || (me.floor || 0) !== (tg.floor || 0) || Math.hypot(me.x - tg.x, me.z - tg.z) < 1.3) { this.mark.visible = false; return; }

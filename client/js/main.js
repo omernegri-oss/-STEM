@@ -371,7 +371,8 @@ function togglePanel(p) {
   if (build.active) build.exit();
   ui.openPanel(p); syncDock();
 }
-function syncDock() { document.querySelector('#dock button[data-panel="build"]').classList.toggle('sel', build.active); }
+let dockBuild = false; // what the Arrange button last showed (placing a box ends arrange mode by itself)
+function syncDock() { dockBuild = build.active; document.querySelector('#dock button[data-panel="build"]').classList.toggle('sel', build.active); }
 
 // ----------------------------------------------------------------------------------- menu
 function renderColors(el, sel, onPick) {
@@ -763,6 +764,7 @@ function frame(now) {
       if (a.a === 'deptCut') G.deptProgress = (G.deptProgress || 0) + 1;
       net.act(a.a, a);
     };
+    if (dockBuild !== build.active) syncDock();
     if (!input.typing() && !build.active && !me.stunned) {
       if (currentInter && currentInter.action) {
         if (input.hit('e')) { doAct(currentInter.action); holdT = now; }

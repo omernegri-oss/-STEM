@@ -358,7 +358,9 @@ assert.ok(reachedUp, 'customer climbed the stairs'); assert.equal(climber.basket
   gw.tick(0.05);
   assert.equal(gw.walkers.length, 8, 'eight people walk past');
   assert.ok(gw.walkers.every(w => w.z > gw.s.d + 3), 'on the sidewalks, outside the store');
-  const w = gw.walkers[0], x0 = w.x; gw.updateWalkers(1); assert.ok(Math.abs(w.x - x0) > 0.9, 'they walk');
+  // someone on the store's own pavement: people on the park side may turn off towards FreshCo (about 1 run in 1000)
+  const w = gw.walkers[0]; w.lane = w.z = gw.s.d + 4.3; w.x = 0; w.shop = null;
+  const x0 = w.x; gw.updateWalkers(1); assert.ok(Math.abs(w.x - x0) > 0.9, 'they walk');
   // stand next to one, facing them, and punch
   q.x = w.x - w.dir * 0.9; q.z = w.z; q.rot = w.dir > 0 ? Math.PI / 2 : -Math.PI / 2; q.punchAt = 0;
   // the punch lands on the nearest person in front: the other passers-by step out of reach (they start at random spots)

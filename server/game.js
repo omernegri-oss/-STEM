@@ -839,7 +839,7 @@ export class Game {
         const f = this.fixture(m.id); if (!f || !f.slots) return false;
         const box = player.carry[player.carry.length - 1];
         // holding E sends one more press before the player sees that the box is empty: no error for that one
-        if (!box && Date.now() - (player.emptiedT || 0) < 1500) return false;
+        if (!box && Date.now() - (player.emptiedT || 0) < 3000) return false; // slow phones: up to a few frames late
         if (!box || !box.pid) return fail('Pick up a product box first.');
         if (DOOR_TYPES.has(f.type) && !f.open) return fail('Open it first.');
         if (box.expired) return fail('This box has expired. Throw it in a trash bin.');

@@ -74,11 +74,14 @@ console.log('butcher routine ✓');
 
 // --- build card: pack the fridge into a box
 await tp(9, 5); await page.keyboard.press('b'); await sleep(300);
+// the arrange window does not hide the chat
+assert.ok(await E(() => { const c = document.getElementById('chat').getBoundingClientRect(), b = document.getElementById('buildbar').getBoundingClientRect(); return b.width > 0 && (c.left >= b.right || c.top >= b.bottom) && c.right <= innerWidth; }), 'the chat is beside the arrange window');
 await page.evaluate((id) => { window.__dbg.build.selected = id; window.__dbg.build.render(); }, fridge.id);
 await page.click('#buildbar [data-act="pack"]');
 await waitFor(() => window.__G.world.boxes.some(b => b.ftype === 'fridge'));
 await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
 console.log('pack into box ✓');
+await waitFor(() => !document.body.classList.contains('arranging') && document.getElementById('chat').getBoundingClientRect().left < 20); // and the chat is back in its corner
 
 // --- computer tabs (keep the clock at midday so the end-of-day report doesn't cover the screen)
 g.s.minute = Math.min(g.s.minute, 12 * 60);
@@ -93,6 +96,29 @@ await tap('[data-goto="prices"]'); await sleep(300);
 await page.fill('input[data-price="flour"]', '99'); await page.keyboard.press('Tab');
 await waitFor(() => window.__G.world.prices.flour === 4.58);
 console.log('price max limit ✓');
+// what is still locked says what it needs, so its text has to be readable: 4.5:1 with every see-through layer counted
+g.s.level = 1; g.dirtyMeta(); await waitFor(() => window.__G.meta.level === 1);
+for (const name of ['orders', 'licenses', 'furniture', 'staff', 'upgrades', 'style', 'stats']) {
+  await page.evaluate((n) => { window.__dbg.ui.panel = null; window.__dbg.ui.openPanel(n); }, name); await sleep(250);
+  const r = await E(() => {
+    const px = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), rgba = (c) => { px.clearRect(0, 0, 1, 1); px.fillStyle = c; px.fillRect(0, 0, 1, 1); const d = px.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+    const over = (a, b) => [0, 1, 2].map(i => a[i] * a[3] + b[i] * (1 - a[3])), lum = (c) => { const [x, y, z] = c.map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * x + .7152 * y + .0722 * z; };
+    const low = []; let n = 0;
+    for (const e of document.querySelectorAll('#panel .locked *, #panel .locked, #panel .ach .no, #panel .ach .no b')) {
+      if (e.closest('.stars, svg') || ![...e.childNodes].some(c => c.nodeType === 3 && c.data.trim())) continue;
+      const chain = []; for (let x = e; x && x.id !== 'panel'; x = x.parentElement) chain.unshift(x);
+      let bg = [21, 24, 28], alpha = 1; for (const x of chain) { const s = getComputedStyle(x); alpha *= +s.opacity; bg = over(rgba(s.backgroundColor), bg); }
+      const ink = rgba(getComputedStyle(e).color), fg = over([ink[0], ink[1], ink[2], ink[3] * alpha], bg), a = lum(fg), b = lum(bg), k = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+      n++; if (k < 4.5) low.push(`${e.tagName}.${e.className} "${e.textContent.trim().slice(0, 24)}" ${k.toFixed(2)}`);
+    }
+    return { n, low };
+  });
+  if (name !== 'staff') assert.ok(r.n > 0, `something is locked in ${name}`);
+  assert.deepEqual(r.low, [], `locked text in ${name} is readable`);
+}
+g.s.level = 6; g.dirtyMeta(); await waitFor(() => window.__G.meta.level === 6);
+await page.evaluate(() => { window.__dbg.ui.panel = null; window.__dbg.ui.openPanel('prices'); });
+console.log('locked text is readable ✓');
 g.s.day = Math.max(g.s.day, 6); // staff can be hired from day 6
 g.s.candidates.push({ id: g.id(), name: 'Testy McTest', role: 'butcher', skill: 5, speed: 1.2, salary: 99, seed: 3 }); g.dirtyMeta();
 await tap('[data-goto="staff"]'); await sleep(500);

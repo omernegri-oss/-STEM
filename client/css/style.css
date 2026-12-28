@@ -193,12 +193,15 @@ kbd { font-family: var(--font); font-size: 10px; background: var(--raise2); colo
 .tabs button { border: 1px solid var(--line); background: var(--raise); padding: 6px 11px; border-radius: 6px; font-weight: 600; font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
 .tabs button:hover { color: var(--ink); }
 .tabs button.sel { border-color: rgba(58,165,109,.7); background: rgba(47,138,91,.18); color: var(--ink); }
-.tabs button.locked { opacity: .45; }
+/* locked things look switched off (dashed frame, dim picture), but their text stays readable: it says what you need */
+.tabs button.locked { background: none; border-style: dashed; }
+.tabs button.locked svg { opacity: .45; }
 table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.t th { text-align: left; color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; padding: 6px; border-bottom: 1px solid var(--line); position: sticky; top: -14px; background: var(--panel); z-index: 1; }
 table.t td { padding: 6px; border-bottom: 1px solid rgba(44,50,56,.6); vertical-align: middle; font-variant-numeric: tabular-nums; }
 table.t td.pcell { display: flex; align-items: center; gap: 8px; }
-table.t tr.locked { opacity: .45; }
+table.t tr.locked td { color: var(--muted); }
+table.t tr.locked .pcell > :first-child { opacity: .45; }
 table.t tr:hover td { background: rgba(255,255,255,.025); }
 .pico { width: 28px; text-align: center; }
 .stepper { display: inline-flex; align-items: center; gap: 4px; }
@@ -212,7 +215,10 @@ table.t tr:hover td { background: rgba(255,255,255,.025); }
 .chip.good { background: rgba(70,185,122,.16); color: var(--good); } .chip.bad { background: rgba(224,87,77,.16); color: #f1a29b; } .chip.warn { background: rgba(227,163,59,.16); color: var(--warn); } .chip.blue { background: rgba(91,159,224,.16); color: var(--blue); }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
 .card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--raise); display: flex; flex-direction: column; gap: 6px; }
-.card.locked { opacity: .45; }
+.card.locked { background: none; border-style: dashed; }
+.card.locked h4, .card.locked .price { color: var(--muted); }
+.card.locked .ci, .card.locked .swatch, .card.locked .stars { opacity: .45; }
+.card.locked .btn:disabled { opacity: 1; background: var(--raise2); border-color: var(--line); color: var(--ink); }
 .card.owned { border-color: rgba(70,185,122,.5); }
 .card .ci { color: var(--brand-ink); line-height: 0; }
 .card h4 { margin: 0; font-size: 15px; font-weight: 600; }
@@ -234,7 +240,9 @@ table.t tr:hover td { background: rgba(255,255,255,.025); }
 .ach div { border-radius: 8px; padding: 10px 8px; background: var(--raise); border: 1px solid var(--line); text-align: center; font-size: 12px; font-weight: 500; color: var(--muted); }
 .ach div b { display: block; font-size: 13px; margin-top: 4px; color: var(--ink); font-weight: 600; }
 .ach div i { font-style: normal; color: var(--muted); }
-.ach div.no { opacity: .45; }
+.ach div.no { background: none; border-style: dashed; }
+.ach div.no b { color: var(--muted); }
+.ach div.no i { opacity: .45; }
 .ach div.yes { border-color: rgba(227,163,59,.45); }
 .ach div.yes i { color: var(--warn); }
 .goals li { margin: 3px 0; font-weight: 500; font-size: 13px; }
@@ -245,6 +253,9 @@ canvas.chart { width: 100%; height: 190px; display: block; }
 
 /* ------------------------------------------------------------------ build bar */
 #buildbar { position: absolute; left: 12px; top: 72px; bottom: 112px; width: 300px; background: var(--glass); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; backdrop-filter: blur(8px); }
+/* the chat moves next to the arrange window; a click on its box still reaches the floor (Enter opens it; a phone has no Enter, so there a tap does) */
+body:not(.touch).arranging #chat { left: 324px; }
+body:not(.touch).arranging #chat-input:not(:focus) { pointer-events: none; }
 #buildbar .bb-head { padding: 10px 12px; background: var(--raise); border-bottom: 1px solid var(--line); }
 #buildbar .bb-head h3 { margin: 0; font-family: var(--display); font-weight: 600; letter-spacing: .5px; }
 #buildbar .bb-head p { margin: 2px 0 0; font-size: 11px; color: var(--muted); font-weight: 500; }
@@ -321,6 +332,7 @@ canvas.chart { width: 100%; height: 190px; display: block; }
   #tasks { width: 220px; max-height: calc(100vh - 200px); }
   #chat { width: 240px; }
   #buildbar { width: 260px; }
+  body:not(.touch).arranging #chat { left: 284px; }
 }
 
 /* ------------------------------------------------------------------ store computer, messages */
@@ -688,7 +700,7 @@ button.cityRow:hover { background:#234739; }
 /* phones: a compact card (the specific hint replaces the general text) and the chat moves to the right under the dock */
 body.touch #guide { width: 250px; font-size: 11.5px; line-height: 1.35; }
 body.touch #guide .g-short { display: none; }
-body.touch.guide-on #chat { left: auto; right: 82px; top: 104px; width: 210px; } /* clear of the camera button */
+body.touch.guide-on #chat, body.touch.arranging #chat { left: auto; right: 82px; top: 104px; width: 210px; } /* clear of the camera button */
 /* menu while the game code loads (index.html sets body.booting, main.js clears it) */
 .boot { display: none; align-items: center; gap: 10px; margin: -2px 0 8px; color: var(--muted); font-size: 13px; }
 body.booting .boot { display: flex; }

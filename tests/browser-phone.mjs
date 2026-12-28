@@ -79,6 +79,31 @@ await E(() => document.querySelector('#dock [data-panel="finance"]').click()); a
 assert.ok(await E(() => !document.getElementById('panel').classList.contains('hidden')), 'panels open on the phone');
 await page.screenshot({ path: `${OUT}/94-phone-panel.png` });
 await E(() => document.getElementById('p-close').click());
+// the register card is clear of the chat, the guide's corner, the walk stick and the action buttons, on a big and a small phone
+const big = page.viewportSize();
+for (const size of [big, { width: 667, height: 375 }]) {
+  await page.setViewportSize(size); await sleep(300);
+  const hit = await E(() => {
+    const ui = window.__dbg.ui, chat = document.getElementById('chat-log'), use = document.getElementById('tc-use'), was = use.hidden;
+    for (const t of ['Delivery from FixturePro Store Supply is at the loading zone.', 'Delivery from Pantry Wholesale is at the loading zone.']) ui.system(t);
+    use.hidden = false; use.textContent = 'Scan the products 2/3 now'; document.body.classList.add('guide-on');
+    ui.stationBar({ station: { kind: 'checkout', scanned: 2, total: 3, pids: ['flour', 'sugar', 'oil'] } });
+    const text = document.getElementById('sb-hint').textContent, b = document.getElementById('station-bar').getBoundingClientRect();
+    const over = [chat, document.getElementById('chat-input'), document.querySelector('.tc-walk'), use].filter(e => { const r = e.getBoundingClientRect(); return Math.min(r.right, b.right) - Math.max(r.left, b.left) > 1 && Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > 1; }).map(e => e.id || e.className);
+    use.hidden = was; document.body.classList.remove('guide-on'); ui.stationBar(null);
+    return { over, text, inside: b.left >= 0 && b.bottom <= innerHeight };
+  });
+  assert.deepEqual(hit.over, [], `the register card covers nothing at ${size.width}x${size.height}`); assert.ok(hit.inside, 'and it is on the screen');
+  assert.doesNotMatch(hit.text, /press E|click/i, 'a phone has no E key');
+}
+await page.setViewportSize(big); await sleep(300);
+// what you carry: no key names, and not under the thumb that walks
+await E(() => { [...window.__dbg.net.room.players.values()][0].carry = [{ pid: 'flour', qty: 6, exp: 99 }]; });
+await waitFor(() => !document.getElementById('carry').classList.contains('hidden'), 20000);
+assert.doesNotMatch(await E(() => document.getElementById('carry').textContent), /\bQ\b/, 'a phone has no Q key');
+assert.ok(await E(() => document.getElementById('carry').getBoundingClientRect().bottom <= document.querySelector('.tc-walk').getBoundingClientRect().top), 'the carry line is above the walk stick');
+await E(() => { [...window.__dbg.net.room.players.values()][0].carry = []; });
+await waitFor(() => !(window.__G.carry || []).length, 20000);
 // moving a shelf on the phone: stand in front of it, tap MOVE, then tap where it should go
 const shelfId = await E(() => { const g = window.__dbg.net.room.game; const f = g.newFixture('shelf', 3, 3, 0, 0); g.s.furniture.push(f); g.rebuildGrid(); f.slots[0] = { pid: 'flour', qty: 6, exp: 99, expired: false }; g.dirtyWorld(); return f.id; });
 await waitFor(new Function(`return window.__G.world.furniture.some(f => f.id === ${shelfId})`), 20000);
@@ -87,6 +112,7 @@ await sleep(500);
 await waitFor(() => !document.querySelector('#touch [data-key="t"]').hidden, 10000);
 await touch('[data-key="t"]', 0, 0, 120); await sleep(600);
 assert.equal(await E(() => window.__dbg.build.moving), shelfId, 'MOVE lifts the shelf in front of you');
+assert.doesNotMatch(await E(() => document.getElementById('prompt').textContent + document.getElementById('build-hint')?.textContent + document.getElementById('buildbar').textContent), /\bEsc\b|\bR rotat|WASD|\([MRP]\)/, 'arranging names the buttons of the phone, not keys');
 // tap a free spot on the floor: where the camera sees tile (8, 4) of the store
 const at = await E(() => {
   const THREE_V = window.__dbg.S.camera.position.constructor; const v = new THREE_V(8.5, 0, 4.5).project(window.__dbg.S.camera);

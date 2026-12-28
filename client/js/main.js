@@ -140,7 +140,7 @@ const till = new Till3D({ world, camera: S.camera, canvas, ui });
 // the optional first-day guide (guide.js): a short note when a step is done, never in the way of the game
 const guide = new Guide({ hud: $('hud'), scene: S.scene, onStep: (e) => {
   if (e.hidden) { ui.system('Guide hidden. Start it again from the ? help at the top right.'); return; }
-  if (e.finished) { ui.system('First sale done! The first-day guide is finished. Progress (K) has your goals for each day.'); play('levelup'); return; }
+  if (e.finished) { ui.system(`First sale done! The first-day guide is finished. Progress${window.ST_TOUCH ? '' : ' (K)'} has your goals for each day.`); play('levelup'); return; }
   if (!window.ST_TOUCH) ui.system(`Step done (${e.done}/${e.total}). Next: ${e.next}.`); play('coin'); // on phones the card itself flashes
 } });
 ui.onRendered = (body, panel) => guide.highlight(body, panel); guide.panelName = () => ui.panel;
@@ -600,7 +600,7 @@ const PANEL_KEYS = { b: 'build', i: 'inventory', m: 'finance', k: 'stats' };
 const EMOTES = { 2: 'wave', 3: 'pnt', 4: 'thum', 5: 'shrg', 6: 'clap', 7: 'nod' };
 // phone: only the action buttons you can use right now are on the screen
 let tcFixture = false, tcLast = '';
-const tcShort = (t, n = 22) => { t = String(t || '').split('  ·  ')[0].trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+const tcShort = (t, n = 22) => { t = String(t || '').split('  ·  ')[0].replace(/ \((click them or E|hold E)\)/, '').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 function syncTouch() {
   const ready = G.started && G.meta?.phase !== 'naming' && !ui.panel && !me.stunned, play = ready && !build.active, carry = G.carry || [];
   const a = play && currentInter?.action;
@@ -671,7 +671,7 @@ function aimedFixture() {
 function moveAimedFixture() {
   const f = aimedFixture();
   if (!f) { ui.error('Stand in front of a shelf, fridge or rack and press Q to move it.'); return; }
-  if (G.carry && G.carry.length) { ui.error('Put down what you are carrying first (Q).'); return; }
+  if (G.carry && G.carry.length) { ui.error(`Put down what you are carrying first (${window.ST_TOUCH ? 'DROP' : 'Q'}).`); return; }
   build.enter(me); build.floor = f.floor || 0; build.selected = f.id; build.startMove(); build.quickMove = true; syncDock();
   ui.system(window.ST_TOUCH ? `Moving the ${FURNITURE[f.type].name}: tap where it should go, TURN to turn it, BACK to cancel. Its products move with it.`
     : `Moving the ${FURNITURE[f.type].name}: click where it should go, R to turn it, Esc to cancel. Its products move with it.`);
@@ -754,7 +754,8 @@ function frame(now) {
     const ce = $('carry');
     world.setCartsInUse(((G.snap?.C || []).filter(c => c[8] & 1).length) + ((G.snap?.P || []).filter(p => p[11]).length));
     const nameOf = (c) => c.startsWith('f:') ? FURNITURE[c.slice(2)].name + ' (box)' : c.includes(':') ? `${c.startsWith('raw') ? 'Raw' : 'Wrapped'} ${PRODUCT_MAP[c.split(':')[1]]?.name}` : PRODUCT_MAP[c]?.name;
-    if (carry.length && !build.active) { const t = `${G.cart ? 'In the cart' : 'Carrying'}: ${carry.map((c, i) => nameOf(c) + (G.topRaw && i === carry.length - 1 ? ' dough' : '')).join(', ')}  ·  Q ${G.cart ? 'take one out' : 'drop'}${!G.cart && inspectTarget() && !aimedTag ? '  ·  I inspect' : ''}`; if (ce.textContent !== t) ce.textContent = t; ce.classList.remove('hidden'); } else ce.classList.add('hidden');
+    if (carry.length && !build.active) { const t = `${G.cart ? 'In the cart' : 'Carrying'}: ${carry.map((c, i) => nameOf(c) + (G.topRaw && i === carry.length - 1 ? ' dough' : '')).join(', ')}${window.ST_TOUCH ? '' : `  ·  Q ${G.cart ? 'take one out' : 'drop'}${!G.cart && inspectTarget() && !aimedTag ? '  ·  I inspect' : ''}`}`; // (phone: the DROP button already says it)
+      if (ce.textContent !== t) ce.textContent = t; ce.classList.remove('hidden'); } else ce.classList.add('hidden');
     me.cutting = !!(currentInter && currentInter.cutting && input.down('e'));
     const doAct = (a) => {
       if (a.a === '_pay') { if (document.pointerLockElement) document.exitPointerLock(); if (!settings.simplePay && till.open(a, G.station)) return; ui.payment(a); return; }

@@ -101,8 +101,9 @@ export class BuildMode {
       for (const [tx, tz] of footprint(placingType, x, z, this.rot)) this.addTile(tx, tz, res.ok ? 'ok' : 'bad');
       for (const [tx, tz] of frontTiles(placingType, x, z, this.rot)) this.addTile(tx, tz, 'front');
       if (needsBack(placingType)) for (const [tx, tz] of backTiles(placingType, x, z, this.rot)) this.addTile(tx, tz, 'back');
-      this.hint.innerHTML = res.ok ? `<span class="good">Click to ${this.moving ? 'move it here' : 'place it'}</span> · <b>R</b> rotate · <b>Esc</b> cancel · <span style="color:#fde047">■</span> customers${needsBack(placingType) ? ' · <span style="color:#93c5fd">■</span> staff' : ''}`
-        : `<span class="bad">✖ ${esc(res.reason)}</span> · <b>R</b> rotate · <b>Esc</b> cancel`;
+      const keys = window.ST_TOUCH ? '<b>TURN</b> rotate · <b>BACK</b> cancel' : '<b>R</b> rotate · <b>Esc</b> cancel';
+      this.hint.innerHTML = res.ok ? `<span class="good">${window.ST_TOUCH ? 'Tap' : 'Click'} to ${this.moving ? 'move it here' : 'place it'}</span> · ${keys} · <span style="color:#fde047">■</span> customers${needsBack(placingType) ? ' · <span style="color:#93c5fd">■</span> staff' : ''}`
+        : `<span class="bad">✖ ${esc(res.reason)}</span> · ${keys}`;
       const click = input.mouse.clicked;
       if (click && click.button === 0) {
         if (!res.ok) this.ui.error(res.reason);
@@ -117,7 +118,8 @@ export class BuildMode {
       const sel = this.selected ? W.furniture.find(f => f.id === this.selected) : null;
       if (this.selected && !sel) { this.selected = null; this.render(); }
       for (const f of [hover, sel]) if (f) for (const [tx, tz] of footprint(f.type, f.x, f.z, f.rot)) this.addTile(tx, tz, 'sel');
-      this.hint.innerHTML = sel ? `<b>${esc(FURNITURE[sel.type].name)}</b> · <b>M</b> move · <b>R</b> rotate · <b>P</b> pack into box · <b>X</b> sell · <b>Esc</b> deselect`
+      this.hint.innerHTML = window.ST_TOUCH ? (sel ? `<b>${esc(FURNITURE[sel.type].name)}</b> · choose what to do in the list` : 'Tap a fixture to edit it · <b>BACK</b> exit · buy new things on the computer')
+        : sel ? `<b>${esc(FURNITURE[sel.type].name)}</b> · <b>M</b> move · <b>R</b> rotate · <b>P</b> pack into box · <b>X</b> sell · <b>Esc</b> deselect`
         : 'Click a fixture to edit it · <b>WASD</b> pan · <b>B</b> exit · buy new things on the computer';
       const click = input.mouse.clicked;
       if (click && click.button === 0) { this.selected = hover ? hover.id : null; if (hover) this.rot = hover.rot; this.render(); }
@@ -151,11 +153,11 @@ export class BuildMode {
 
   render() {
     if (!this.active) return;
-    const M = this.G.meta || {}, lvl = M.level || 1, cash = M.cash || 0;
+    const M = this.G.meta || {}, lvl = M.level || 1, cash = M.cash || 0, key = (k) => window.ST_TOUCH ? '' : ` (${k})`;
     let h = `<div class="bb-head"><h3>${this.placing ? 'Placing' : 'Arrange'} <button class="x" style="float:right" data-act="close">✕</button></h3><p>Floor ${this.floor + 1} · arrange your store however you like.</p></div>`;
     if (this.placing) {
       const def = FURNITURE[this.placing];
-      h += `<div class="sel-card"><h4>${svg(furnitureIcon(this.placing), 18)} ${esc(def.name)}</h4><div>${esc(def.desc)}</div><div class="note" style="margin-top:6px">Click on the floor to place it. R rotates. Esc keeps it in your hands.</div></div>`;
+      h += `<div class="sel-card"><h4>${svg(furnitureIcon(this.placing), 18)} ${esc(def.name)}</h4><div>${esc(def.desc)}</div><div class="note" style="margin-top:6px">${window.ST_TOUCH ? 'Tap the floor to place it. TURN rotates it. BACK keeps' : 'Click on the floor to place it. R rotates. Esc keeps'} it in your hands.</div></div>`;
     }
     const sel = this.selectedFixture();
     if (sel && !this.placing) {
@@ -170,11 +172,11 @@ export class BuildMode {
         h += `</div>`;
       }
       if (sel.temp !== undefined) h += `<div class="kv"><span>Temperature</span><b>${sel.temp}°C ${sel.broken ? 'broken' : ''}</b></div>`;
-      h += `<div class="btns"><button class="btn small" data-act="move">Move (M)</button><button class="btn small" data-act="rotate">Rotate (R)</button><button class="btn small" data-act="pack">Pack into box (P)</button>`;
+      h += `<div class="btns"><button class="btn small" data-act="move">Move${key('M')}</button><button class="btn small" data-act="rotate">Rotate${key('R')}</button><button class="btn small" data-act="pack">Pack into box${key('P')}</button>`;
       if (up && !sel.upg) h += `<button class="btn small blue" data-act="upgrade" ${lvl < up.level || cash < up.cost ? 'disabled' : ''} title="${esc(up.desc)}">${esc(up.name)} ${fmtMoney(up.cost)}${lvl < up.level ? ` (Lv${up.level})` : ''}</button>`;
       h += `<button class="btn small bad" data-act="sell">Sell +${fmtMoney(Math.round(def.cost * 0.5))}</button></div>`;
       h += `<p class="note">Pack it into a box to carry it somewhere else — even upstairs.</p></div>`;
-    } else if (!this.placing) h += `<div class="sel-card">Click any fixture on this floor to move, rotate, pack or sell it.<br><br>New shelves, fridges, decorations and plants are bought on the  store computer and delivered in boxes.</div>`;
+    } else if (!this.placing) h += `<div class="sel-card">${window.ST_TOUCH ? 'Tap' : 'Click'} any fixture on this floor to move, rotate, pack or sell it.<br><br>New shelves, fridges, decorations and plants are bought on the  store computer and delivered in boxes.</div>`;
     if (h !== this.lastHtml) { this.el.innerHTML = h; this.lastHtml = h; }
   }
 }

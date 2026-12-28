@@ -36,6 +36,9 @@ await waitFor(() => window.__G.world.furniture.length === 4);
 p.carry = [{ pid: 'milk', qty: 10, exp: 99 }];
 await tp(fridge.x + 1, fridge.z + 1.45, Math.PI);
 await waitFor(() => window.__dbg.lastInter?.action?.a === 'door');
+// what you carry and the names of the players share a corner: neither may cover the other
+await waitFor(() => !document.getElementById('carry').classList.contains('hidden') && document.querySelector('#playerlist .pp'));
+assert.ok(await E(() => { const r = id => document.getElementById(id).getBoundingClientRect(), c = r('carry'); return c.bottom <= r('playerlist').top && c.top >= r('chat').bottom; }), 'the carry line is clear of the player names and the chat');
 await page.keyboard.press('e');
 await waitFor(() => window.__G.world.furniture.find(f => f.type === 'fridge').open);
 await waitFor(() => window.__dbg.lastInter?.action?.a === 'stock');

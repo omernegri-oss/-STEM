@@ -516,7 +516,7 @@ export class UI {
 
   pFurniture() {
     const M = this.G.meta;
-    let h = `<p class="note">Everything is delivered by ${esc(FURNITURE_SUPPLIER.name)} in a box to the loading area (delivery ${fmtMoney(FURNITURE_SUPPLIER.fee)}, ~${FURNITURE_SUPPLIER.time}s). Carry the box inside and press E to place it wherever you like.</p>`;
+    let h = `<p class="note">Everything is delivered by ${esc(FURNITURE_SUPPLIER.name)} in a box to the loading area (delivery ${fmtMoney(FURNITURE_SUPPLIER.fee)}, ~${FURNITURE_SUPPLIER.time}s). Carry the box inside and ${window.ST_TOUCH ? 'tap the green button' : 'press E'} to place it wherever you like.</p>`;
     for (const [title, types] of BUY_GROUPS) {
       h += `<div class="section-title">${title}</div><div class="cards">`;
       for (const type of types) {
@@ -810,10 +810,10 @@ export class UI {
     el.classList.remove('hidden');
     const s = inter.station;
     if (s.kind === 'checkout') {
-      $('sb-title').textContent = s.idle ? `Register open, ${s.queue || 0} in line` : s.pay ? (s.payBy === 'cash' ? `Cash: $${s.tendered.toFixed(2)} for $${s.due.toFixed(2)} · press E to give change` : `Card · total $${s.due.toFixed(2)} · press E for the card terminal`) : `Scanning ${s.scanned}/${s.total}`;
+      $('sb-title').textContent = s.idle ? `Register open, ${s.queue || 0} in line` : s.pay ? (s.payBy === 'cash' ? `Cash: $${s.tendered.toFixed(2)} for $${s.due.toFixed(2)} · ${window.ST_TOUCH ? 'tap the green button' : 'press E'} to give change` : `Card · total $${s.due.toFixed(2)} · ${window.ST_TOUCH ? 'tap the green button' : 'press E'} for the card terminal`) : `Scanning ${s.scanned}/${s.total}`;
       $('sb-items').innerHTML = s.idle ? '' : s.pids.map((pid, i) => `<span class="sbi ${i < s.scanned ? 'done' : ''}" title="${esc(PRODUCT_MAP[pid].name)}">${productImg(pid, 30)}</span>`).join('');
       $('sb-fill').style.width = s.idle ? '0%' : (s.scanned / Math.max(1, s.total) * 100) + '%';
-      $('sb-hint').textContent = s.idle ? 'Customers will line up here. Walk away to leave.' : s.pay ? (s.payBy === 'cash' ? 'Count the change from the drawer and hand it over' : 'Type the total on the card terminal and press OK') : 'Click each product on the belt to pass it over the scanner (or press E)';
+      $('sb-hint').textContent = s.idle ? 'Customers will line up here. Walk away to leave.' : s.pay ? (s.payBy === 'cash' ? 'Count the change from the drawer and hand it over' : 'Type the total on the card terminal and press OK') : window.ST_TOUCH ? 'Tap each product on the belt to pass it over the scanner' : 'Click each product on the belt to pass it over the scanner (or press E)';
     } else {
       const p = s.req ? PRODUCT_MAP[s.req.pid] : null;
       $('sb-title').textContent = p ? `Order: ${s.req.qty}× ${p.name} (${p.unit})` : `${s.meat ? 'Butcher' : 'Deli'}: no orders waiting`;

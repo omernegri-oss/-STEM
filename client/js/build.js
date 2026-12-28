@@ -36,14 +36,14 @@ export class BuildMode {
     }
     this.focus.y = this.floor * FLOOR_H;
     this.plane.constant = -this.floor * FLOOR_H;
-    this.el.classList.remove('hidden'); this.hint.classList.remove('hidden');
+    this.el.classList.remove('hidden'); this.hint.classList.remove('hidden'); document.body.classList.add('arranging');
     this.lastHtml = ''; this.render(); this.showGrid(true);
   }
   exit() {
     if (!this.active) return;
     this.active = false; this.rig.build = false; this.rig.pitch = this.savedPitch; this.rig.dist = this.savedDist;
     this.placing = null; this.moving = null; this.selected = null;
-    this.el.classList.add('hidden'); this.hint.classList.add('hidden'); this.lastHtml = '';
+    this.el.classList.add('hidden'); this.hint.classList.add('hidden'); document.body.classList.remove('arranging'); this.lastHtml = '';
     this.clearGhost(); this.tiles.clear(); this.showGrid(false);
   }
   toggle(me) { this.active ? this.exit() : this.enter(me); }

@@ -113,6 +113,7 @@ await waitFor(() => !document.querySelector('#touch [data-key="t"]').hidden, 100
 await touch('[data-key="t"]', 0, 0, 120); await sleep(600);
 assert.equal(await E(() => window.__dbg.build.moving), shelfId, 'MOVE lifts the shelf in front of you');
 assert.ok(await E(() => { const c = document.getElementById('chat').getBoundingClientRect(), b = document.getElementById('buildbar').getBoundingClientRect(); return b.width > 0 && (c.left >= b.right || c.top >= b.bottom); }), 'the arrange window does not hide the chat');
+assert.ok(await E(() => { const r = document.getElementById('chat-input').getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id === 'chat-input'; }), 'and a tap still opens it (there is no Enter key)');
 assert.doesNotMatch(await E(() => document.getElementById('prompt').textContent + document.getElementById('build-hint')?.textContent + document.getElementById('buildbar').textContent), /\bEsc\b|\bR rotat|WASD|\([MRP]\)/, 'arranging names the buttons of the phone, not keys');
 // tap a free spot on the floor: where the camera sees tile (8, 4) of the store
 const at = await E(() => {

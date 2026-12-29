@@ -32,6 +32,24 @@ const touch = (sel, dx, dy, holdMs = 0) => E(async ([sel, dx, dy, holdMs]) => {
 await page.goto('http://localhost:3177/');
 await waitFor(() => window.__dbg);
 assert.ok(await E(() => document.body.classList.contains('touch')), 'phone mode is on');
+// the start screen fits a finger: 44px targets that don't steal each other's taps, no keyboard help, New Store in view
+await sleep(400); await page.screenshot({ path: `${OUT}/92-phone-start.png` });
+for (const [width, height] of [[phone.viewport.width, phone.viewport.height], [844, 390], [640, 360]]) {
+  await page.setViewportSize({ width, height }); await sleep(200);
+  const start = await E(() => {
+    const menu = document.getElementById('menu'), on = e => e.checkVisibility() && e.getBoundingClientRect().width > 0, create = document.getElementById('m-create').getBoundingClientRect(), small = [];
+    const newStore = create.bottom <= innerHeight; // before anything below scrolls the menu
+    for (const e of [...menu.querySelectorAll('button, a.btn, select, input:not([type=checkbox]), label.check')].filter(on)) {
+      e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if ([[0, -21], [0, 21], [-21, 0], [21, 0]].some(([dx, dy]) => { const h = document.elementFromPoint(x + dx, y + dy); return !h || (h !== e && !e.contains(h)); })) small.push(e.id || e.getAttribute('aria-label') || e.textContent.trim());
+    }
+    menu.scrollTop = 0;
+    return { newStore, small, zoom: [...menu.querySelectorAll('select, input:not([type=checkbox])')].filter(e => on(e) && parseFloat(getComputedStyle(e).fontSize) < 16).map(e => e.id), keys: [...menu.querySelectorAll('.help')].filter(on).some(e => /WASD/.test(e.textContent)), wide: menu.scrollWidth > menu.clientWidth };
+  });
+  assert.deepEqual(start, { newStore: true, small: [], zoom: [], keys: false, wide: false }, `the start screen at ${width}x${height}`);
+}
+await page.setViewportSize(phone.viewport);
+console.log('start screen fits a finger ✓');
 await E(() => document.querySelector('#m-create').click()); await waitFor(() => !document.getElementById('lobby').classList.contains('hidden'));
 await E(() => document.querySelector('#l-start').click()); await waitFor(() => window.__G.meta && window.__G.meta.phase === 'naming');
 await page.fill('#n-input', 'Phone Mart'); await E(() => document.querySelector('#n-vote').click());

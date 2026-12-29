@@ -617,7 +617,7 @@ function syncTouch() {
   const use = !a ? '' : a.a === '_price' ? tcShort('Price: ' + (PRODUCT_MAP[a.pid]?.name || '')) : tcShort(currentInter.label) || 'USE';
   const alt = play && currentInter?.alt ? tcShort((currentInter.label || '').split('[X]')[1] || 'More', 24) : '';
   const drop = play && (carry.length || G.cart) ? (G.cart ? 'TAKE OUT' : 'DROP') : '';
-  const fix = play && !carry.length && !G.cart && tcFixture;
+  const fix = play && !carry.length && !G.cart && !till.near && tcFixture; // (not over the products while you scan)
   const st = [use, alt, drop, fix, ready && build.active].join('|');
   if (st === tcLast) return; tcLast = st;
   const set = (id, text) => { const b = $(id); b.hidden = !text; if (text && text !== true && b.textContent !== text) b.textContent = text; };
@@ -705,9 +705,11 @@ function frame(now) {
       me.y = heightAt(G.world.w, G.world.floors || 1, me.floor, me.x, me.z) + (me.jy || 0);
       me.fpsReady = true;
       rig.update(dt, input, me);
+      if (window.ST_TOUCH) till.beltView(S.camera, dt, G.station, G.snap?.K, input.mouse);
       till.camera3(S.camera);
       if (rig.fps) me.rot = rig.yaw + Math.PI;
     } else {
+      till.beltEase = 0;
       build.update(dt, input);
       rig.update(dt, input, build.focus);
     }
@@ -738,9 +740,10 @@ function frame(now) {
         currentInter = { label: `${p.name}  $${price.toFixed(2)}  ·  ${fpsView ? 'E or click' : 'E or click the label'}: price calculator  ·  I: inspect`, action: { a: '_price', pid: p.id } };
       }
     }
-    actors.hideLocal = fpsView || !!till.active; world.setCeilingVisible(fpsView || !!till.active);
+    actors.hideLocal = fpsView || till.near; world.setCeilingVisible(fpsView || !!till.active);
     syncViewModel();
-    viewModel.visible = !till.active; // the hands stay out of the register view
+    document.body.classList.toggle('scanning', window.ST_TOUCH && till.near && !till.active);
+    viewModel.visible = !till.near; // the hands stay out of the register view
     if (batonT > 0) batonT -= dt;
     batonVM.position.set(0.2, -0.1 + (me.moving ? Math.sin(rig.bob * 2) * 0.01 : 0), -0.3);
     batonVM.rotation.set(0.55 - (batonT > 0 ? Math.sin((0.35 - batonT) / 0.35 * Math.PI) * 1.5 : 0), -0.25, 0);

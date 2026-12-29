@@ -274,6 +274,27 @@ export class Till3D {
       this.canvas.style.cursor = h ? 'pointer' : '';
     }
   }
+  // phones: while a shopper's products are on the belt the camera leans over it, because from the usual view they are
+  // only a few pixels wide. It stays a moment between shoppers, and looking around lets go of it until the next one.
+  beltView(cam, dt, station, K, mouse) {
+    const k = station ? (K || []).find(k => k[0] === station) : null, now = performance.now();
+    if (!station) this.beltFor = null;
+    if (k?.[1]) { if (k[1] !== this.beltFor) { this.beltFor = k[1]; this.beltOff = false; } this.beltT = now; }
+    this.dragged = mouse.dragging ? (this.dragged || 0) + Math.abs(mouse.dx) + Math.abs(mouse.dy) : 0; // a tap that slips is not looking around
+    if (!this.active && (mouse.stick || this.dragged > 90)) this.beltOff = true;
+    const on = !!station && !!this.beltFor && !this.beltOff && now - this.beltT < 1500;
+    if (on) this.beltG = this.world.furn.get(station)?.group || this.beltG;
+    this.beltEase = Math.max(0, Math.min(1, (this.beltEase || 0) + (on ? dt : -dt) * 2.5));
+    if (!this.beltEase || !this.beltG) return;
+    const t = this.beltEase * this.beltEase * (3 - 2 * this.beltEase), g = this.beltG;
+    g.updateMatrixWorld();
+    this.camPos.set(-0.36, 2.12, -0.72).applyMatrix4(g.matrixWorld); this.camLook.set(-0.36, 0.9, 0.13).applyMatrix4(g.matrixWorld); // the belt lies between the cards at the top and the buttons at the bottom
+    cam.fov += (46 - cam.fov) * t; cam.updateProjectionMatrix();
+    cam.position.lerp(this.camPos, t);
+    this.m.lookAt(this.camPos, this.camLook, cam.up); cam.quaternion.slerp(this.q.setFromRotationMatrix(this.m), t);
+    cam.updateMatrixWorld();
+  }
+  get near() { return !!this.active || this.beltEase > 0.4; } // the camera is at the counter, in front of the cashier
   // after the normal camera update: blend towards the register view
   camera3(cam) {
     const a = this.active; if (!a) return;

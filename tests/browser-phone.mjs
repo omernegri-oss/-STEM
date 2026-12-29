@@ -136,6 +136,29 @@ for (const [dx, dy, want] of [[0, -2, 1], [22, 14, 1], [-25, -10, 1], [90, 0, 0]
   assert.equal(await E(() => window.__scan.sent), want, `a tap ${dx},${dy} pixels from the product ${want ? 'scans it' : 'does nothing'}`);
   await E(() => { delete window.__dbg.world.setCheckouts; });
 }
+// with a shopper at the register the camera leans over the belt; looking around lets go of it, and the next shopper brings it back
+await E(() => {
+  const G = window.__G, id = G.station; let s = G.snap; window.__cid = 77;
+  const put = v => { if (v) v.K = [[id, window.__cid, 0, 1, ['flour'], 0, 0, '']]; return v; };
+  Object.defineProperty(G, 'snap', { configurable: true, get: () => s, set: v => { s = put(v); } }); put(s); window.__unfake = () => { delete G.snap; G.snap = s; };
+});
+const lean = () => E(() => window.__dbg.till.beltEase), leaned = async (what, want) => { const t0 = Date.now(); while (await lean() !== want) { assert.ok(Date.now() - t0 < 15000, `${what}: ${await lean()}`); await sleep(200); } };
+await leaned('the camera leans over the belt', 1); await sleep(500);
+const seen = await E(async () => {
+  const T = await import('three'), { world, S } = window.__dbg, B = new T.Box3().setFromObject(world.beltItems[0]), c = B.getCenter(new T.Vector3()).project(S.camera), xs = [];
+  for (const x of [B.min.x, B.max.x]) for (const y of [B.min.y, B.max.y]) for (const z of [B.min.z, B.max.z]) xs.push((new T.Vector3(x, y, z).project(S.camera).x + 1) / 2 * innerWidth);
+  return { wide: Math.max(...xs) - Math.min(...xs), under: document.elementFromPoint((c.x + 1) / 2 * innerWidth, (1 - c.y) / 2 * innerHeight)?.id };
+});
+console.log('a product on the belt is', Math.round(seen.wide), 'pixels wide');
+assert.ok(seen.wide > 40, 'a product is as wide as a finger'); assert.equal(seen.under, 'game', 'and nothing covers it');
+assert.ok(await E(() => document.getElementById('tc-turn').hidden && document.getElementById('tc-move').hidden), 'no buttons that move the register while scanning');
+assert.equal(await E(() => getComputedStyle(document.getElementById('chat-input')).visibility), 'hidden', 'the chat line is off the belt');
+assert.equal(await E(() => { const r = document.getElementById('chat-input').getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).id; }), 'game', 'and a tap where it was reaches the products');
+await page.screenshot({ path: `${OUT}/95-phone-register.png` });
+await touch('#game', 160, 0, 100); await leaned('dragging lets go of the belt', 0);
+await E(() => { window.__cid = 78; }); await leaned('the next shopper brings it back', 1);
+await E(() => { window.__unfake(); }); await leaned('it goes back when nobody is left', 0);
+assert.equal(await E(() => getComputedStyle(document.getElementById('chat-input')).visibility), 'visible', 'and the chat line comes back');
 await E(() => { window.__dbg.net.act = window.__scan.act; window.__dbg.rig.fps = window.__scan.fps; [...window.__dbg.net.room.players.values()][0].station = null; });
 await waitFor(() => !window.__G.station, 20000);
 console.log('taps near a product scan it ✓');

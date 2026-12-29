@@ -510,6 +510,8 @@ body.touch .kbd-only { display: none; }
 body.touch #emote-hint, body.touch #lookhint, body.touch #dock kbd, body.touch #playerlist { display: none !important; }
 body.touch #chat { bottom: auto; top: 64px; width: 230px; }
 body.touch #chat-log { max-height: 90px; }
+body.touch.scanning #chat { pointer-events: none; } /* it lies over the end of the belt where products arrive */
+body.touch.scanning #chat-input { visibility: hidden; }
 body.touch #dock { bottom: auto; top: 58px; left: auto; right: 10px; transform: none; padding: 3px; }
 body.touch #dock button { padding: 4px 8px; }
 body.touch #prompt { bottom: 150px; white-space: normal; max-width: 60vw; text-align: center; font-size: 13px; }

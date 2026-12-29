@@ -115,6 +115,16 @@ for (const size of [big, { width: 667, height: 375 }]) {
   assert.doesNotMatch(hit.text, /press E|click/i, 'a phone has no E key');
 }
 await page.setViewportSize(big); await sleep(300);
+// paying: the windows over the 3D drawer and terminal name taps, not clicks or keys
+for (const payBy of ['cash', 'card']) {
+  const t = await E((payBy) => { const ui = window.__dbg.ui; ui.payment({ cid: 'test', payBy, due: 8.56, tendered: 20 }, { sync() {} }); const t = ui.payEl.textContent; ui.closePayment('test'); return t; }, payBy);
+  assert.doesNotMatch(t, /click|number keys|keys and Enter|press /i, `the ${payBy} payment window names taps on a phone: ${t}`);
+}
+// the big green button: the action in words that fit, never cut in the middle of a word
+const lbl = await E(() => { const b = document.getElementById('tc-use'), was = [b.hidden, b.textContent]; const out = [];
+  for (const t of ['Open the cash drawer', 'Place the Grocery Shelf', 'Take out the fresh Sourdough Loaf']) { b.hidden = false; b.textContent = t; out.push([t, b.scrollWidth <= b.clientWidth + 1 && b.scrollHeight <= b.clientHeight + 1]); }
+  [b.hidden, b.textContent] = was; return out; });
+for (const [t, fits] of lbl) assert.ok(fits, `"${t}" fits on the green button`);
 // scanning: products on the belt are a few pixels wide, so a tap next to them counts, and a tap far from the register does not
 await E(() => {
   const g = window.__dbg.net.room.game, p = [...g.players.values()][0], t = g.s.furniture.find(f => f.type === 'checkout');

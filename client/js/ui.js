@@ -265,7 +265,7 @@ export class UI {
     const label = (v) => v >= 1 ? '$' + v : Math.round(v * 100) + '¢';
     wrap.innerHTML = cash
       ? `<div class="pay" role="dialog" aria-modal="true" aria-label="Cash payment">
-          <div class="pay-head"><b>Cash payment</b>${dock ? '<small class="pay-how">Click notes and coins in the open drawer</small><button class="btn mini" data-simple>Simple window</button>' : ''}<button class="pc-x" data-close aria-label="Close">${svg('close', 16)}</button></div>
+          <div class="pay-head"><b>Cash payment</b>${dock ? `<small class="pay-how">${window.ST_TOUCH ? 'Tap' : 'Click'} notes and coins in the open drawer</small><button class="btn mini" data-simple>Simple window</button>` : ''}<button class="pc-x" data-close aria-label="Close">${svg('close', 16)}</button></div>
           ${screen}
           <div class="customer-cash">The customer hands you ${cashNotes(k.tendered)}</div>
           <div class="tray"><div class="tray-items"></div><div class="tray-sum"><small>Your change</small><b class="pay-sum">$0.00</b></div></div>
@@ -274,7 +274,7 @@ export class UI {
           <div class="row"><button class="btn" data-clear>Clear</button><button class="btn primary" data-give>Give change</button></div>
         </div>`
       : `<div class="pay" role="dialog" aria-modal="true" aria-label="Card payment">
-          <div class="pay-head"><b>Card payment</b>${dock ? '<small class="pay-how">Type the total on the card terminal, then OK (or use the number keys and Enter)</small><button class="btn mini" data-simple>Simple window</button>' : ''}<button class="pc-x" data-close aria-label="Close">${svg('close', 16)}</button></div>
+          <div class="pay-head"><b>Card payment</b>${dock ? `<small class="pay-how">${window.ST_TOUCH ? 'Tap the total on the card terminal, then OK' : 'Type the total on the card terminal, then OK (or use the number keys and Enter)'}</small><button class="btn mini" data-simple>Simple window</button>` : ''}<button class="pc-x" data-close aria-label="Close">${svg('close', 16)}</button></div>
           ${screen}
           <div class="terminal">
             <div class="term-screen"><small>The customer's card is in. Enter the amount</small><b class="term-amt">$0.00</b></div>
@@ -289,7 +289,7 @@ export class UI {
     const show = () => {
       if (cash) {
         const counts = new Map(); for (const v of change) counts.set(v, (counts.get(v) || 0) + 1);
-        wrap.querySelector('.tray-items').innerHTML = change.length ? [...counts].sort((a, b) => b[0] - a[0]).map(([v, n]) => `<button class="den small ${v >= 1 ? 'bill' : 'coin'}" data-take="${v}" title="Take one back">${label(v)}${n > 1 ? ` <i>×${n}</i>` : ''}</button>`).join('') : '<span class="tray-empty">Click notes and coins in the drawer</span>';
+        wrap.querySelector('.tray-items').innerHTML = change.length ? [...counts].sort((a, b) => b[0] - a[0]).map(([v, n]) => `<button class="den small ${v >= 1 ? 'bill' : 'coin'}" data-take="${v}" title="Take one back">${label(v)}${n > 1 ? ` <i>×${n}</i>` : ''}</button>`).join('') : `<span class="tray-empty">${window.ST_TOUCH ? 'Tap' : 'Click'} notes and coins in the drawer</span>`;
         wrap.querySelector('.pay-sum').textContent = fmtMoney(sum());
       } else wrap.querySelector('.term-amt').textContent = fmtMoney((+digits || 0) / 100);
       till?.sync(change, digits);

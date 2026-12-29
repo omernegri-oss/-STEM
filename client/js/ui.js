@@ -539,7 +539,7 @@ export class UI {
       const cost = buyPrice(p, M.level);
       const vv = priceVerdict(ratio, price - buyPrice(p, M.level)), react = [vv.label + (vv.label === 'Pricey' || vv.label === 'Expensive' || vv.label === 'Rip-off' ? ` · ${Math.round(buyShare(ratio) * 100)}% buy` : ''), vv.cls];
       h += `<tr><td class="pcell">${productImg(p.id)}<b>${esc(p.name)}</b></td><td>${fmtMoney(cost)}</td><td>${fmtMoney(p.price)}</td><td class="note">${fmtMoney(lo)} – ${fmtMoney(hi)}</td>
-        <td><span class="stepper"><button data-act="price" data-pid="${p.id}" data-d="-0.1">−</button><input data-price="${p.id}" value="${price.toFixed(2)}" /><button data-act="price" data-pid="${p.id}" data-d="0.1">+</button></span></td>
+        <td><span class="stepper"><button data-act="price" data-pid="${p.id}" data-d="-0.1" aria-label="Lower the price of ${esc(p.name)}">−</button><input data-price="${p.id}" aria-label="Price of ${esc(p.name)}" value="${price.toFixed(2)}" /><button data-act="price" data-pid="${p.id}" data-d="0.1" aria-label="Raise the price of ${esc(p.name)}">+</button></span></td>
         <td><b class="${price - cost > 0 ? 'pos' : 'neg'}">${fmtMoney(price - cost)}</b></td><td><span class="chip ${react[1]}">${react[0]}</span></td></tr>`;
     }
     return ['Prices', h + '</table><p class="note">Prices must stay between just above cost and twice the suggested price.</p>'];

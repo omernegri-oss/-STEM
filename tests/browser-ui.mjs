@@ -96,6 +96,8 @@ await tap('[data-goto="prices"]'); await sleep(300);
 await page.fill('input[data-price="flour"]', '99'); await page.keyboard.press('Tab');
 await waitFor(() => window.__G.world.prices.flour === 4.58);
 console.log('price max limit ✓');
+// a screen reader says which product each price box and its buttons belong to
+assert.deepEqual(await E(() => [...document.querySelector('input[data-price="flour"]').parentElement.children].map(e => e.getAttribute('aria-label'))), ['Lower the price of Baking Flour', 'Price of Baking Flour', 'Raise the price of Baking Flour']);
 // what is still locked says what it needs, so its text has to be readable: 4.5:1 with every see-through layer counted
 g.s.level = 1; g.dirtyMeta(); await waitFor(() => window.__G.meta.level === 1);
 for (const name of ['orders', 'licenses', 'furniture', 'staff', 'upgrades', 'style', 'stats']) {
@@ -119,6 +121,15 @@ for (const name of ['orders', 'licenses', 'furniture', 'staff', 'upgrades', 'sty
 g.s.level = 6; g.dirtyMeta(); await waitFor(() => window.__G.meta.level === 6);
 await page.evaluate(() => { window.__dbg.ui.panel = null; window.__dbg.ui.openPanel('prices'); });
 console.log('locked text is readable ✓');
+// a long window scrolls with the keyboard: Tab reaches it, the arrows move the page and not the player
+await page.evaluate(() => { window.__dbg.ui.panel = null; window.__dbg.ui.openPanel('stats'); }); await sleep(300);
+await page.keyboard.press('Tab'); assert.equal(await E(() => document.activeElement.id), 'p-body', 'Tab goes from the close button into the window');
+const still = await E(() => [window.__dbg.me.x, window.__dbg.me.z]);
+await page.keyboard.down('ArrowDown'); await sleep(700); await page.keyboard.up('ArrowDown');
+assert.ok(await E(() => document.getElementById('p-body').scrollTop) >= 40, 'the arrow scrolls the window');
+assert.deepEqual(await E(() => [window.__dbg.me.x, window.__dbg.me.z]), still, 'the player stays in place');
+await page.evaluate(() => { window.__dbg.ui.panel = null; window.__dbg.ui.openPanel('prices'); });
+console.log('keyboard scrolling ✓');
 g.s.day = Math.max(g.s.day, 6); // staff can be hired from day 6
 g.s.candidates.push({ id: g.id(), name: 'Testy McTest', role: 'butcher', skill: 5, speed: 1.2, salary: 99, seed: 3 }); g.dirtyMeta();
 await tap('[data-goto="staff"]'); await sleep(500);

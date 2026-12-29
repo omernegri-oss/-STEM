@@ -75,7 +75,7 @@ export class Guide {
     const list = this.expanded ? `<ol class="g-list">${g.steps.map((s, i) => `<li class="${s.done ? 'done' : i === g.current ? 'now' : ''}">${s.done ? '✓ ' : ''}${esc(s.title)}${s.optional ? ' <small>(optional)</small>' : ''}</li>`).join('')}</ol>` : '';
     this.el.innerHTML = `<div class="g-head"><span class="g-count">First day · ${g.doneCount}/${g.total}</span>
         <button class="g-btn" data-g="more" aria-expanded="${this.expanded}">${this.expanded ? 'Less' : 'All steps'}</button><button class="g-btn" data-g="hide" title="Hide the guide (start it again from the ? help)">Hide</button></div>
-      <div class="g-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${g.total}" aria-valuenow="${g.doneCount}"><i style="width:${(g.doneCount / g.total) * 100}%"></i></div>
+      <div class="g-bar" role="progressbar" aria-label="First day steps done" aria-valuemin="0" aria-valuemax="${g.total}" aria-valuenow="${g.doneCount}"><i style="width:${(g.doneCount / g.total) * 100}%"></i></div>
       <b class="g-title">${esc(step.title)}${step.optional ? ' <small>(optional)</small>' : ''}</b>
       <p class="g-text${hint && touch && !this.expanded ? ' g-short' : ''}">${esc((touch && step.touch) || step.text)}</p>${hint ? `<p class="g-hint">${esc(hint)}</p>` : ''}${list}`;
   }

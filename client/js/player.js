@@ -28,6 +28,14 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (typing()) return;
       const k = keyName(e);
+      // a long window reached with Tab: these keys scroll it, they do not walk or jump. It is scrolled here because the
+      // browser's own smooth scrolling stands still while a slow computer draws the store
+      const page = document.activeElement?.matches('#p-body:focus-visible') && document.activeElement;
+      if (page && [' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'pageup', 'pagedown'].includes(k)) {
+        const screen = page.clientHeight * 0.9;
+        page.scrollTop += { arrowup: -50, arrowdown: 50, pageup: -screen, pagedown: screen, ' ': e.shiftKey ? -screen : screen }[k] || 0;
+        e.preventDefault(); return;
+      }
       if (!this.keys.has(k)) this.pressed.add(k);
       this.keys.add(k);
       // Space / arrows would scroll the page; on a focused button Space presses it, so leave that alone

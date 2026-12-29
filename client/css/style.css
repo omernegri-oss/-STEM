@@ -573,6 +573,27 @@ body.touch #chat { top: 56px; }
 /* your look (character editor) */
 .color-look { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .color-look .color-row { flex: 1 1 auto; }
+/* the start screen on a phone: everything is wide enough for a finger, 16px text so an iPhone doesn't zoom in,
+   and on a phone held sideways "New Store" is in view without scrolling */
+body.touch .menu-card { width: min(520px, 100%); }
+body.touch #menu .menu-bg { background: linear-gradient(90deg, rgba(9,11,13,.94) 0%, rgba(9,11,13,.82) calc(clamp(20px, 7vw, 110px) + 520px), rgba(9,11,13,0) calc(clamp(20px, 7vw, 110px) + 760px)); } /* dark behind the wider card */
+body.touch #menu .btn { min-height: 44px; }
+body.touch #menu .dl-row .btn { display: inline-flex; align-items: center; justify-content: center; }
+body.touch #m-mode { font-size: 16px; }
+body.touch #menu .field input, body.touch #menu .join-row input, body.touch #menu .check { min-height: 44px; }
+body.touch #m-colors button { width: 36px; height: 36px; position: relative; }
+body.touch #m-colors button::after { content: ''; position: absolute; inset: -6px; } /* 36 + the 2px border each side + the gap: a 44px target */
+@media (max-height: 500px) {
+  body.touch #menu { padding-top: 6px; }
+  body.touch #menu .logo h1 { font-size: 34px; }
+  body.touch #menu .tagline { margin: 2px 0 8px; }
+  body.touch #menu .field { margin: 6px 0; }
+  body.touch #menu .menu-actions { margin: 6px 0; gap: 6px 10px; }
+  body.touch #menu .menu-actions:has(#m-mode) { grid-template-columns: auto 1fr; align-items: center; }
+  body.touch #menu .menu-actions:has(#m-mode) > :not(label[for], #mode-tip) { grid-column: 1 / -1; }
+  body.touch #mode-tip { grid-row: 1; grid-column: 2; }
+}
+@media (max-height: 380px) { body.touch #menu .tagline { display: none; } }
 .look-card { width: min(860px, 100%); text-align: left; display: grid; gap: 12px; }
 .look-card h2 { margin: 0; }
 .look-wrap { display: grid; grid-template-columns: 260px 1fr; gap: 16px; min-height: 0; }

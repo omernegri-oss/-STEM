@@ -97,6 +97,30 @@ for (const size of [big, { width: 667, height: 375 }]) {
   assert.doesNotMatch(hit.text, /press E|click/i, 'a phone has no E key');
 }
 await page.setViewportSize(big); await sleep(300);
+// scanning: products on the belt are a few pixels wide, so a tap next to them counts, and a tap far from the register does not
+await E(() => {
+  const g = window.__dbg.net.room.game, p = [...g.players.values()][0], t = g.s.furniture.find(f => f.type === 'checkout');
+  Object.assign(window.__dbg.me, { x: t.x + 0.5, z: t.z - 0.5, rot: 0 }); p.x = t.x + 0.5; p.z = t.z - 0.5; p.station = t.id;
+  window.__scan = { act: window.__dbg.net.act, sent: 0, fps: window.__dbg.rig.fps }; window.__dbg.rig.fps = false; // from above, where they are smallest
+  window.__dbg.net.act = function (a, m) { if (a === 'work') { window.__scan.sent++; return; } return window.__scan.act.call(this, a, m); };
+});
+await waitFor(() => !!window.__G.station, 20000); await sleep(2500);
+const tapNear = (dx, dy) => E(([dx, dy]) => {
+  const { world, S } = window.__dbg, id = window.__G.station; world.beltKey = null; window.__scan.sent = 0;
+  world.setCheckouts([[id, 77, 0, 1, ['flour'], 0, 0, '']]); world.beltRoot.updateMatrixWorld(true); world.setCheckouts = () => {};
+  const m = world.beltItems[0], v = m.getWorldPosition(m.position.clone()).project(S.camera), el = document.getElementById('game');
+  const t = new Touch({ identifier: 8, target: el, clientX: (v.x + 1) / 2 * innerWidth + dx, clientY: (1 - v.y) / 2 * innerHeight + dy });
+  el.dispatchEvent(new TouchEvent('touchstart', { touches: [t], changedTouches: [t], bubbles: true, cancelable: true }));
+  el.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [t], bubbles: true, cancelable: true }));
+}, [dx, dy]);
+for (const [dx, dy, want] of [[0, -2, 1], [22, 14, 1], [-25, -10, 1], [90, 0, 0]]) {
+  await tapNear(dx, dy); await sleep(900);
+  assert.equal(await E(() => window.__scan.sent), want, `a tap ${dx},${dy} pixels from the product ${want ? 'scans it' : 'does nothing'}`);
+  await E(() => { delete window.__dbg.world.setCheckouts; });
+}
+await E(() => { window.__dbg.net.act = window.__scan.act; window.__dbg.rig.fps = window.__scan.fps; [...window.__dbg.net.room.players.values()][0].station = null; });
+await waitFor(() => !window.__G.station, 20000);
+console.log('taps near a product scan it ✓');
 // what you carry: no key names, and not under the thumb that walks
 await E(() => { [...window.__dbg.net.room.players.values()][0].carry = [{ pid: 'flour', qty: 6, exp: 99 }]; });
 await waitFor(() => !document.getElementById('carry').classList.contains('hidden'), 20000);

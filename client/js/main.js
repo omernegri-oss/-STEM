@@ -600,6 +600,16 @@ const PANEL_KEYS = { b: 'build', i: 'inventory', m: 'finance', k: 'stats' };
 const EMOTES = { 2: 'wave', 3: 'pnt', 4: 'thum', 5: 'shrg', 6: 'clap', 7: 'nod' };
 // phone: only the action buttons you can use right now are on the screen
 let tcFixture = false, tcLast = '';
+// a product on the belt is only about 5 pixels wide on a phone: a tap within a fingertip of one counts
+function nearestToTap(items, tap, reach = 44) {
+  let best = null, v = new THREE.Vector3();
+  for (const m of items) {
+    m.getWorldPosition(v).project(S.camera);
+    const d = Math.hypot((v.x + 1) / 2 * innerWidth - tap.x, (1 - v.y) / 2 * innerHeight - tap.y);
+    if (v.z < 1 && d < reach) { best = m; reach = d; }
+  }
+  return best;
+}
 const tcShort = (t, n = 22) => { t = String(t || '').split('  ·  ')[0].replace(/ \((click them or E|hold E)\)/, '').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 function syncTouch() {
   const ready = G.started && G.meta?.phase !== 'naming' && !ui.panel && !me.stunned, play = ready && !build.active, carry = G.carry || [];
@@ -784,8 +794,9 @@ function frame(now) {
       else if (click && click.button === 0 && !fpsView && aimedTag) doAct({ a: '_price', pid: aimedTag.pid });
       if (click && click.button === 0 && G.station && world.beltItems.length) {
         const ray = new THREE.Raycaster(); ray.setFromCamera({ x: input.mouse.nx, y: input.mouse.ny }, S.camera);
-        const hit = ray.intersectObjects(world.beltItems.filter(m => m.visible), false)[0];
-        if (hit) { net.act('work'); hit.object.visible = false; } // it moves to the bagging area once the scan comes back
+        const items = world.beltItems.filter(m => m.visible);
+        const item = ray.intersectObjects(items, false)[0]?.object || (window.ST_TOUCH && nearestToTap(items, click));
+        if (item) { net.act('work'); item.visible = false; } // it moves to the bagging area once the scan comes back
       }
       if (currentInter && currentInter.alt && input.hit('x')) net.act(currentInter.alt.a, currentInter.alt);
       // Q: drop what you carry; with empty hands, pick up the shelf / fridge in front of you and move it

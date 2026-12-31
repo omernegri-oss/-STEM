@@ -139,7 +139,7 @@ for (const [dx, dy, want] of [[0, -2, 1], [22, 14, 1], [-25, -10, 1], [90, 0, 0]
 // with a shopper at the register the camera leans over the belt; looking around lets go of it, and the next shopper brings it back
 await E(() => {
   const G = window.__G, id = G.station; let s = G.snap; window.__cid = 77;
-  const put = v => { if (v) v.K = [[id, window.__cid, 0, 1, ['flour'], 0, 0, '']]; return v; };
+  const put = v => { if (v) v.K = [[id, window.__cid, window.__pay ? 1 : 0, 1, ['flour'], 0, 0, ...(window.__pay || [''])]]; return v; };
   Object.defineProperty(G, 'snap', { configurable: true, get: () => s, set: v => { s = put(v); } }); put(s); window.__unfake = () => { delete G.snap; G.snap = s; };
 });
 const lean = () => E(() => window.__dbg.till.beltEase), leaned = async (what, want) => { const t0 = Date.now(); while (await lean() !== want) { assert.ok(Date.now() - t0 < 15000, `${what}: ${await lean()}`); await sleep(200); } };
@@ -155,6 +155,26 @@ assert.ok(await E(() => document.getElementById('tc-turn').hidden && document.ge
 assert.equal(await E(() => getComputedStyle(document.getElementById('chat-input')).visibility), 'hidden', 'the chat line is off the belt');
 assert.equal(await E(() => { const r = document.getElementById('chat-input').getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).id; }), 'game', 'and a tap where it was reaches the products');
 await page.screenshot({ path: `${OUT}/95-phone-register.png` });
+// the green button says what a tap does, whole, also when it is time to pay
+const useText = () => E(() => { const b = document.getElementById('tc-use'); return { text: b.textContent, fits: b.scrollHeight <= b.clientHeight + 1 && b.scrollWidth <= b.clientWidth + 1 }; });
+for (const [payBy, tendered, want] of [['cash', 10, 'Open the cash drawer'], ['card', 0, 'Open the card terminal']]) {
+  await E(([payBy, tendered]) => { window.__pay = [payBy, tendered, 4.28]; }, [payBy, tendered]);
+  const t0 = Date.now(); while ((await useText()).text !== want) { assert.ok(Date.now() - t0 < 8000, `the ${payBy} button says "${(await useText()).text}", not "${want}"`); await sleep(150); }
+  assert.ok((await useText()).fits, `"${want}" fits on the button`);
+}
+await E(() => { window.__pay = null; });
+// the longest things a button can say fit on it, on a big and a small phone
+for (const size of [big, { width: 667, height: 375 }]) {
+  await page.setViewportSize(size); await sleep(300);
+  const cut = await E(async () => {
+    const { PRODUCTS, FURNITURE } = await import('./shared/data.js'), b = document.getElementById('tc-use'), was = b.textContent, bad = [];
+    const texts = PRODUCTS.flatMap(p => [`Stock ${p.name}  ·  [X] close door`, `Put the ${p.name} dough in the oven`, `Pick up another box (${p.name})`]).concat(Object.values(FURNITURE).map(f => `Repair ${f.name} (0/6)  ·  [X] call technician $180`));
+    for (const t of new Set(texts.map(window.__dbg.tcShort))) { b.textContent = t; if (b.scrollHeight > b.clientHeight + 1 || b.scrollWidth > b.clientWidth + 1) bad.push(t); }
+    b.textContent = was; return bad;
+  });
+  assert.deepEqual(cut, [], `every text fits on the button at ${size.width}x${size.height}`);
+}
+await page.setViewportSize(big); await sleep(300);
 await touch('#game', 160, 0, 100); await leaned('dragging lets go of the belt', 0);
 await E(() => { window.__cid = 78; }); await leaned('the next shopper brings it back', 1);
 await E(() => { window.__unfake(); }); await leaned('it goes back when nobody is left', 0);

@@ -359,7 +359,7 @@ if (onlineJoin) setTimeout(async () => {
 for (const [id, ic] of [['h-sfx', 'speaker'], ['h-music', 'music'], ['h-settings', 'settings'], ['h-help', 'help'], ['h-exit', 'exit']]) setIcon($(id), ic, 16);
 setIcon(document.querySelector('[data-speed="0"]'), 'pause', 14);
 for (const [p, ic] of [['build', 'layout'], ['inventory', 'box'], ['finance', 'chart'], ['stats', 'award']]) setIcon(document.querySelector(`#dock [data-panel="${p}"] i`), ic, 22);
-window.__dbg = { net, me, rig, ui, world, S, fx, actors, inspector, inspectProduct, warmState, traffic, input, guide, till };
+window.__dbg = { net, me, rig, ui, world, S, fx, actors, inspector, inspectProduct, warmState, traffic, input, guide, till, tcShort: (t) => tcShort(t) };
 const build = new BuildMode({ scene: S.scene, camera: S.camera, world, net, G, ui, rig });
 window.__dbg.build = build;
 if (/[?&]bench\b/.test(location.search)) import('./bench.js'); // benchmark mode: measures a busy store on this computer
@@ -610,11 +610,12 @@ function nearestToTap(items, tap, reach = 44) {
   }
   return best;
 }
-const tcShort = (t, n = 22) => { t = String(t || '').split('  ·  ')[0].replace(/ \((click them or E|hold E)\)/, '').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+// the phone buttons hold two short lines: drop the keyboard hints, and if it is still too long cut it after a whole word
+const tcShort = (t, n = 36) => { t = String(t || '').split('  ·  ')[0].replace(/ \((click them or E|hold E)\)/, '').trim(); if (t.length <= n) return t; const cut = t.slice(0, n - 1), sp = cut.lastIndexOf(' '); return (sp > n / 2 ? cut.slice(0, sp) : cut).replace(/[\s·,:(-]+$/, '') + '…'; };
 function syncTouch() {
   const ready = G.started && G.meta?.phase !== 'naming' && !ui.panel && !me.stunned, play = ready && !build.active, carry = G.carry || [];
   const a = play && currentInter?.action;
-  const use = !a ? '' : a.a === '_price' ? tcShort('Price: ' + (PRODUCT_MAP[a.pid]?.name || '')) : tcShort(currentInter.label) || 'USE';
+  const use = !a ? '' : a.a === '_price' ? tcShort('Price: ' + (PRODUCT_MAP[a.pid]?.name || '')) : tcShort(currentInter.touch || currentInter.label) || 'USE';
   const alt = play && currentInter?.alt ? tcShort((currentInter.label || '').split('[X]')[1] || 'More', 24) : '';
   const drop = play && (carry.length || G.cart) ? (G.cart ? 'TAKE OUT' : 'DROP') : '';
   const fix = play && !carry.length && !G.cart && !till.near && tcFixture; // (not over the products while you scan)
